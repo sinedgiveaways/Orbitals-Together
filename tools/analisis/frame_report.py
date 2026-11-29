@@ -12,10 +12,18 @@ Usage: orbitals-frame-report.exe [EXEFS_DIR] [--out frame_report.txt] [--sym TEX
 no disassembly. Used to find the exact name of an SDK function to replace.
 --func TEXT disassembles every function whose symbol name contains TEXT (the first FUNCTION_CAP instructions of each),
 with calls named: how an SDK function reads and writes the objects it is given, before a host override replaces it.
+--resolution: where Orbitals chooses its TV output size (1920x1080): the SDK's display-resolution and mode functions
+and every call to them from the game, and the game's functions that reference resolution text ("ResX", "r.SetRes",
+"1920x1080"...) in UTF-8 or UTF-16 (Unreal's TCHAR), each with its callers, callees and code. For the native 1440p and
+4K output (28/11/2026; the idea from OrbitalsPCRecomp's TV resolution, AGPL-3.0: no code taken).
+--miss LOG: for a "rt_dispatch: no function at guest pc X ... (lr Y)" in the log, the raw words and code around X
+(is it after padding, a ret, a branch?) and around the call at Y, with the function that holds each: what the generator's
+function discovery (recomp/gen.py discover) missed. A double-click runs it when the log has such a line.
 --stack LOG names the game frames of the abort's thread dump in an orbitals.log (q.py fn for each: callers, named
 callees, strings, and the code before the call, where its arguments are set), for the threads named like --thread
 (default STACK_THREADS): Unreal's "GameThread timed out waiting for RenderThread" stops in game code the sandbox cannot
-name without the ExeFS (logs81, 27/11/2026). Double-clicked next to exefs/ with a logs/orbitals.log, it does that.
+name without the ExeFS (logs81, 27/11/2026). Double-clicked next to exefs/: with a logs/orbitals.log holding an abort's
+thread dump it does that, otherwise it writes the --resolution report.
 EXEFS_DIR holds main, sdk and subsdk0 (default: ORBITALS_GAME/exefs, ./exefs, or exefs next to the executable).
 Builds the binary database in a temporary folder (about a minute), then writes the report. Nothing of the game is kept.
 """
@@ -45,6 +53,25 @@ CODE_WINDOW = ("main", 0x1540400, 0x1540700)  # module, start, end: around the V
 FUNCTION_CAP = 160  # instructions printed for a whole function
 NAMES = ("ListFrameHistory", "GetLatestFrameNumber")
 # --stack: the threads of Unreal's "GameThread timed out waiting for RenderThread" (logs75, logs78, logs81)
+# --resolution: the SDK functions that answer the display size or mode, and the text the game's resolution code uses
+RES_SYMBOLS = ("DisplayResolution", "GetDisplayMode", "DisplayModeInfo", "GraphicsScale", "GetOperationMode",
+               "GetDefaultDisplay", "ListDisplayModes", "GetDisplayResolution", "SetDisplayMode", "GetDisplayLogicalResolution")
+RES_TEXT = ("ResX", "ResY", "r.SetRes", "SetRes", "1920x1080", "1920", "%dx%d", "%ix%i", "ScreenPercentage",
+            "GameViewport", "Resolution", "r.MobileContentScaleFactor", "DisplayResolution")
+RES_FUNCS = 24   # referencing functions summarized per text, at most
+# The second look (28/11/2026, build d6efcc0a51c1c792): -ResX/-ResY on the host command line changed nothing on screen,
+# so the code that chooses the size: the r.SetRes handler and the parser it calls, and the graphics scale the game
+# keeps at [object + 0x1168] (main+0x534da0 on notification 0x12c, main+0x534fe0 at start) and every function that
+# reads that field.
+RES_AT = (0x35D2360, 0x34CAB70, 0x534DA0, 0x534FE0)
+RES_FIELD = 0x1168
+# The third look (28/11/2026): main+0x53485c indexes a float table with the graphics scale and sets a console variable
+# with the product (main+0x534888: a number to text, then the variable's Set): the table and the texts it uses, the
+# pair of numbers main+0x534ab0 returns, and the r.SetRes parser main+0x35d2360 (inside a larger detected function)
+RES_FLOATS = (0x77C9F2C, 40)          # address, count
+RES_TEXTS = (0x73210C6, 0x73EF6A0, 0x73EF6D2, 0x75C3ABE, 0x7457000, 0x75C3000)
+RES_RANGES = ((0x534AB0, 0x534C40), (0x35D2360, 0x35D2900), (0x534600, 0x534AB0))
+RES_CAP = 420
 STACK_THREADS = ("RenderThread", "GameThread", "RHIThread", "RHIInterruptThread", "Foreground Worker")
 
 
@@ -195,6 +222,158 @@ class Report:
         for (s,) in strs[:limit]:
             self.out(f'      "{s[:120]}"')
 
+    def rodata_hits(self, text: str) -> list[int]:
+        """Addresses where text starts as a whole string (after a NUL) in any module's image, UTF-8 or UTF-16LE."""
+        hits = []
+        for mod, base, _ in self.spans:
+            img = self.image(mod)
+            for enc, nul in ((text.encode(), b"\0"), (text.encode("utf-16le"), b"\0\0")):
+                i = img.find(enc)
+                while i >= 0 and len(hits) < 400:
+                    j = i
+                    if enc[1:2] == b"\0":   # UTF-16: back to the start of the string, 2 bytes at a time
+                        while j >= 2 and img[j - 2 : j] != nul and img[j - 1] < 0x80 and img[j - 2] >= 0x20:
+                            j -= 2
+                    else:
+                        while j >= 1 and img[j - 1] != 0 and 0x20 <= img[j - 1] < 0x7F:
+                            j -= 1
+                    hits.append(base + j)
+                    i = img.find(enc, i + 1)
+        return sorted(set(hits))
+
+    def resolution(self) -> None:
+        """Where the game chooses its 1920x1080 TV output: the SDK's answers and the game's resolution text."""
+        self.out("== SDK functions about the display size or mode (module, address, kind, name)")
+        plts = []
+        for pat in RES_SYMBOLS:
+            for mod, addr, kind, name in self.db.execute(
+                "SELECT module, addr, kind, name FROM sym WHERE name LIKE ? ORDER BY module", (f"%{pat}%",)
+            ):
+                self.out(f"  {mod:8} {self.rel(addr) if addr is not None else '(import)':20} {kind:7} {name}")
+            plts += self.db.execute("SELECT addr, module, name FROM plt WHERE name LIKE ?", (f"%{pat}%",)).fetchall()
+        self.out("\n== The game's calls to them")
+        for addr, mod, name in sorted(set(plts)):
+            sites = self.db.execute("SELECT site FROM call WHERE target=? ORDER BY site LIMIT 12", (addr,)).fetchall()
+            self.out(f"-- {name} (stub {self.rel(addr)}): {len(sites)} call sites")
+            for (site,) in sites:
+                self.out(f"  call at {self.rel(site)}")
+                self.summary(site)
+                self.out("    code around the call:")
+                f = self.function_at(site)
+                self.disasm(max(site - 4 * 12, f[0] if f else site - 48), site + 4 * 8)
+        self.out()
+        seen: set[int] = set()
+        for text in RES_TEXT:
+            hits = self.rodata_hits(text)
+            self.out(f"== Text {text!r}: {len(hits)} strings")
+            funcs = []
+            for h in hits:
+                rows = self.db.execute("SELECT DISTINCT func FROM ref WHERE target=?", (h,)).fetchall()
+                if not rows:
+                    continue
+                mod = self.module_of(h)
+                raw = self.image(mod)[h - self.base[mod] : h - self.base[mod] + 96]
+                shown = raw.decode("utf-16le", "replace").split("\0")[0] if raw[1:2] == b"\0" else raw.split(b"\0")[0].decode("latin-1")
+                self.out(f'  {self.rel(h)} "{shown[:80]}": referenced by {len(rows)} functions')
+                funcs += [r[0] for r in rows]
+            for fn in funcs[:RES_FUNCS]:
+                if fn in seen:
+                    continue
+                seen.add(fn)
+                self.summary(fn)
+                callers = self.db.execute("SELECT DISTINCT caller FROM call WHERE target=? LIMIT 6", (fn,)).fetchall()
+                self.out("      called from: " + (", ".join(self.rel(c[0]) for c in callers) or "(no direct caller)"))
+            self.out()
+        main = self.base["main"]
+        img = self.image("main")
+        at, n = RES_FLOATS
+        import struct
+
+        vals = struct.unpack_from(f"<{n}f", img, at)
+        self.out(f"== Floats at main+{at:#x} (indexed by the graphics scale): " + ", ".join(f"[{i}]={v:g}" for i, v in enumerate(vals)))
+        for t in RES_TEXTS:
+            raw = img[t : t + 160]
+            u16 = raw.decode("utf-16le", "replace").split("\0")[0]
+            u8 = raw.split(b"\0")[0].decode("latin-1")
+            self.out(f'== Text at main+{t:#x}: utf-16 "{u16[:70]}" / utf-8 "{u8[:70]}"')
+        for lo, hi in RES_RANGES:
+            self.out(f"== Code main+{lo:#x}..{hi:#x}")
+            self.disasm(main + lo, main + hi)
+        self.out()
+        self.out("== The functions that choose the size (this build), whole, with their callers")
+        for off in RES_AT:
+            self.whole(self.base["main"] + off)
+        self.out(f"== Functions that load or store a 32-bit field at +{RES_FIELD:#x} (the graphics scale)")
+        for fn in self.field_users(RES_FIELD)[:16]:
+            self.whole(fn)
+        for fn in sorted(seen)[:12]:
+            f = self.function_at(fn)
+            if f:
+                self.out(f"== Code of {self.rel(f[0])} {self.name_of(f[0])}")
+                self.disasm(f[0], f[1], FUNCTION_CAP)
+                self.out()
+
+    def whole(self, addr: int) -> None:
+        f = self.function_at(addr)
+        if not f:
+            self.out(f"-- {self.rel(addr)}: no function found\n")
+            return
+        self.out(f"-- {self.rel(f[0])} {self.name_of(f[0])}")
+        self.summary(f[0])
+        callers = self.db.execute("SELECT DISTINCT caller FROM call WHERE target=? LIMIT 8", (f[0],)).fetchall()
+        self.out("      called from: " + (", ".join(self.rel(c[0]) for c in callers) or "(no direct caller)"))
+        self.disasm(f[0], f[1], RES_CAP)
+        self.out()
+
+    def field_users(self, off: int) -> list[int]:
+        """Functions of main with LDR/STR Wt, [Xn, #off] (32-bit, unsigned offset): a raw word search, no disassembly."""
+        import numpy as np
+
+        mod, base = "main", self.base["main"]
+        lo, hi = self.db.execute("SELECT text_lo, text_hi FROM module WHERE name=?", (mod,)).fetchone()
+        img = self.image(mod)
+        words = np.frombuffer(img[lo - base : hi - base], dtype="<u4")   # text_lo/hi are absolute
+        imm = (off // 4) << 10
+        hits = np.nonzero(((words & 0xFFFFFC00) == (0xB9400000 | imm)) | ((words & 0xFFFFFC00) == (0xB9000000 | imm)))[0]
+        funcs = []
+        for i in hits.tolist():
+            f = self.function_at(lo + 4 * i)
+            if f and f[0] not in funcs:
+                funcs.append(f[0])
+        return funcs
+
+    def miss(self, log: Path) -> None:
+        pat = re.compile(r"no function at guest pc 0x[0-9a-f]+ \((main|sdk|subsdk0)\+(0x[0-9a-f]+)\).*?\(lr 0x[0-9a-f]+ \((main|sdk|subsdk0)\+(0x[0-9a-f]+)\)")
+        seen = set()
+        for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = pat.search(line)
+            if not m or (m[1], m[2]) in seen:
+                continue
+            seen.add((m[1], m[2]))
+            pc = self.base[m[1]] + int(m[2], 16)
+            lr = self.base[m[3]] + int(m[4], 16)
+            self.out(f"== Missed start {self.rel(pc)}, called from {self.rel(lr - 4)}")
+            img, b = self.image(m[1]), self.base[m[1]]
+            words = [int.from_bytes(img[pc - b + 4 * k : pc - b + 4 * k + 4], "little") for k in range(-8, 8)]
+            self.out("  words -8..+7: " + " ".join(f"{w:08x}" for w in words))
+            f = self.function_at(pc)
+            self.out(f"  detected function holding it: {self.rel(f[0])}..{self.rel(f[1])}" if f else "  in no detected function")
+            refs = self.db.execute("SELECT site, kind FROM ref WHERE target=? LIMIT 12", (pc,)).fetchall()
+            self.out("  materialised by: " + (", ".join(f"{self.rel(r[0])} ({r[1]})" for r in refs) or "nothing"))
+            slots = self.db.execute("SELECT slot FROM fptr WHERE target=? LIMIT 12", (pc,)).fetchall()
+            self.out("  data slots pointing to it: " + (", ".join(self.rel(r[0]) for r in slots) or "none"))
+            calls = self.db.execute("SELECT site, kind FROM call WHERE target=? LIMIT 12", (pc,)).fetchall()
+            self.out("  branches to it: " + (", ".join(f"{self.rel(c[0])} ({c[1]})" for c in calls) or "none"))
+            self.out("  code around it:")
+            self.disasm(pc - 4 * 24, pc + 4 * 48)
+            self.out(f"  the call site {self.rel(lr - 4)}:")
+            self.summary(lr)
+            fl = self.function_at(lr)
+            self.disasm(max(lr - 4 * 40, fl[0] if fl else lr - 160), lr + 4 * 8)
+            self.out()
+        if not seen:
+            self.out(f"== No 'no function at guest pc' line in {log}")
+
     def stack(self, log: Path, threads: list[str]) -> None:
         """The game frames of the abort's thread dump: what each one is, and the code before each call."""
         head = re.compile(r'^\s*thread (0x[0-9a-f]+) "([^"]*)"')
@@ -281,6 +460,8 @@ def main() -> None:
     ap.add_argument(
         "--func", action="append", default=[], help="disassemble the functions whose name contains this text"
     )
+    ap.add_argument("--resolution", action="store_true", help="where the game chooses its TV output size")
+    ap.add_argument("--miss", type=Path, help="an orbitals.log that stopped on 'no function at guest pc'")
     ap.add_argument("--stack", type=Path, help="an orbitals.log with an abort's thread dump: name its game frames")
     ap.add_argument(
         "--thread",
@@ -296,9 +477,16 @@ def main() -> None:
             Path("logs/orbitals.log"),
             Path(sys.argv[0]).resolve().parent / "logs/orbitals.log",
         ):
+            # an abort's thread dump in it: name its frames; otherwise (a normal run) the resolution report, the
+            # current question (28/11/2026: a double-click on a log without a dump gave an empty report)
             if c.exists():
-                args.stack = c
+                if "no function at guest pc" in c.read_text(encoding="utf-8", errors="replace"):
+                    args.miss = c
+                elif re.search(r'^\s*thread 0x[0-9a-f]+ "', c.read_text(encoding="utf-8", errors="replace"), re.M):
+                    args.stack = c
                 break
+        if not args.stack and not args.miss:
+            args.resolution = True
     exefs = find_exefs(args.exefs)
     print(f"ExeFS: {exefs.resolve()}\nBuilding the binary database (about a minute)...")
     # The database file stays open under Windows until the process ends, so the temporary folder cannot always be removed.
@@ -314,7 +502,11 @@ def main() -> None:
             rep.functions(args.func)
         if args.stack:
             rep.stack(args.stack, args.thread or list(STACK_THREADS))
-        if not args.sym and not args.func and not args.stack:
+        if args.miss:
+            rep.miss(args.miss)
+        if args.resolution:
+            rep.resolution()
+        if not args.sym and not args.func and not args.stack and not args.resolution and not args.miss:
             rep.run()
         args.out.write_text("\n".join(rep.lines) + "\n", encoding="utf-8")
         db.close()

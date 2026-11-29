@@ -260,10 +260,10 @@ The structure was corrupted earlier; the code reading it is right.
   ULOP3 on the way; `tools/shaders/base_origin.py --tex` and `handle_trace.py` show the writes). Fixed since
   17/11/2026: `TLD4.AOFFI` (`d59d10a`), shared `ATOMS` and untraced `RED`/`ATOMG` bases through a run-time search
   (`1211e9c`), handles OR'ed through uniform registers (`d1807eb`), geometry programs (`7e1ef12`).
-- The three boot logos cannot be skipped. The game reads Unreal's command line from `rom:/UECommandLine.txt` and calls
-  `nn::os::GetHostArgc/Argv`, so arguments could be passed (a mod replacing the file, or the runtime answering
-  GetHostArgv); whether any argument skips these logos is not known (`-nomoviestartup` is Unreal 3's). Keep them in
-  diagnostic runs: the 1.2 crash happens right after them.
+- The three boot logos are one Bink movie, `Orbitals/Content/Movies/Movie_Startup_Logos.bk2` (5.6 MB). An empty file
+  served in its place (an overlay by hand, owner's test of 29/11/2026) takes the game straight to the warning screen,
+  with no error. Option `ORBITALS_SKIP_LOGOS` (F1 > Menu > Skip the startup logos, off by default, at the next start;
+  `sdk/fs/romfs.c`). Keep the logos in diagnostic runs of the 1.2 crash: it happens right after them.
 
 ## 2. Known trade-offs in the code
 
@@ -532,6 +532,129 @@ Build `2017775` : le lanceur accepte de nouveau l'`orbitalgame.dll` de la 0.3.0 
 changé `RT_GAME_ID` dans `d22d99d`) ; le joueur confirme qu'il fonctionne avec le seul exe remplacé.
 Build `4758633` (confirmé) : la manette Xbox de l'ami fait A avec A (la page mappait toutes les manettes par
 position, à la Nintendo) ; elle suit le réglage « Disposition des boutons » de l'hôte, boutons tactiles en positions Xbox.
+
+**Version publique 0.4.0 (28/11/2026) :** publiée sur Orbitals-Together (tag `v0.4.0` ici, `704c61e`) :
+https://github.com/sinedgiveaways/Orbitals-Together/releases/tag/v0.4.0. Partie en ligne par navigateur, manette de
+l'ami selon la disposition de l'hôte, mods retirés. Fonctionne sur les fichiers préparés par la 0.3.0. Note : pousser
+un tag `v*` sur Orbitals-Together lance déjà **Publish release** ; ne pas le relancer à la main.
+
+**Résolution de sortie native 1440p/4K (28/11/2026, en cours) :** idée d'OrbitalsPCRecomp (AGPL, idées seulement) : le jeu
+fixe sa sortie TV à 1920x1080 dans son code (un parseur de résolution) et via les services d'affichage. Étape 1 :
+`orbitals-frame-report.exe --resolution` chez le joueur pour trouver, dans notre build, où ce 1920x1080 est choisi.
+Rapport du 28/11/2026 : le jeu n'appelle pas `nn::oe::GetDefaultDisplayResolution`. Son code de démarrage Switch 2
+(`main+0x14030`) lit `-ResX=` / `-ResY=` dans `nn::os::GetHostArgv`, son GameEngine (`main+0x2d73930`) lit `ResX=`, et
+`r.SetRes` est analysé par `main+0x34cab70` qui appelle `main+0x35d2360`. Essai `65acb81` (GetHostArgv renvoie
+`-ResX=3840 -ResY=2160`) : l'image reste 1920x1080 agrandie par FSR et un canapé de la colonie a des rayures d'une
+autre texture ; retiré (`bf06f6d`). Étape suivante : le rapport lit entiers `main+0x35d2360`, `main+0x34cab70` et
+l'échelle graphique gardée à `[objet+0x1168]` (`nn::oe::GetCurrentGraphicsScale`, 10 chez nous) avec ses lecteurs.
+Rapport 2 : l'échelle graphique n'est lue qu'à `main+0x53485c`, comme index d'une table de flottants (`main+0x77c9f2c`)
+qui multiplie une valeur posée ensuite dans une variable de console (pourcentage d'écran probable) : elle règle la
+résolution 3D interne, pas la sortie. Avec 10 (ce que nous renvoyons, d'après les notes d'eden-nx2), l'index peut sortir
+de la table. Rapport 3 : la table, les textes et le parseur `main+0x35d2360`.
+Rapport 3 : la table a 3 facteurs {1.0, 0.88, 0.84} ; avec 10 le jeu lisait 4e-39 et posait un pourcentage d'écran de
+4e-37 (cvars lues par `main+0x534ab0`, défaut 100). Correction : `GetCurrentGraphicsScale` renvoie 0 (facteur 1.0), à
+vérifier sur une capture. `main+0x35d2360` est `FParse::Resolution` (cherche le `x`, lit largeur et hauteur) : une
+vraie sortie 4K demande de modifier son résultat par un patch du code du jeu (`recomp/patches-v1.txt`), donc une
+nouvelle préparation.
+Test de `384d0ec` (28/11/2026) : `oe: GetCurrentGraphicsScale -> 0` dans le log, canapé normal (les rayures venaient de
+`-ResX`), pas de gain de netteté mesurable (perte d'un aller-retour 1080 : 0,78 contre 0,87 avant, scènes différentes),
+27,7 fps de moyenne. La moitié droite de la capture est toute rouge : l'éclairage d'une alarme du jeu (confirmé par le joueur).
+Sortie 4K native, abandonnée par le joueur (28/11/2026) ; pour qui la reprendrait : patcher `FParse::Resolution` (`main+0x35d2360`) demande un crochet vers le runtime à son
+entrée ou à ses écritures de `OutX`/`OutY` (le mécanisme de la page de patch, comme `orbitals-readback-probe`), une
+nouvelle préparation à chaque essai, et il faut d'abord savoir quel appelant donne la sortie TV.
+
+**Plantage `main+0x452f240` (29/11/2026, version 0.4.0, 2 parties sur 2) :** `rt_dispatch: no function at guest pc
+main+0x452f240: not a function start (lr main+0x3814db4)`, vers la frame 3000, juste après la première vibration. La
+découverte des fonctions du générateur (`recomp/gen.py discover`) a manqué ce début de fonction (appel indirect, comme
+`main+0x4137a50` corrigé par `dde85ef`). `frame_report --miss` (double-clic) montre les mots et le code autour des deux
+adresses pour choisir la règle à ajouter ; la correction demandera une nouvelle préparation.
+Rapport : `main+0x452f21c` fait `adr x4, main+0x452f240`, un appel terminal `b`, puis du remplissage ; la fonction
+`main+0x452f240` se termine par un `br` 14 mots après l'ADR, et la règle des tables de saut (un ADR suivi d'un `br` à
+moins de 16 mots) l'avait écartée. Correction dans `discover` : le `br` doit précéder tout B, RET ou remplissage
+(`tests/test_discover.py`). Demande une nouvelle préparation.
+**Confirmé en jeu (29/11/2026, `9c6cbe4` après nouvelle préparation) :** plus de plantage à cet endroit (30 s jouées
+au-delà, 29,8 fps). Nouveau défaut vu dans la même partie, mission « Fouiller le vaisseau abandonné » : la moitié du
+canonnier (joueur 1, à gauche) devient jaune vif avec les astéroïdes en silhouettes rouges, l'image 3D figée de
+67,1 s à 71,2 s puis encore 72,7 à 73,4 s de la vidéo, l'interface continue normalement ; l'autre moitié est normale.
+Le log ne signale rien (aucun programme sans SPIR-V). La vidéo console du joueur (même mission, chaîne BeardBear) ne montre jamais ce jaune : défaut probable. Étape
+suivante : un dump de l'image pendant le jaune (commande `dump dump_yellow runs` par le tube de contrôle).
+**Deux dumps pendant le jaune (29/11/2026) :** le jaune apparaît au composite des translucides, fs `dc8d901c8e29b86e`
+(passe 563 d'un dump, 583 de l'autre ; vue gauche, vp 0,0 960x1080 ; la passe d'avant est normale). Décompilé
+(spirv-cross) : sortie = `T.rgb + S.rgb * T.a` (texture blanche 1x1 en facteur, décalage de distorsion lu dans une
+texture 1x1 nulle), avec S la scène (tex 19238, normale dans le dump) et T le tampon des translucides (tex 3802,
+`0xf45290000`). Le même programme sur la vue droite (passe 595), avec les mêmes textures, donne une image normale.
+Le jaune vient donc de T sur la moitié gauche, écrit par les passes 546-550 (vue gauche, 74 draws de 17 programmes,
+tous aussi employés par la vue droite) ; `runs` n'a copié que la première (546, normale). Étape suivante : un dump draw
+par draw de ces passes (`dump_draws = 937d0a5cde4a65ea`, premier programme de la passe 546, avec `dump_ubo = 1`).
+**Dump draw par draw (dump_yellow3, 29/11/2026) :** le jaune arrive d'un coup au draw 85 de la vue gauche, un rendu de
+particules maillées Niagara (vs `27981a04b97d76f5`, fs `eadd14f97150dcd0` : couleur unie de la particule, sans
+texture), indexé et indirect : 2 616 indices et **21 instances**. Le même émetteur, avec les mêmes données de
+particules (tampon de 150 flottants, 5 particules : composantes rangées par 5), est dessiné avec 5 instances sur la
+vue droite (draws 216 et 217), et le second émetteur de la vue gauche (draw 86) aussi. Les instances 5 à 20 lisent
+d'autres composantes comme positions et tailles : un maillage géant couvre la vue. Le nombre d'instances vient du
+tampon des compteurs GPU de Niagara (`0xfdf485300`, r32ui), écrit dans la trame par quatre dispatches seulement
+(passes 341-344 : `b39f63cc7848e8c3`, `d4f5b812a628580e`, `36fca3cc0e05ef63`, `35b5178ef8970121`) ; le dernier fait,
+par tâche de 20 octets (`0xfdf425300`), une somme préfixe des indicateurs de visibilité par particule (`0xfe5ba0000`,
+écrits par `79eebdd7dc41d458`, passe 340) et range le total à l'argument « instances » de la tâche. Étape suivante :
+copier les tampons de ces cinq dispatches (option `cs` du dump) pour refaire le calcul hors ligne et voir si ce sont
+ses entrées (tâche, indicateurs) ou son résultat qui sont faux.
+**Cause trouvée (dump_yellow4, 29/11/2026) :** cette fois 17 instances pour 5 particules. Refait hors ligne avec les
+tampons copiés, le dispatch des arguments (`35b5178ef8970121`, passe 373) est juste : il recopie la valeur 17 que la
+simulation `36fca3cc0e05ef63` (passe 372) a écrite dans l'emplacement de l'émetteur (`0xfef6b0000[0]`, 0 avant elle).
+Celle-ci ajoute le compte de chaque voie par un atomique par warp quand l'adresse est la même (MATCH.ALL, REDUX.SUM,
+RED de la voie élue). Le programme a des BAR : les voies au-delà du nombre de particules, sorties par un EXIT prédiqué,
+continuent comme « exited » (`Builder.zombie`) ; leurs atomiques et leurs votes étaient déjà écartés, mais pas REDUX
+ni MATCH, et leur valeur entrait dans la somme. Correction dans `sm86/translate/glsl/thread.py` : une voie sortie
+donne l'élément neutre à REDUX (0, ~0, min ou max selon l'opération) et ne compte plus dans MATCH. Demande une
+nouvelle préparation (traduction des shaders).
+**Confirmé en jeu (29/11/2026, après nouvelle préparation) :** plus de jaune. Reste un autre défaut, déjà là avec le
+jaune : de grandes traînées multicolores (orange, bleu, blanc) traversent les deux vues dans le champ d'astéroïdes.
+Dans dump_yellow3, elles arrivent d'un coup au draw 62 de la vue gauche : des sprites Niagara (vs
+`c7b43b7f3893e0b5`, fs `f620a9ab984a4550`), indexés et indirects, 6 indices et 18 instances comme les dix autres draws
+de la même paire, qui restent discrets. Le nombre d'instances est donc bon ; ce sont les données des particules :
+le tampon de flottants de ce draw (`0xfd749ac00`, lu en texel buffer) contient des valeurs sans rapport (1,8e34, NaN,
+3 297 946, 42,07, 34,07 en alternance avec -0) après la première composante, quand ceux des voisins sont propres.
+Hypothèse : le jeu réécrit ce tampon (données de particules simulées sur le CPU, renvoyées chaque trame) avant que
+le GPU ne le lise ; les snapshots de `vk_usnap.c` ne couvrent que les uniform blocks, pas les texel buffers. Test :
+`replay_async = 0` (la replay enregistre au submit, sur le thread du jeu, qui prend moins d'avance).
+Résultat : « un peu mieux », pas réglé. **dump_streak1 (29/11/2026, copie CPU à l'enregistrement, `cc7193e`) :** pour
+chaque draw, les octets de guest memory à l'enregistrement et ceux du GPU après le draw sont identiques : rien ne
+réécrit ces tampons entre les deux, l'hypothèse de course est fausse. Les traînées viennent des draws de sprites
+`f620a9ab984a4550` 163 et 165 et de `f795832066cde777` 172 (vue gauche ; 63, 65, 72 pour la droite, mêmes données).
+Lues comme le VS les lit (composante c à `c * 64 + index trié`, offsets de c6), les positions sont saines ; les
+composantes 35/44 et 29/38 (deux paires égales, lues par le VS : rangées 10 et 13 de c6, vitesse et sa copie
+probablement) valent 0 dans les émetteurs propres et des déchets dans ceux des traînées (1e25, -inf, 3,02e16,
+-19 344 086, 22 794,8, les mêmes valeurs d'un émetteur à l'autre) : des octets d'autres données dans un tampon que le
+CPU remplit. Hypothèse : une recopie GPU vers guest memory (write-back) arrive dans une mémoire que le jeu a déjà
+réutilisée pour les particules. Test : `wb_merge = none`.
+Résultats (29/11/2026) : avec `wb_merge = none`, plus de traînées, mais un petit astéroïde qui explose s'affiche mal
+et le jeu a gelé (les recopies fusionnées des shaders sont nécessaires) ; avec `shadow_cpu_wins = 1` (le dernier
+écrivain garde l'octet, défaut sous Linux, pas sous Windows), la moitié des traînées disparaît mais l'écran reste
+rouge en permanence. La recopie fautive est donc une recopie fusionnée, et laisser gagner le CPU partout est trop
+large. Diagnostic `ORBITALS_WB_CONFLICT=1` (`vk_mem_merge.c`) : une ligne `wbconf:` par recopie qui trouve des octets
+changés à la fois par le GPU et par le CPU, à croiser avec les adresses d'un dump de la même partie.
+Logs des deux essais : avec `wb_merge = none`, le « gel » est un abandon du jeu (`GameThread timed out waiting for
+RenderThread`, 287 s) après que le GPU s'est arrêté à la fence 59 994 ; avec `shadow_cpu_wins = 1`, pas d'abandon,
+73 285 recopies fusionnées en 600 trames (219 Mio écrits en guest memory), aucune copiée entière.
+**dump_streak2 + `wb_conflict` (29/11/2026) :** 54 lignes `wbconf:` sur toute la partie, aucune entre les trames 1876
+et 4403, alors que le dump (trame 3174) a des traînées : le CPU ne réécrit pas ces octets, la règle « dernier
+écrivain » ne peut donc pas les protéger. Les tampons de particules abîmés (`0xf9abcad00`, `0xfcd344c00`,
+`0xfcd2b2600`, `0xfd2836200`) sont écrits par le GPU : des simulations Niagara GPU (`7be4efdf1fd1cd3a`, un groupe, et
+`8565c0bec0a2b25c`, deux groupes, avec BAR et `imageStore` dans le texel buffer de flottants). Le GPU lit l'état de
+la trame d'avant et écrit le nouveau ; les recopies fusionnées et la synchronisation du miroir VRAM font l'aller-retour
+de ces octets. Test sans miroir : `memory = import` (le GPU lit et écrit la mémoire hôte directement, comme la console
+une seule mémoire ; plus lent).
+**Cause trouvée (29/11/2026) :** avec `memory = import`, plus de traînées, explosions normales, pas de rouge ni de gel,
+mais 9 à 27 fps : le miroir VRAM est en cause. Ses recopies fusionnées (`wm_done`, `vk_mem_mirror.c`) écrivent la
+guest memory par `memcpy` sur le thread de complétion, et le write watch de l'OS les comptait comme des écritures du
+CPU : la synchronisation suivante du miroir renvoyait ces pages, avec les octets de la soumission recopiée, par-dessus
+les plus récents que le GPU avait écrits depuis dans le miroir. Les tampons des simulations Niagara GPU, relus et
+réécrits à chaque trame, récupéraient les flottants d'une autre trame ou d'un autre émetteur. Correction
+(`vk_mem_host_wb_begin` / `_end`, `vk_mem_gen.c`) : avant les copies, les écritures antérieures de ces pages sont lues
+et marquées CPU ; après, le write watch est relu et remis à zéro et les plages marquées comme écriture GPU, que le
+miroir ne renvoie pas (comme les recopies entières, faites par copie GPU).
+**Confirmé en jeu (29/11/2026, `fd6c046`, exécutable seul) :** plus de traînées, explosions normales, 27 à 30 fps
+comme avant. Les deux défauts de la mission « Fouiller le vaisseau abandonné » (vue jaune, traînées) sont réglés.
 
 **Diagnostics à retirer quand ils ne servent plus :** `ORBITALS_OCCLUSION=visible` (`68d2a22`), le log des écritures
 dans une copie transitoire (`97bc308`), les notes de signal des variables de condition (`c03f2a0`, utile tant que le
