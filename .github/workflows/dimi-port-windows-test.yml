@@ -1,0 +1,68 @@
+# Test branch only (port/dimi-sama-dev-steam): runs the Windows builds of the Dimi-Sama port on a real Windows machine.
+# The runtime cannot play without the game, so this checks that it starts and that the new code runs there:
+#   - both Orbitals.exe builds start (their gamepad inventory) and refuse a missing game module cleanly;
+#   - the real webplay.c (harness.exe) streams to a client that decodes VP8 and Opus (PyAV), with a fake cloudflared.exe;
+#   - the real steam_rpt.c (steam_harness.exe) against a stand-in steam_api64.dll that plays a guest, and against Valve's own DLL.
+name: Dimi-Sama port, Windows test
+on:
+  push:
+    branches: [port/dimi-sama-dev-steam]
+    paths: ['ports/dimi-sama-dev/**', '.github/workflows/dimi-port-windows-test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: ports/dimi-sama-dev/wintest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Both runtimes start on Windows
+        run: |
+          foreach ($v in 'runtime-0.1.6', 'runtime-dev') {
+            $exe = Join-Path $PWD "$v\Orbitals.exe"
+            $p = Start-Process -FilePath $exe -ArgumentList '--list-gamepads' -NoNewWindow -Wait -PassThru -RedirectStandardOutput "$v.out" -RedirectStandardError "$v.err"
+            $out = Get-Content "$v.out" -Raw
+            Write-Host "== $v --list-gamepads: exit $($p.ExitCode)"; Write-Host $out
+            if ($p.ExitCode -ne 0 -or $out -notmatch 'Orbitals gamepad inventory v1') { throw "$v did not start" }
+            $p = Start-Process -FilePath $exe -ArgumentList '--check-code' -NoNewWindow -Wait -PassThru -RedirectStandardError "$v.err2"
+            Write-Host "== $v --check-code without a game: exit $($p.ExitCode) (2 expected)"; Get-Content "$v.err2"
+            if ($p.ExitCode -ne 2) { throw "$v --check-code" }
+          }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Browser stream (webplay.c)
+        run: |
+          python -m pip install -q av numpy
+          $env:WEBPLAY_TEST_EXE = (Join-Path $PWD 'exe') + '\'
+          python client.py
+          if ($LASTEXITCODE) { Get-Content harness.log; throw 'webplay test failed' }
+      - name: Steam Remote Play Together (steam_rpt.c) with a stand-in steam_api64.dll
+        run: |
+          $env:WEBPLAY_TEST_EXE = (Join-Path $PWD 'exe') + '\'
+          $out = .\steam_harness.exe 1118310 | Out-String
+          Write-Host $out
+          foreach ($want in 'Remote Play Together ready', 'MockFriend joined', 'keys=40000000000', 'keys=20000000000', 'MockFriend left',
+                            'CLIPBOARD: https://s.team/rp/mock-guest-link', 'multiplayer(2,1) -> 1', 'multiplayer(2,2) -> 0',
+                            'twin 10 (direct pad present) -> 0', 'lone virtual pad 20 (no direct pad) -> 1', 'new virtual pad 12 with a guest connected -> 2, is_guest=1') {
+            if (-not $out.Contains($want)) { throw "missing: $want" }
+          }
+          Write-Host 'ALL PASS'
+      - name: Valve's steam_api64.dll loads and says why without a Steam client
+        run: |
+          $zip = "$env:RUNNER_TEMP\swnet.zip"
+          Invoke-WebRequest -Uri https://github.com/rlabrecque/Steamworks.NET/releases/download/2025.165.0/Steamworks.NET-Standalone_2025.165.0.zip -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '9B86DDA48B257013A350C8FEA87EDF3AB3F6F8FD6A812563FDDEC73FB1189FEE') { throw 'archive sha256' }
+          Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\swnet"
+          $real = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\real"
+          Copy-Item "$env:RUNNER_TEMP\swnet\Windows-x64\steam_api64.dll" $real
+          if ((Get-FileHash "$real\steam_api64.dll" -Algorithm SHA256).Hash -ne 'E6D9BAFB9A41E42FBA7B21553DB49F8719027AF3F0DEB23FF86CFC44D60E776D') { throw 'dll sha256' }
+          $env:WEBPLAY_TEST_EXE = "$real\"
+          $out = .\steam_harness.exe 1118310 | Out-String
+          Write-Host $out
+          if ($out -notmatch 'Remote Play Together is off: Steam (did not start|is not running)') { throw 'unexpected answer from the real DLL' }
+          if ($out -match 'older than Steamworks SDK|library is missing') { throw 'the real DLL did not bind' }
