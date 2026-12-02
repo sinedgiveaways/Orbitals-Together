@@ -51,8 +51,14 @@ int vkp_capture_next(uint32_t** px, int* w, int* h, int* bgr, uint32_t timeout_m
 }
 void vkp_info(int* w, int* h, int* mode, int* fmt){ *w=1920; *h=1080; *mode=0; *fmt=44; }
 
-static unsigned __stdcall audio_thread(void* a){ (void)a; double ph=0; for(;;){ float buf[240*2]; for(int i=0;i<240;i++){ float v=0.3f*sinf((float)ph); ph+=2*M_PI*440/48000; buf[i*2]=v; buf[i*2+1]=v; }
-  if(webplay_audio_wanted()) webplay_push_audio(buf,240,2,48000); plat_sleep_ns(5000000); } return 0; }
+/* the game's audio at 48 kHz: the samples due by the clock (Sleep lasts about 15 ms on Windows, so a fixed count per Sleep would
+   feed a third of the rate) */
+static unsigned __stdcall audio_thread(void* a){ (void)a; double ph=0; u64 t0=plat_ns(), sent=0;
+  for(;;){ u64 due=(plat_ns()-t0)*48/1000000;
+    while(sent+240<=due){ float buf[240*2]; for(int i=0;i<240;i++){ float v=0.3f*sinf((float)ph); ph+=2*M_PI*440/48000; buf[i*2]=v; buf[i*2+1]=v; }
+      if(webplay_audio_wanted()) webplay_push_audio(buf,240,2,48000); sent+=240; }
+    Sleep(2); }
+  return 0; }
 
 int main(int argc, char** argv){
   snprintf(g_exedir,sizeof g_exedir,"%s",getenv("WEBPLAY_TEST_EXE")? getenv("WEBPLAY_TEST_EXE") : ".\\exe\\");   /* the folder with the fake cloudflared / libsteam_api.so, ending with a slash */
