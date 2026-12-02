@@ -1,0 +1,892 @@
+From 32867a8545884e80c7bf62110a04ea90aaff0b30 Mon Sep 17 00:00:00 2001
+From: Kiro <kiro@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 15:57:54 +0000
+Subject: [PATCH 1/2] Steam Remote Play Together: guests' controllers and
+ keyboards play player 2
+
+Ported from Orbitals-Together (runtime/steam). Off unless steam_appid is set in the ini.
+F9 opens Steam's friends list, Ctrl+F9 copies a guest link, and local multiplayer with a
+single controller opens the list by itself. Windows only; compiles with no warnings, not yet
+run against a live Steam.
+---
+ NOTICE.txt              |   6 +
+ docs/REMOTE_PLAY.md     |  53 +++++++
+ runtime/backend_win32.c |  42 +++++-
+ runtime/gamepad_win32.c |  39 +++++-
+ runtime/kernel.c        |   1 +
+ runtime/main.c          |   2 +
+ runtime/steam_flat.h    | 121 ++++++++++++++++
+ runtime/steam_rpt.c     | 304 ++++++++++++++++++++++++++++++++++++++++
+ runtime/steam_rpt.h     |  31 ++++
+ switchrecomp.py         |   2 +-
+ tools/steamlib.py       |  51 +++++++
+ 11 files changed, 647 insertions(+), 5 deletions(-)
+ create mode 100644 docs/REMOTE_PLAY.md
+ create mode 100644 runtime/steam_flat.h
+ create mode 100644 runtime/steam_rpt.c
+ create mode 100644 runtime/steam_rpt.h
+ create mode 100644 tools/steamlib.py
+
+diff --git a/NOTICE.txt b/NOTICE.txt
+index 7af68fb..89d4cc8 100644
+--- a/NOTICE.txt
++++ b/NOTICE.txt
+@@ -76,4 +76,10 @@ Vulkan-Utility-Libraries (Apache-2.0), xbyak (BSD-3-Clause, with a small mingw p
+ lz4 (BSD-2-Clause) and zstd (BSD-3-Clause), each with its own licence file. runtime/edenvk/externals has FidelityFX-FSR
+ (MIT), bc_decoder (MPL-2.0) and stb (MIT/public domain).
+ 
++Steam Remote Play Together: runtime/steam_rpt.c and runtime/steam_flat.h are adapted from Orbitals-Together
++(https://github.com/sinedgiveaways/Orbitals-Together, GPL-3.0, runtime/steam). The idea of running under a chosen App ID and
++of mapping guests' virtual gamepads and Remote Play keyboards to players comes from Eglantine's Remote Play Together
++extension (https://github.com/damienjacinto/eglantine-remote-play-together); none of its code is used. Valve's Steamworks
++library (steam_api64.dll) is not part of this work: tools/steamlib.py downloads it from the Steamworks.NET release.
++
+ Thanks to all of these projects.
+diff --git a/docs/REMOTE_PLAY.md b/docs/REMOTE_PLAY.md
+new file mode 100644
+index 0000000..64678d4
+--- /dev/null
++++ b/docs/REMOTE_PLAY.md
+@@ -0,0 +1,53 @@
++# Steam Remote Play Together
++
++Play the game's 2-player local mode with a friend who is not in the room. Steam streams the game's window and sound to
++them, and their controller or keyboard becomes player 2. They need only Steam, the Steam Link app, or a browser with a
++guest link, not the game.
++
++It is off by default and changes nothing until `steam_appid` is set. Windows only for now.
++
++## What you need
++
++- Steam running and signed in on the PC that runs the game (the host).
++- A **Steam App ID** that your account owns and that supports Remote Play Together. Steam treats the game as that App ID
++  while it runs, so your friends see its name. Use an App ID you own or are allowed to use. RetroArch (`1118310`) is free.
++- `steam_api64.dll` next to the game's exe (Steamworks SDK 1.62 or newer): `python tools/steamlib.py --dest games/Orbitals`
++  downloads Valve's SDK 1.65 copy (checked by sha256).
++
++## Set up
++
++1. In `Orbitals.ini` next to the exe:
++
++   ```ini
++   steam_appid = 1118310
++   ```
++
++   `steam_appid = auto` takes the App ID Steam passes to a game it starts, and remembers it in `Orbitals.steam-appid`.
++   `ORBITALS_STEAM_APPID` in the environment overrides the ini.
++
++2. For the guests' controllers, let Steam start the game in place of the App ID's own program: in Steam, right-click the
++   game (RetroArch) > Properties > Launch options, and enter the exe in quotes followed by `%command%`, for example
++   `"C:\Orbitals\Orbitals.exe" %command%`. Then press Play on that game. The extra argument Steam adds is ignored.
++
++The log says `steam: running as App ID ...; Remote Play Together ready`. When something is missing the log has
++`steam: Remote Play Together is off: <why>`, and F9 shows the same reason in the window title.
++
++## Play
++
++- **F9** opens Steam's Remote Play Together friends list. **Ctrl+F9** copies a guest link anyone can open.
++- Picking the game's **local multiplayer** with only one controller opens the friends list by itself (once every 3 s at
++  most) and the game goes back to its menu: once your friend has joined and pressed a button, pick local multiplayer
++  again. `steam_invite = off` turns this off.
++- A guest's controller becomes player 2. A guest's keyboard plays player 2 too while no controller has it: WASD and I J K L
++  for the sticks, Space or X, Z, C, V for the buttons, Q and E, 1 and 3, Enter, Backspace, arrows. Esc and the F keys stay
++  the host's.
++- The host's own controller through Steam Input shows up as a Steam virtual gamepad too: one that was there for 2 s
++  with no guest connected is taken for the host's and ignored when a controller is listed directly. A guest's gamepad
++  only ever takes player 2.
++
++## Not yet verified
++
++This port was built from Orbitals-Together's Remote Play Together code, which was tested with a friend over Steam there.
++Here it compiles for Windows with no warning of its own; it has **not been run against a live Steam with this runtime**.
++Things to look at in `logs` on the first run: `steam: running as App ID`, `steam: ... joined`, `gamepads: Steam virtual
++gamepad id=... is a Remote Play guest's`, `gamepad: P2 ...`.
+diff --git a/runtime/backend_win32.c b/runtime/backend_win32.c
+index 3124f78..b6f9e49 100644
+--- a/runtime/backend_win32.c
++++ b/runtime/backend_win32.c
+@@ -2,10 +2,11 @@
+    Licensed under the GNU Affero General Public License v3.0, see LICENSE.txt and NOTICE.txt.
+    Forks and derived works have to keep the credit to SwitchRecomp by MZ Labs and the startup screen. */
+ /* win32 backend: window, WGL, keyboard, XInput.
+-   F1 help  F3 screenshot  F4 fps limit  F10 PC settings  F11 fullscreen  Esc quit */
++   F1 help  F3 screenshot  F4 fps limit  F9 Steam invite (Ctrl+F9 guest link)  F10 PC settings  F11 fullscreen  Esc quit */
+ #include "rt.h"
+ #include "audio.h"
+ #include "gamepad_win32.h"
++#include "steam_rpt.h"
+ #include "desktop_input.h"
+ #include "window_config.h"
+ #include <windows.h>
+@@ -270,6 +271,29 @@ static u64 keymap(WPARAM k){
+     case 'J': return 1ull<<44; case 'I': return 1ull<<45; case 'L': return 1ull<<46; case 'K': return 1ull<<47; }
+   return 0; }
+ 
++/* Messages for the player, shown in the window title for a few seconds (any thread). */
++static char g_notice[320];
++void backend_notice(const char* text, int seconds){
++  snprintf(g_notice,sizeof g_notice,"%s",text);
++  LOG("notice: %s\n",g_notice);
++  if(g_hwnd) PostMessageA(g_hwnd,WM_APP+10,(WPARAM)(seconds>0? seconds : 5),0);
++}
++/* The clipboard (any thread). */
++void backend_copy_text(const char* text){
++  size_t n=strlen(text)+1; HGLOBAL mem=GlobalAlloc(GMEM_MOVEABLE,n); if(!mem) return;
++  char* d=(char*)GlobalLock(mem); if(!d){ GlobalFree(mem); return; } memcpy(d,text,n); GlobalUnlock(mem);
++  if(OpenClipboard(g_hwnd)){ EmptyClipboard(); if(!SetClipboardData(CF_TEXT,mem)) GlobalFree(mem); CloseClipboard(); } else GlobalFree(mem);
++}
++/* F9 asks Steam's Remote Play Together invite list, Ctrl+F9 for a guest link anyone can open. */
++static void steam_hotkey(int link){
++  if(steam_rpt_state()!=STEAM_RPT_READY){
++    const char* why=steam_rpt_reason();
++    backend_notice(*why? why : "Steam Remote Play Together is off: set steam_appid in the game's .ini (docs/REMOTE_PLAY.md)",8);
++    return;
++  }
++  if(link) steam_rpt_copy_link(); else steam_rpt_invite();
++}
++
+ #include "settings_win32.inc"
+ 
+ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l){
+@@ -311,8 +335,9 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l){
+   case WM_KEYDOWN:
+     /* a held key auto repeats (bit 30), the one shot actions below only fire on the first press or holding F7
+        would start and stop the recording every frame */
+-    if((l&(1<<30)) && (w==VK_ESCAPE||w==VK_F1||w==VK_F2||w==VK_F3||w==VK_F4||w==VK_F5||w==VK_F7||w==VK_F8||w==VK_F10||w==VK_F11)) return 0;
++    if((l&(1<<30)) && (w==VK_ESCAPE||w==VK_F1||w==VK_F2||w==VK_F3||w==VK_F4||w==VK_F5||w==VK_F7||w==VK_F8||w==VK_F9||w==VK_F10||w==VK_F11)) return 0;
+     if(settings_window){ settings_key(w); return 0; }
++    if(w==VK_F9){ steam_hotkey((GetKeyState(VK_CONTROL)&0x8000)!=0); return 0; }
+     if(w==VK_F10){ settings_toggle(); return 0; }
+     if(w==VK_ESCAPE){ g_quit=1; return 0; }
+     if(w==VK_F11){ set_fullscreen(!g_fullscreen); return 0; }
+@@ -343,6 +368,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l){
+       if(buttons&RI_MOUSE_RIGHT_BUTTON_UP) InterlockedAnd(&g_mouse_buttons,~(1<<8));
+     }break;
+   }
++  case WM_APP+10: { char t[640]; snprintf(t,sizeof t,"%s  |  %s",g_title,g_notice); SetWindowTextA(h,t); SetTimer(h,0x1C20,(UINT)w*1000,NULL); return 0; }
++  case WM_TIMER: if(w==0x1C20){ KillTimer(h,0x1C20); SetWindowTextA(h,g_title); return 0; } break;
+   case WM_APP+8: { char t[300]; if(w) snprintf(t,sizeof t,"%s  |  RECORDING (F7 to stop)",g_title); else snprintf(t,sizeof t,"%s  |  Video saved in the recordings folder",g_title); SetWindowTextA(h,t); return 0; }
+   case WM_APP+7: { char t[160]; if(w) snprintf(t,sizeof t,"%s  |  LSFG ON x%d (frame generation)",g_title,(int)l); else snprintf(t,sizeof t,"%s  |  LSFG standby",g_title); SetWindowTextA(h,t); return 0; }
+   case WM_SETCURSOR: if(!settings_window && (g_fullscreen || (g_mouse_mode && !g_controls_open && GetForegroundWindow()==h)) && LOWORD(l)==HTCLIENT){ SetCursor(NULL); return TRUE; } break;
+@@ -609,7 +636,9 @@ void video_poll(void){
+   if(kb2){ b=0; lx=ly=rx=ry=0; }
+   /* Explicit test scripts provide controllers even when no physical pads are attached. */
+   __atomic_store_n(&g_pad1_connected,devices[0].id!=0 || g_script[0]!=0 || g_script_file[0]!=0,__ATOMIC_RELEASE);
+-  __atomic_store_n(&g_pad2_connected,devices[1].id!=0 || kb2 || g_script2[0]!=0 || g_script_file[0]!=0,__ATOMIC_RELEASE);
++  /* a Steam Remote Play Together guest's keyboard plays player 2 while no gamepad has it (steam_rpt.c) */
++  int guest_kb=!devices[1].id && !kb2 && steam_rpt_guest_keyboard();
++  __atomic_store_n(&g_pad2_connected,devices[1].id!=0 || kb2 || guest_kb || g_script2[0]!=0 || g_script_file[0]!=0,__ATOMIC_RELEASE);
+   if(panel_input){ g_pad=(PadState){0}; g_pad2=(PadState){0}; return; }
+   b|=pads[0].buttons;
+   if(!lx&&!ly){ lx=pads[0].lx; ly=pads[0].ly; } if(!rx&&!ry){ rx=pads[0].rx; ry=pads[0].ry; }
+@@ -618,6 +647,13 @@ void video_poll(void){
+     if(kb_lx||kb_ly){ g_pad2.lx=kb_lx; g_pad2.ly=kb_ly; } if(kb_rx||kb_ry){ g_pad2.rx=kb_rx; g_pad2.ry=kb_ry; }
+     if(g_pad2.lx<-16000) g_pad2.buttons|=1ull<<16; if(g_pad2.ly>16000) g_pad2.buttons|=1ull<<17; if(g_pad2.lx>16000) g_pad2.buttons|=1ull<<18; if(g_pad2.ly<-16000) g_pad2.buttons|=1ull<<19;
+     if(g_pad2.rx<-16000) g_pad2.buttons|=1ull<<20; if(g_pad2.ry>16000) g_pad2.buttons|=1ull<<21; if(g_pad2.rx>16000) g_pad2.buttons|=1ull<<22; if(g_pad2.ry<-16000) g_pad2.buttons|=1ull<<23; }
++  if(guest_kb && focused){
++    u64 gk=steam_rpt_guest_keys();
++    g_pad2.buttons|=gk&0xFFFFull;
++    g_pad2.lx=axis(gk,40,42); g_pad2.ly=axis(gk,43,41); g_pad2.rx=axis(gk,44,46); g_pad2.ry=axis(gk,47,45);
++    if(g_pad2.lx<-16000) g_pad2.buttons|=1ull<<16; if(g_pad2.ly>16000) g_pad2.buttons|=1ull<<17; if(g_pad2.lx>16000) g_pad2.buttons|=1ull<<18; if(g_pad2.ly<-16000) g_pad2.buttons|=1ull<<19;
++    if(g_pad2.rx<-16000) g_pad2.buttons|=1ull<<20; if(g_pad2.ry>16000) g_pad2.buttons|=1ull<<21; if(g_pad2.rx>16000) g_pad2.buttons|=1ull<<22; if(g_pad2.ry<-16000) g_pad2.buttons|=1ull<<23;
++  }
+   /* stick-as-button bits 16..23 */
+   if(lx<-16000) b|=1ull<<16; if(ly>16000) b|=1ull<<17; if(lx>16000) b|=1ull<<18; if(ly<-16000) b|=1ull<<19;
+   if(rx<-16000) b|=1ull<<20; if(ry>16000) b|=1ull<<21; if(rx>16000) b|=1ull<<22; if(ry<-16000) b|=1ull<<23;
+diff --git a/runtime/gamepad_win32.c b/runtime/gamepad_win32.c
+index 7e70cb5..b4f424c 100644
+--- a/runtime/gamepad_win32.c
++++ b/runtime/gamepad_win32.c
+@@ -1,6 +1,7 @@
+ /* Win32 gamepads. SDL handles HID and XInput as one inventory. XInput alone
+    remains available on installations without the optional SDL3 DLL. */
+ #include "gamepad_win32.h"
++#include "steam_rpt.h"
+ #include <windows.h>
+ #include <xinput.h>
+ #include <stdbool.h>
+@@ -58,6 +59,39 @@ static DWORD (WINAPI *xinput_get)(DWORD, XINPUT_STATE*);
+ static DWORD (WINAPI *xinput_set)(DWORD, XINPUT_VIBRATION*);
+ static u32 xinput_slots[WIN_GAMEPAD_SLOTS];
+ 
++/* Steam Remote Play Together (steam_rpt.c): once Steam is ready SDL also lists Steam's virtual gamepads. A guest's
++   controller is one of them, and so is the host's own controller through Steam Input (a twin of a gamepad SDL lists
++   directly). Steam does not say whose a virtual gamepad is: one that was there for VSETTLE_MS while no guest was connected
++   is the host's, any other is a guest's. The host's twins are dropped when a direct gamepad exists (Steam Input alone
++   leaves them as the host's controllers); a guest's gamepad only ever takes player 2, so it never merges with the host's
++   keyboard on player 1. */
++enum { VSETTLE_MS=2000, VPADS=8 };
++static struct { u32 id; ULONGLONG seen; int host; } vpads[VPADS];   /* host: -1 not decided, 0 a guest's, 1 the host's */
++static int is_virtual(u32 id){ return steam_rpt_virtual_pad(sdl.GetJoystickVendorForID(id),sdl.GetJoystickProductForID(id)); }
++static int steam_guest_pad(u32 id){
++  for(int k=0;k<VPADS;k++) if(vpads[k].id==id) return vpads[k].host==0;
++  return 0;
++}
++static void steam_filter(u32* ids){
++  if(steam_rpt_state()!=STEAM_RPT_READY) return;
++  ULONGLONG now=GetTickCount64(); int guests=steam_rpt_guests(), direct=0;
++  for(int k=0;k<VPADS;k++){ int present=0; for(const u32* p=ids;*p && vpads[k].id;p++) present|=*p==vpads[k].id; if(!present) vpads[k].id=0; }
++  for(const u32* p=ids;*p;p++) direct+=!is_virtual(*p);
++  u32* out=ids;
++  for(const u32* p=ids;*p;p++){
++    u32 id=*p;
++    if(!is_virtual(id)){ *out++=id; continue; }
++    int k=0; while(k<VPADS && vpads[k].id!=id) k++;
++    if(k==VPADS){ k=0; while(k<VPADS && vpads[k].id) k++; if(k==VPADS) continue; vpads[k].id=id; vpads[k].seen=now; vpads[k].host=-1; }
++    if(vpads[k].host<0){
++      if(guests>0){ vpads[k].host=0; LOG("gamepads: Steam virtual gamepad id=%u is a Remote Play guest's\n",id); }
++      else if(now-vpads[k].seen>=VSETTLE_MS){ vpads[k].host=1; LOG("gamepads: Steam virtual gamepad id=%u is the host's through Steam Input%s\n",id,direct? " (ignored: a gamepad is listed directly)" : ""); }
++    }
++    if(vpads[k].host==0 || (vpads[k].host==1 && !direct)) *out++=id;
++  }
++  *out=0;
++}
++
+ static bool load_sdl(void){
+   HMODULE lib=LoadLibraryExW(L"SDL3.dll",NULL,LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+   if(!lib) return false;
+@@ -128,6 +162,7 @@ static void sdl_scan(void){
+   }
+   u32* ids=sdl.GetGamepads(NULL);
+   if(!ids) return;
++  steam_filter(ids);
+   { /* every gamepad SDL offers, once per change of the list: a 2.4 GHz receiver can add an interface that reports
+        nothing, and the slots take the first ones in this order (#34) */
+     static u32 seen[16]; static int nseen=-1; u32 now[16]; int n=0;
+@@ -142,6 +177,7 @@ static void sdl_scan(void){
+     if(sdl_slots[i].id) continue;
+     for(const u32* id=ids;*id;id++){
+       if(*id==sdl_slots[1-i].id) continue;
++      if(i==0 && steam_guest_pad(*id)) continue;   /* a Remote Play guest is player 2 */
+       SDL_Gamepad* handle=NULL;
+       for(int k=0;k<SDL_SPARES && !handle;k++) if(sdl_spare[k].id==*id){ handle=sdl_spare[k].handle; sdl_spare[k].id=0; sdl_spare[k].handle=NULL; }
+       if(!handle) handle=sdl.OpenGamepad(*id);
+@@ -178,7 +214,7 @@ static void sdl_promote(void){
+     if(sdl_slots[i].handle && !slot_used[i] && sdl_in_use(sdl_slots[i].handle)) slot_used[i]=1;
+   }
+   for(int j=1;j<WIN_GAMEPAD_SLOTS;j++) for(int i=0;i<j;i++)
+-    if(sdl_slots[j].id && slot_used[j] && sdl_slots[i].id && slot_silent(i,now)){
++    if(sdl_slots[j].id && slot_used[j] && sdl_slots[i].id && slot_silent(i,now) && !(i==0 && steam_guest_pad(sdl_slots[j].id))){
+       const char* name=sdl.GetJoystickNameForID(sdl_slots[j].id);
+       LOG("gamepad: %s moves from P%d to P%d: the P%d device has sent no input\n",name? name : "SDL gamepad",j+1,i+1,i+1);
+       for(int q=0;q<2;q++){ int r=q? j : i; SDL_Gamepad* h=sdl_slots[r].handle;
+@@ -192,6 +228,7 @@ static void sdl_promote(void){
+     if(!sdl_spare[k].handle || !sdl_in_use(sdl_spare[k].handle)) continue;
+     int i=0; while(i<WIN_GAMEPAD_SLOTS && sdl_slots[i].id && !slot_silent(i,now)) i++;
+     if(i==WIN_GAMEPAD_SLOTS) continue;
++    if(i==0 && steam_guest_pad(sdl_spare[k].id)) continue;
+     const char* name=sdl.GetJoystickNameForID(sdl_spare[k].id);
+     const char* old=sdl_slots[i].id? sdl.GetJoystickNameForID(sdl_slots[i].id) : NULL;
+     LOG("gamepad: %s (id=%u) is used, it takes P%d%s%s%s\n",name? name : "SDL gamepad",sdl_spare[k].id,i+1,
+diff --git a/runtime/kernel.c b/runtime/kernel.c
+index 838d6ec..abca82f 100644
+--- a/runtime/kernel.c
++++ b/runtime/kernel.c
+@@ -658,6 +658,7 @@ static void controller_support(CPU* c, u64 info, u64 arg){
+   u32 selected=second && !first ? 1u : hid_primary_npad();
+   int count=first && second && selected!=0x20u && max>=2 ? 2 : 1;
+   int ok=count>=min;
++  if(max>=2 && !(first && second)){ extern int steam_rpt_multiplayer(int,int); steam_rpt_multiplayer(2,first+second); }   /* Steam Remote Play Together: invite a friend for the missing players */
+   if(info && controller_buffer(info,8,PERM_W)){
+     u32 result[2]={ok?(u32)count:0,ok?selected:0};
+     memcpy(GP(info),result,sizeof result);
+diff --git a/runtime/main.c b/runtime/main.c
+index 5e5ac1c..e579cf8 100644
+--- a/runtime/main.c
++++ b/runtime/main.c
+@@ -325,6 +325,7 @@ static void ini_apply(const char* k, const char* v){
+     else if(!strcmp(k,"memory_gb")){ extern int g_opt_mem_gb; g_opt_mem_gb=atoi(v); }
+     else if(!strcmp(k,"heap_max_mb")){ extern u64 g_heap_max; g_heap_max=(u64)atoi(v)<<20; }
+     { extern void lsfg_ini(const char*, const char*); lsfg_ini(k,v); }
++    if(!strncmp(k,"steam_",6)){ extern void steam_rpt_ini(const char*, const char*); steam_rpt_ini(k,v); }
+     backend_ini(k,v); }
+ 
+ void ini_load(const char* path){
+@@ -658,6 +659,7 @@ int swr_main(int argc, char** argv){
+     LOG("npdm: system resource %.1f MB\n",g_sysres_size/1048576.0); }
+   services_init(); romfs_init();
+   for(u32 i=0;i<g_mod->nmods;i++) orbitals_buttons_install(&g_mod->mods[i]);
++  { extern void steam_rpt_start(void); steam_rpt_start(); }   /* before the graphics device (the Steam overlay hooks it) and the first gamepad scan */
+   gpu_init();
+   { extern void hle_install(void); hle_install(); }
+   { extern void orbitals_camera_install(void); orbitals_camera_install(); }
+diff --git a/runtime/steam_flat.h b/runtime/steam_flat.h
+new file mode 100644
+index 0000000..b86f829
+--- /dev/null
++++ b/runtime/steam_flat.h
+@@ -0,0 +1,121 @@
++// The part of Steam's flat C API that steam_rpt.c calls, declared here so the runtime builds without the Steamworks
++// SDK and links nothing of Valve's: the library (libsteam_api.so, steam_api64.dll) is loaded at run time from the
++// folder of the game runtime, and a machine without it runs as before. Names, layouts and ids are those of Steamworks SDK 1.65's
++// public headers (steam_api.h, steam_api_flat.h, steam_api_internal.h, steamclientpublic.h, isteamremoteplay.h);
++// direct input (BEnableRemotePlayTogetherDirectInput, GetInput, SetMouseVisibility) arrived in SDK 1.62, so an older
++// library is refused when its symbols are bound.
++#pragma once
++#include <stdbool.h>
++#include <stdint.h>
++
++#ifdef _WIN32
++#define STEAM_CALL __cdecl
++#else
++#define STEAM_CALL
++#endif
++
++typedef int32_t SteamPipe;          // HSteamPipe
++typedef int32_t SteamUser;          // HSteamUser
++typedef uint64_t SteamId;           // uint64_steamid; 0 is an invalid id (BSendRemotePlayTogetherInvite: a guest link)
++typedef uint32_t SteamSession;      // RemotePlaySessionID_t
++typedef char SteamErrMsg[1024];     // k_cchMaxSteamErrMsg
++
++enum {   // ESteamAPIInitResult
++    STEAM_INIT_OK = 0, STEAM_INIT_FAILED = 1, STEAM_INIT_NO_CLIENT = 2, STEAM_INIT_VERSION_MISMATCH = 3,
++};
++
++enum {   // ERemotePlayInputType: only the keys are read (the guest's mouse has nothing to drive in the game)
++    STEAM_RP_KEY_DOWN = 5, STEAM_RP_KEY_UP = 6,
++};
++
++// k_iSteamRemotePlayCallbacks (steam_api_internal.h) + 1..3
++enum { STEAM_CB_SESSION_CONNECTED = 5701, STEAM_CB_SESSION_DISCONNECTED = 5702, STEAM_CB_GUEST_INVITE = 5703 };
++
++// Steam's callback structures are packed to 4 bytes on Linux and macOS and to 8 on Windows (VALVE_CALLBACK_PACK_SMALL /
++// _LARGE, steamclientpublic.h).
++#ifdef _WIN32
++#pragma pack(push, 8)
++#else
++#pragma pack(push, 4)
++#endif
++typedef struct {   // CallbackMsg_t
++    SteamUser user;
++    int32_t id;
++    uint8_t *param;
++    int32_t size;
++} SteamCallbackMsg;
++
++typedef struct {   // RemotePlayInput_t; scancode is a USB HID keyboard usage (ERemotePlayScancode), as SDL_Scancode
++    SteamSession session;
++    int32_t type;
++    union {
++        struct { int32_t scancode; uint32_t modifiers; uint32_t keycode; } key;
++        char padding[56];
++    };
++} SteamRemoteInput;
++
++typedef struct { SteamSession session; } SteamSessionEvent;   // SteamRemotePlaySession(Dis)Connected_t
++typedef struct { char url[1024]; } SteamGuestInvite;          // SteamRemotePlayTogetherGuestInvite_t
++#pragma pack(pop)
++
++_Static_assert(sizeof(SteamRemoteInput) == 64, "RemotePlayInput_t ABI");
++#ifdef _WIN32
++_Static_assert(sizeof(SteamCallbackMsg) == 24, "CallbackMsg_t ABI");
++#else
++_Static_assert(sizeof(SteamCallbackMsg) == 20, "CallbackMsg_t ABI");
++#endif
++
++// What SteamInternal_SteamAPI_Init checks against the client: the interfaces used, each NUL-terminated, then one more NUL.
++#define STEAM_INTERFACES "SteamFriends018\0STEAMREMOTEPLAY_INTERFACE_VERSION004\0"
++
++typedef struct {
++    int (STEAM_CALL *init)(const char *interfaces, SteamErrMsg *err);   // SteamInternal_SteamAPI_Init
++    void (STEAM_CALL *shutdown)(void);
++    SteamPipe (STEAM_CALL *pipe)(void);
++    void (STEAM_CALL *dispatch_init)(void);
++    void (STEAM_CALL *dispatch_frame)(SteamPipe p);
++    bool (STEAM_CALL *dispatch_next)(SteamPipe p, SteamCallbackMsg *msg);
++    void (STEAM_CALL *dispatch_free)(SteamPipe p);
++
++    void *(STEAM_CALL *friends)(void);                                   // SteamAPI_SteamFriends_v018
++    const char *(STEAM_CALL *persona_name)(void *friends, SteamId id);
++
++    void *(STEAM_CALL *remote_play)(void);                               // SteamAPI_SteamRemotePlay_v004
++    uint32_t (STEAM_CALL *session_count)(void *rp);
++    SteamSession (STEAM_CALL *session_id)(void *rp, int index);
++    SteamId (STEAM_CALL *session_steam_id)(void *rp, SteamSession s);
++    const char *(STEAM_CALL *session_client_name)(void *rp, SteamSession s);
++    bool (STEAM_CALL *show_ui)(void *rp);
++    bool (STEAM_CALL *send_invite)(void *rp, SteamId friend_id);
++    bool (STEAM_CALL *direct_input_on)(void *rp);
++    void (STEAM_CALL *direct_input_off)(void *rp);
++    uint32_t (STEAM_CALL *get_input)(void *rp, SteamRemoteInput *events, uint32_t max);
++    void (STEAM_CALL *mouse_visible)(void *rp, SteamSession s, bool visible);
++} SteamApi;
++
++// The symbol each SteamApi field is bound to, in field order.
++#define STEAM_SYMBOLS(X)                                                                                               \
++    X(init, "SteamInternal_SteamAPI_Init") X(shutdown, "SteamAPI_Shutdown") X(pipe, "SteamAPI_GetHSteamPipe")         \
++    X(dispatch_init, "SteamAPI_ManualDispatch_Init") X(dispatch_frame, "SteamAPI_ManualDispatch_RunFrame")            \
++    X(dispatch_next, "SteamAPI_ManualDispatch_GetNextCallback")                                                       \
++    X(dispatch_free, "SteamAPI_ManualDispatch_FreeLastCallback")                                                      \
++    X(friends, "SteamAPI_SteamFriends_v018") X(persona_name, "SteamAPI_ISteamFriends_GetFriendPersonaName")           \
++    X(remote_play, "SteamAPI_SteamRemotePlay_v004")                                                                   \
++    X(session_count, "SteamAPI_ISteamRemotePlay_GetSessionCount")                                                     \
++    X(session_id, "SteamAPI_ISteamRemotePlay_GetSessionID")                                                           \
++    X(session_steam_id, "SteamAPI_ISteamRemotePlay_GetSessionSteamID")                                               \
++    X(session_client_name, "SteamAPI_ISteamRemotePlay_GetSessionClientName")                                         \
++    X(show_ui, "SteamAPI_ISteamRemotePlay_ShowRemotePlayTogetherUI")                                                  \
++    X(send_invite, "SteamAPI_ISteamRemotePlay_BSendRemotePlayTogetherInvite")                                         \
++    X(direct_input_on, "SteamAPI_ISteamRemotePlay_BEnableRemotePlayTogetherDirectInput")                              \
++    X(direct_input_off, "SteamAPI_ISteamRemotePlay_DisableRemotePlayTogetherDirectInput")                             \
++    X(get_input, "SteamAPI_ISteamRemotePlay_GetInput")                                                                \
++    X(mouse_visible, "SteamAPI_ISteamRemotePlay_SetMouseVisibility")
++
++#ifdef _WIN32
++#define STEAM_LIBRARY "steam_api64.dll"
++#elif defined(__APPLE__)
++#define STEAM_LIBRARY "libsteam_api.dylib"
++#else
++#define STEAM_LIBRARY "libsteam_api.so"
++#endif
+diff --git a/runtime/steam_rpt.c b/runtime/steam_rpt.c
+new file mode 100644
+index 0000000..0679242
+--- /dev/null
++++ b/runtime/steam_rpt.c
+@@ -0,0 +1,304 @@
++/* Steam Remote Play Together (steam_rpt.h), ported from Orbitals-Together's runtime/steam/steam_rpt.c to this runtime.
++   With steam_appid set, the process starts Steam's API as that App ID before the game boots; Steam then streams the
++   window and the sound to the guests itself, and this file turns the guests into players:
++     - a guest's controller is a Steam virtual gamepad on the host: gamepad_win32.c lists it (SDL hint set here) and gives
++       it the next free player;
++     - a guest's keyboard comes through Remote Play's direct input (SDK 1.62+): the held keys are handed to video_poll
++       (backend_win32.c) as the keyboard's bits, and play player 2 when no gamepad has it.
++   The steam thread runs Steam's callbacks (manual dispatch, nothing of Steam's runs on a game thread), reads the guests'
++   keys every 8 ms and carries out the requests of F9 (invite) and Ctrl+F9 (guest link).
++   Written from the public Steamworks SDK 1.65 headers (steam_flat.h). */
++#include "steam_rpt.h"
++
++#ifdef _WIN32
++#include <windows.h>
++#include "steam_flat.h"
++
++extern void backend_notice(const char* text, int seconds);   /* backend_win32.c: a message in the window title */
++extern void backend_copy_text(const char* text);             /* backend_win32.c: the clipboard */
++
++enum { TICK_NS=8000000, SYNC_NS=1000000000, MAX_GUESTS=8, EVENTS=32 };
++enum { LINK_NONE, LINK_WAITING, LINK_READY, LINK_REFUSED };
++
++static SteamApi api;
++static void *rp, *friends;
++static SteamPipe pipe_h;
++static int direct_input;
++
++static char g_appid[16];              /* steam_appid: digits, auto, or empty (off) */
++static char g_invite[8]="auto";       /* steam_invite: auto, always, off */
++static volatile int g_state=STEAM_RPT_OFF;
++static char g_reason[512];
++static volatile int g_guests;
++static volatile int req_invite, req_link, link_state;
++static char link_url[1024];
++static volatile u64 g_guest_keys;
++static char auto_id[16];
++
++typedef struct { SteamSession id; char name[64]; } Guest;
++static Guest guests[MAX_GUESTS];
++static int n_guests;
++
++void steam_rpt_ini(const char* k, const char* v){
++  if(!strcmp(k,"steam_appid")){ snprintf(g_appid,sizeof g_appid,"%s",!strcmp(v,"off")||!strcmp(v,"0")? "" : v); }
++  else if(!strcmp(k,"steam_invite")){ snprintf(g_invite,sizeof g_invite,"%s",v); }
++}
++
++static int is_app_id(const char* s){
++  size_t n=strlen(s); if(!n || n>10) return 0;
++  for(size_t i=0;i<n;i++) if(s[i]<'0' || s[i]>'9') return 0;
++  return strtoull(s,NULL,10)>0;
++}
++
++int steam_rpt_state(void){ return __atomic_load_n(&g_state,__ATOMIC_ACQUIRE); }
++const char* steam_rpt_reason(void){ return steam_rpt_state()==STEAM_RPT_FAILED? g_reason : ""; }
++int steam_rpt_guests(void){ return __atomic_load_n(&g_guests,__ATOMIC_ACQUIRE); }
++u64 steam_rpt_guest_keys(void){ return __atomic_load_n(&g_guest_keys,__ATOMIC_ACQUIRE); }
++int steam_rpt_guest_keyboard(void){ return steam_rpt_state()==STEAM_RPT_READY && direct_input && steam_rpt_guests()>0; }
++int steam_rpt_virtual_pad(u16 vendor, u16 product){ return vendor==0x28DE && product==0x11FF; }
++
++void steam_rpt_invite(void){ __atomic_store_n(&req_invite,1,__ATOMIC_RELEASE); }
++void steam_rpt_copy_link(void){ __atomic_store_n(&link_state,LINK_WAITING,__ATOMIC_RELEASE); __atomic_store_n(&req_link,1,__ATOMIC_RELEASE); }
++
++/* steam_appid = auto: the App ID Steam put in the environment when it started the game from a game's launch options
++   (%command%). It is kept in <exe>.steam-appid, so a start from the folder uses the last one (the guests' controllers
++   still need the start from Steam, see docs/REMOTE_PLAY.md). */
++static void saved_path(char* out, size_t cap){ snprintf(out,cap,"%s%s.steam-appid",g_exedir,g_exename); }
++static const char* resolve_app_id(void){
++  const char* env=getenv("ORBITALS_STEAM_APPID");
++  const char* v=env && *env? env : g_appid;
++  if(!*v) return "";
++  if(strcmp(v,"auto")) return v;
++  char e[32], p[1400], line[32]="";
++  saved_path(p,sizeof p);
++  if(GetEnvironmentVariableA("SteamAppId",e,sizeof e) && is_app_id(e)){
++    snprintf(auto_id,sizeof auto_id,"%s",e);
++    FILE* f=fopen(p,"r"); if(f){ if(fgets(line,sizeof line,f)) line[strcspn(line,"\r\n")]=0; fclose(f); }
++    if(strcmp(line,e)){ f=fopen(p,"w"); if(f){ fprintf(f,"%s\n",e); fclose(f); } else LOG("steam: cannot write %s: Automatic will not remember App ID %s\n",p,e); }
++  } else {
++    FILE* f=fopen(p,"r");
++    if(f){ if(fgets(line,sizeof line,f)) line[strcspn(line,"\r\n")]=0; fclose(f); }
++    if(is_app_id(line)){ snprintf(auto_id,sizeof auto_id,"%s",line);
++      LOG("steam: steam_appid = auto, started without Steam: App ID %s, the one Steam passed last time (the guests' controllers need the start from that game in Steam)\n",line); }
++  }
++  return auto_id[0]? auto_id : "auto";
++}
++
++static void notice(const char* fmt, const char* name){ char t[200]; snprintf(t,sizeof t,fmt,name); backend_notice(t,6); }
++
++static int guest_index(SteamSession id){ for(int i=0;i<n_guests;i++) if(guests[i].id==id) return i; return -1; }
++
++static void add_guest(SteamSession id){
++  if(!id || guest_index(id)>=0) return;
++  if(n_guests==MAX_GUESTS){ LOG("steam: guest session %u ignored: %d guests already\n",id,MAX_GUESTS); return; }
++  Guest* g=&guests[n_guests++]; g->id=id;
++  const char* persona=friends? api.persona_name(friends,api.session_steam_id(rp,id)) : NULL;
++  const char* client=api.session_client_name(rp,id);
++  snprintf(g->name,sizeof g->name,"%s",persona && *persona? persona : client && *client? client : "Guest");
++  if(direct_input) api.mouse_visible(rp,id,false);   /* the guest plays with a controller or keys, not a cursor */
++  __atomic_store_n(&g_guests,n_guests,__ATOMIC_RELEASE);
++  LOG("steam: %s joined (session %u, %s; %d guests)\n",g->name,id,client? client : "unknown device",n_guests);
++  notice("%s joined: press a button on the controller, or use the keyboard (WASD, Space)",g->name);
++}
++
++static void remove_guest(int i){
++  Guest g=guests[i]; guests[i]=guests[--n_guests];
++  __atomic_store_n(&g_guests,n_guests,__ATOMIC_RELEASE);
++  if(!n_guests) __atomic_store_n(&g_guest_keys,0,__ATOMIC_RELEASE);
++  LOG("steam: %s left (session %u; %d guests)\n",g.name,g.id,n_guests);
++  notice("%s left",g.name);
++}
++
++/* Steam's list of sessions over ours, once a second: a callback missed (sessions from before the start) changes nothing */
++static void sync_sessions(void){
++  SteamSession now[MAX_GUESTS];
++  uint32_t n=api.session_count(rp); if(n>MAX_GUESTS) n=MAX_GUESTS;
++  for(uint32_t i=0;i<n;i++) now[i]=api.session_id(rp,(int)i);
++  for(int i=n_guests-1;i>=0;i--){ int found=0; for(uint32_t k=0;k<n && !found;k++) found=now[k]==guests[i].id; if(!found) remove_guest(i); }
++  for(uint32_t k=0;k<n;k++) add_guest(now[k]);
++}
++
++static void callbacks(void){
++  api.dispatch_frame(pipe_h);
++  SteamCallbackMsg m;
++  while(api.dispatch_next(pipe_h,&m)){
++    size_t size=m.size>0? (size_t)m.size : 0;
++    if(m.id==STEAM_CB_SESSION_CONNECTED && size>=sizeof(SteamSessionEvent)) add_guest(((const SteamSessionEvent*)m.param)->session);
++    else if(m.id==STEAM_CB_SESSION_DISCONNECTED && size>=sizeof(SteamSessionEvent)){
++      int i=guest_index(((const SteamSessionEvent*)m.param)->session); if(i>=0) remove_guest(i);
++    } else if(m.id==STEAM_CB_GUEST_INVITE && size>=sizeof(SteamGuestInvite)){
++      const SteamGuestInvite* inv=(const SteamGuestInvite*)m.param;
++      snprintf(link_url,sizeof link_url,"%.*s",(int)sizeof inv->url,inv->url);
++      __atomic_store_n(&link_state,LINK_READY,__ATOMIC_RELEASE);
++      LOG("steam: guest link %s\n",link_url);   /* the log has it too, when the clipboard does not */
++    }
++    api.dispatch_free(pipe_h);
++  }
++}
++
++/* USB HID usage of a guest's key (ERemotePlayScancode) to the keyboard's bits: the table of keymap() in backend_win32.c */
++static u64 key_bit(int usage){
++  switch(usage){
++    case 27: case 44: return 1ull<<0;   /* X, Space */
++    case 29: return 1ull<<1;            /* Z */
++    case 6:  return 1ull<<2;            /* C */
++    case 25: return 1ull<<3;            /* V */
++    case 20: return 1ull<<6;            /* Q */
++    case 8:  return 1ull<<7;            /* E */
++    case 30: return 1ull<<8;            /* 1 */
++    case 32: return 1ull<<9;            /* 3 */
++    case 40: return 1ull<<10;           /* Enter */
++    case 42: return 1ull<<11;           /* Backspace */
++    case 80: return 1ull<<12;           /* Left */
++    case 82: return 1ull<<13;           /* Up */
++    case 79: return 1ull<<14;           /* Right */
++    case 81: return 1ull<<15;           /* Down */
++    case 4:  return 1ull<<40;           /* A */
++    case 26: return 1ull<<41;           /* W */
++    case 7:  return 1ull<<42;           /* D */
++    case 22: return 1ull<<43;           /* S */
++    case 13: return 1ull<<44;           /* J */
++    case 12: return 1ull<<45;           /* I */
++    case 15: return 1ull<<46;           /* L */
++    case 14: return 1ull<<47;           /* K */
++  }
++  return 0;   /* Esc, F1, F10, F11 and the rest stay the host's */
++}
++
++static void read_keys(void){
++  SteamRemoteInput ev[EVENTS]; uint32_t n;
++  do {
++    n=api.get_input(rp,ev,EVENTS);
++    for(uint32_t i=0;i<n && i<EVENTS;i++){
++      int down=ev[i].type==STEAM_RP_KEY_DOWN;
++      if(!down && ev[i].type!=STEAM_RP_KEY_UP) continue;
++      if(guest_index(ev[i].session)<0) continue;
++      u64 bit=key_bit(ev[i].key.scancode); if(!bit) continue;
++      u64 keys=__atomic_load_n(&g_guest_keys,__ATOMIC_ACQUIRE);
++      __atomic_store_n(&g_guest_keys,down? keys|bit : keys&~bit,__ATOMIC_RELEASE);
++    }
++  } while(n==EVENTS);
++}
++
++static void requests(void){
++  if(__atomic_exchange_n(&req_invite,0,__ATOMIC_ACQ_REL) && !api.show_ui(rp)){
++    LOG("steam: the overlay did not open (Steam overlay off, or the game not started from Steam); the guest link works without it\n");
++    backend_notice("Steam overlay not available: use Ctrl+F9 for a guest link",8);
++  }
++  if(__atomic_exchange_n(&req_link,0,__ATOMIC_ACQ_REL) && !api.send_invite(rp,0)){   /* 0, an invalid friend: a link for anyone */
++    __atomic_store_n(&link_state,LINK_REFUSED,__ATOMIC_RELEASE);
++    LOG("steam: no guest link (Steam refused: is App ID %s set up for Remote Play Together?)\n",resolve_app_id());
++    backend_notice("Steam refused the guest link (is this App ID set up for Remote Play Together?)",8);
++  }
++  int ls=__atomic_load_n(&link_state,__ATOMIC_ACQUIRE);
++  if(ls==LINK_READY){ __atomic_store_n(&link_state,LINK_NONE,__ATOMIC_RELEASE); backend_copy_text(link_url); backend_notice("Guest link copied: send it to your friend",8); }
++}
++
++static void steam_main(void* arg){
++  (void)arg; u64 next_sync=0;
++  for(;;){
++    plat_sleep_ns(TICK_NS);
++    requests(); callbacks();
++    if(direct_input) read_keys();
++    u64 now=plat_ns();
++    if(now>=next_sync){ next_sync=now+SYNC_NS; sync_sessions(); }
++  }
++}
++
++static void fail(const char* fmt, const char* arg){
++  snprintf(g_reason,sizeof g_reason,fmt,arg);
++  __atomic_store_n(&g_state,STEAM_RPT_FAILED,__ATOMIC_RELEASE);
++  LOG("steam: Remote Play Together is off: %s\n",g_reason);
++}
++
++static void* open_library(char* tried, size_t cap){
++  snprintf(tried,cap,"%s%s",g_exedir,STEAM_LIBRARY);
++  HMODULE lib=LoadLibraryA(tried);
++  return lib? (void*)lib : (void*)LoadLibraryA(STEAM_LIBRARY);
++}
++
++void steam_rpt_start(void){
++  const char* app=resolve_app_id();
++  if(!*app){ LOG("steam: Remote Play Together off (set steam_appid in the ini to turn it on)\n"); return; }
++  if(!strcmp(app,"auto")){ fail("steam_appid = %s, but Steam passed no App ID and none is remembered: start the game once from a Steam game's launch options (%%command%%)",app); return; }
++  if(!is_app_id(app)){ fail("steam_appid = %s is not a Steam App ID (a number)",app); return; }
++  char started[32];
++  if(GetEnvironmentVariableA("SteamAppId",started,sizeof started) && is_app_id(started) && strcmp(started,app))
++    LOG("steam: Steam started the game as App ID %s, but steam_appid = %s: set steam_appid = auto to follow the game\n",started,app);
++
++  char tried[1500]; void* lib=open_library(tried,sizeof tried);
++  if(!lib){ fail("Steam's library is missing: put " STEAM_LIBRARY " next to the game's exe (looked for %s)",tried); return; }
++  const char* missing=NULL;
++#define BIND(field,name) if(!(*(void**)&api.field=(void*)GetProcAddress((HMODULE)lib,name)) && !missing) missing=name;
++  STEAM_SYMBOLS(BIND)
++#undef BIND
++  if(missing){ fail(STEAM_LIBRARY " is older than Steamworks SDK 1.62 (it lacks %s)",missing); return; }
++
++  /* Steam's client reads the App ID from the environment (a steam_appid.txt would do too). The setting wins over what a
++     Steam shortcut set, which names the shortcut and not a game Steam knows. */
++  SetEnvironmentVariableA("SteamAppId",app); SetEnvironmentVariableA("SteamGameId",app);
++  _putenv_s("SteamAppId",app); _putenv_s("SteamGameId",app);
++  /* Steam's client may install its own crash filter: give back the runtime's */
++  LPTOP_LEVEL_EXCEPTION_FILTER filter=SetUnhandledExceptionFilter(NULL);
++  SteamErrMsg err={0};
++  int r=api.init(STEAM_INTERFACES,&err);
++  LPTOP_LEVEL_EXCEPTION_FILTER steam_filter=SetUnhandledExceptionFilter(filter);
++  if(steam_filter!=filter && steam_filter) LOG("steam: the crash filter Steam installed was replaced by the runtime's\n");
++  err[sizeof err-1]=0;
++  if(r!=STEAM_INIT_OK){
++    static const char* const why[]={
++      [STEAM_INIT_FAILED]="Steam did not start App ID %s: start Steam and sign in with an account that owns it",
++      [STEAM_INIT_NO_CLIENT]="Steam is not running or not signed in (App ID %s)",
++      [STEAM_INIT_VERSION_MISMATCH]="Steam is out of date for App ID %s: let it update",
++    };
++    for(char* p=err;(p=strchr(p,'%'));p++) *p=' ';   /* Steam's words go into a format below */
++    char fmt[400];
++    snprintf(fmt,sizeof fmt,"%s%s%s%s",r>0 && r<=STEAM_INIT_VERSION_MISMATCH? why[r] : why[STEAM_INIT_FAILED],err[0]? " (Steam: " : "",err,err[0]? ")" : "");
++    fail(fmt,app); return;
++  }
++  api.dispatch_init();
++  pipe_h=api.pipe(); friends=api.friends(); rp=api.remote_play();
++  if(!rp){ fail("this Steam has no Remote Play interface (App ID %s): update Steam",app); return; }
++  direct_input=api.direct_input_on(rp);
++  if(!direct_input) LOG("steam: no direct input: guests' keyboards type on the host's keyboard\n");
++
++  /* SDL hides Steam's virtual gamepads unless told, and those are the guests' controllers (gamepad_win32.c sorts the
++     host's own out). Read by SDL when its joystick system starts, which is later (video_init). SDL3 renamed the hint. */
++  SetEnvironmentVariableA("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD","1");
++  SetEnvironmentVariableA("SDL_JOYSTICK_ALLOW_STEAM_VIRTUAL_GAMEPAD","1");
++  _putenv_s("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD","1"); _putenv_s("SDL_JOYSTICK_ALLOW_STEAM_VIRTUAL_GAMEPAD","1");
++  __atomic_store_n(&g_state,STEAM_RPT_READY,__ATOMIC_RELEASE);
++  if(plat_thread(steam_main,NULL,0)) fatal("steam: cannot start the steam thread");
++  LOG("steam: running as App ID %s; Remote Play Together ready (guest keyboards %s)\n",app,direct_input? "as player 2's keys" : "merged with the host's");
++}
++
++int steam_rpt_multiplayer(int need, int have){
++  if(need<2 || have>=need || steam_rpt_state()!=STEAM_RPT_READY) return 0;
++  if(!strcmp(g_invite,"off")) return 0;
++  /* the game asks again at once when the player picks the mode again: one overlay for a burst of requests */
++  static volatile u64 last_ns;
++  u64 now=plat_ns(), was=__atomic_exchange_n(&last_ns,now,__ATOMIC_ACQ_REL);
++  int fresh=!was || now-was>=3000000000ull;
++  if(fresh){
++    LOG("steam: local multiplayer for %d players, %d with a controller: opening the Remote Play Together invite list\n",need,have);
++    steam_rpt_invite();
++  }
++  backend_notice("Invite your friend in the Steam list, wait for their controller, then pick local multiplayer again",10);
++  return 1;
++}
++
++#else  /* Windows only for now: the Linux runtime has no gamepad slots for guests yet */
++
++void steam_rpt_ini(const char* k, const char* v){ (void)k; (void)v; }
++void steam_rpt_start(void){}
++int steam_rpt_state(void){ return STEAM_RPT_OFF; }
++const char* steam_rpt_reason(void){ return ""; }
++int steam_rpt_guests(void){ return 0; }
++int steam_rpt_virtual_pad(u16 vendor, u16 product){ (void)vendor; (void)product; return 0; }
++u64 steam_rpt_guest_keys(void){ return 0; }
++int steam_rpt_guest_keyboard(void){ return 0; }
++void steam_rpt_invite(void){}
++void steam_rpt_copy_link(void){}
++int steam_rpt_multiplayer(int need, int have){ (void)need; (void)have; return 0; }
++
++#endif
+diff --git a/runtime/steam_rpt.h b/runtime/steam_rpt.h
+new file mode 100644
+index 0000000..9e7d34c
+--- /dev/null
++++ b/runtime/steam_rpt.h
+@@ -0,0 +1,31 @@
++/* Steam Remote Play Together, ported from Orbitals-Together (runtime/steam/). AGPL-3.0 with GPL-3.0 origin, see NOTICE.txt.
++   Steam streams the game's window and sound to friends; a guest's controller (a Steam virtual gamepad on the host) or
++   keyboard becomes player 2. Off unless steam_appid is set in <exe>.ini (or ORBITALS_STEAM_APPID): a number, or auto
++   (the App ID Steam passes to a game it starts, when the launch options are "<exe> %command%").
++   Steam's library (steam_api64.dll, Steamworks SDK 1.62 or newer) is loaded at run time from the exe's folder, so a
++   machine without it runs as before. */
++#pragma once
++#include "rt.h"
++
++enum {
++  STEAM_RPT_OFF,      /* no App ID set */
++  STEAM_RPT_FAILED,   /* Steam could not be used: steam_rpt_reason says why */
++  STEAM_RPT_READY,    /* running as the App ID: guests can join */
++};
++
++void steam_rpt_ini(const char* key, const char* value);   /* steam_appid, steam_invite: from the ini, before steam_rpt_start */
++void steam_rpt_start(void);                               /* main thread, before gpu_init (the overlay hooks the device) and the first gamepad scan */
++int steam_rpt_state(void);
++const char* steam_rpt_reason(void);
++int steam_rpt_guests(void);                               /* guests connected now */
++int steam_rpt_virtual_pad(u16 vendor, u16 product);       /* Steam Input's virtual gamepad (a guest's controller, or the host's through Steam Input) */
++int steam_rpt_guest_keyboard(void);                       /* a guest is connected and their keys reach us: player 2 may be theirs */
++u64 steam_rpt_guest_keys(void);                           /* the guests' held keys as the keyboard's bits (keymap() in backend_win32.c) */
++
++void steam_rpt_invite(void);                              /* the overlay's Remote Play Together list (any thread) */
++void steam_rpt_copy_link(void);                           /* a guest link anyone can open, copied to the clipboard when it arrives */
++
++/* The controller applet (kernel.c controller_support): the game wants need players and have of them have a controller.
++   With Steam ready and fewer controllers than players this opens the invite list (steam_invite = auto, the default;
++   always: every time; off: never) and returns 1 after showing a notice. Any thread. */
++int steam_rpt_multiplayer(int need, int have);
+diff --git a/switchrecomp.py b/switchrecomp.py
+index 6c29e90..fee90e8 100644
+--- a/switchrecomp.py
++++ b/switchrecomp.py
+@@ -33,7 +33,7 @@ RT = os.path.join(HERE, 'runtime')
+ DEFAULT_CHUNK = 30000
+ DEFAULT_OPT = '2'
+ RUNTIME_SRC = ['plat', 'mem', 'kernel', 'ipc', 'svc_core', 'audio', 'svc_hid', 'svc_fs', 'svc_vi', 'nvdrv', 'svc_ns2', 'sm86', 'gpu', 'gpu_engines',
+-               'gpu_3d', 'loader', 'main', 'nvn_hook', 'nvn_glue', 'orbitals_settings', 'orbitals_input', 'orbitals_buttons']
++               'gpu_3d', 'loader', 'main', 'nvn_hook', 'nvn_glue', 'orbitals_settings', 'orbitals_input', 'orbitals_buttons', 'steam_rpt']
+ # portable compilers next to us: tcc\, the GCC package (gcc\), w64devkit
+ CC_DIRS = [os.path.join(HERE, *d) for d in (('tcc',), ('tools', 'tcc'), ('gcc', 'bin'), ('gcc', 'Library', 'bin'),
+                                              ('w64devkit', 'bin'))]
+diff --git a/tools/steamlib.py b/tools/steamlib.py
+new file mode 100644
+index 0000000..9c4d572
+--- /dev/null
++++ b/tools/steamlib.py
+@@ -0,0 +1,51 @@
++"""Put Steam's runtime library next to the game runtime, for Steam Remote Play Together (docs/REMOTE_PLAY.md).
++
++The runtime loads steam_api64.dll at run time from its own folder and links nothing of Valve's, so neither the build
++nor the release carries it. This takes it from the Steamworks.NET 2025.165.0 standalone archive, whose copies are
++byte-identical to Valve's Steamworks SDK 1.65 redistributable_bin/ (no Steamworks login needed). The archive and the
++library are checked against pinned sha256s.
++
++Usage: python tools/steamlib.py [--dest DIR]
++       DIR: the folder holding the runtime exe (default games/Orbitals).
++"""
++
++import argparse
++import hashlib
++import io
++import shutil
++import sys
++import urllib.request
++import zipfile
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1]
++ARCHIVE_URL = "https://github.com/rlabrecque/Steamworks.NET/releases/download/2025.165.0/Steamworks.NET-Standalone_2025.165.0.zip"
++ARCHIVE_SHA256 = "9b86dda48b257013a350c8fea87edf3ab3f6f8fd6a812563fddec73fb1189fee"
++MEMBER = "Windows-x64/steam_api64.dll"
++LIBRARY_SHA256 = "e6d9bafb9a41e42fba7b21553db49f8719027af3f0deb23ff86cfc44d60e776d"
++
++
++def main() -> None:
++    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
++    ap.add_argument("--dest", type=Path, default=ROOT / "games" / "Orbitals", help="the folder of the runtime exe")
++    args = ap.parse_args()
++    with urllib.request.urlopen(ARCHIVE_URL, timeout=120) as r:
++        data = r.read()
++    got = hashlib.sha256(data).hexdigest()
++    if got != ARCHIVE_SHA256:
++        sys.exit(f"archive sha256 {got}, expected {ARCHIVE_SHA256}")
++    args.dest.mkdir(parents=True, exist_ok=True)
++    out = args.dest / Path(MEMBER).name
++    part = out.with_name(out.name + ".part")
++    with zipfile.ZipFile(io.BytesIO(data)) as z, z.open(MEMBER) as src, part.open("wb") as f:
++        shutil.copyfileobj(src, f)
++    got = hashlib.sha256(part.read_bytes()).hexdigest()
++    if got != LIBRARY_SHA256:
++        part.unlink()
++        sys.exit(f"{MEMBER}: sha256 {got}, expected {LIBRARY_SHA256}")
++    part.replace(out)
++    print(f"{out} (Steamworks SDK 1.65)")
++
++
++if __name__ == "__main__":
++    main()
+-- 
+2.50.1
+
+
+From 30c5ff2d63a99f5f66f9f979bffaeca429540f83 Mon Sep 17 00:00:00 2001
+From: Kiro <kiro@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 15:58:05 +0000
+Subject: [PATCH 2/2] docs: Remote Play Together log location
+
+---
+ docs/REMOTE_PLAY.md | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/docs/REMOTE_PLAY.md b/docs/REMOTE_PLAY.md
+index 64678d4..aaf161f 100644
+--- a/docs/REMOTE_PLAY.md
++++ b/docs/REMOTE_PLAY.md
+@@ -29,7 +29,7 @@ It is off by default and changes nothing until `steam_appid` is set. Windows onl
+    game (RetroArch) > Properties > Launch options, and enter the exe in quotes followed by `%command%`, for example
+    `"C:\Orbitals\Orbitals.exe" %command%`. Then press Play on that game. The extra argument Steam adds is ignored.
+ 
+-The log says `steam: running as App ID ...; Remote Play Together ready`. When something is missing the log has
++The log (`<exe name>.log` next to the exe) says `steam: running as App ID ...; Remote Play Together ready`. When something is missing the log has
+ `steam: Remote Play Together is off: <why>`, and F9 shows the same reason in the window title.
+ 
+ ## Play
+@@ -49,5 +49,5 @@ The log says `steam: running as App ID ...; Remote Play Together ready`. When so
+ 
+ This port was built from Orbitals-Together's Remote Play Together code, which was tested with a friend over Steam there.
+ Here it compiles for Windows with no warning of its own; it has **not been run against a live Steam with this runtime**.
+-Things to look at in `logs` on the first run: `steam: running as App ID`, `steam: ... joined`, `gamepads: Steam virtual
++Things to look for in `<exe name>.log` (next to the exe) on the first run: `steam: running as App ID`, `steam: ... joined`, `gamepads: Steam virtual
+ gamepad id=... is a Remote Play guest's`, `gamepad: P2 ...`.
+-- 
+2.50.1
+
