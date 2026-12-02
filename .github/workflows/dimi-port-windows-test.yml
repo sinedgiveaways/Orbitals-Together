@@ -90,7 +90,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          id=$(gh api "repos/${{ github.repository }}/releases?per_page=30" --jq '.[] | select(.draft and .name | startswith("Test : Steam Remote Play Together")) | .id' | head -1)
+          id=$(gh api "repos/${{ github.repository }}/releases?per_page=30" --jq '.[] | select(.draft and (.name | startswith("Test : Steam Remote Play Together"))) | .id' | head -1)
           [ -n "$id" ] || { echo "no draft release"; exit 1; }
           for a in $(gh api "repos/${{ github.repository }}/releases/$id/assets" --jq '.[] | select(.name=="Orbitals-test-Steam-et-navigateur.zip") | .id'); do
             gh api -X DELETE "repos/${{ github.repository }}/releases/assets/$a"
