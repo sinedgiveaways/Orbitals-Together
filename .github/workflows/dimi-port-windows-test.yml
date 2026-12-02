@@ -66,3 +66,35 @@ jobs:
           Write-Host $out
           if ($out -notmatch 'Remote Play Together is off: Steam (did not start|is not running)') { throw 'unexpected answer from the real DLL' }
           if ($out -match 'older than Steamworks SDK|library is missing') { throw 'the real DLL did not bind' }
+
+  # The test package (ports/dimi-sama-dev/Orbitals-test-Steam-et-navigateur.zip) goes to the draft release "test-dimi-port-1" once the
+  # tests above passed with the same executables (checked by sha256).
+  attach:
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the package holds the tested executables
+        run: |
+          cd ports/dimi-sama-dev
+          unzip -q Orbitals-test-Steam-et-navigateur.zip -d pkg
+          a=$(sha256sum pkg/Orbitals-test-Steam-et-navigateur/v0.1.6/Orbitals.exe | cut -d' ' -f1)
+          b=$(sha256sum wintest/runtime-0.1.6/Orbitals.exe | cut -d' ' -f1)
+          c=$(sha256sum pkg/Orbitals-test-Steam-et-navigateur/0.1.7-preview/Orbitals.exe | cut -d' ' -f1)
+          d=$(sha256sum wintest/runtime-dev/Orbitals.exe | cut -d' ' -f1)
+          [ "$a" = "$b" ] && [ "$c" = "$d" ] || { echo "the package's executables are not the tested ones"; exit 1; }
+          (cd pkg/Orbitals-test-Steam-et-navigateur && sha256sum -c SHA256SUMS.txt)
+      - name: Attach it to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/${{ github.repository }}/releases?per_page=30" --jq '.[] | select(.draft and .name | startswith("Test : Steam Remote Play Together")) | .id' | head -1)
+          [ -n "$id" ] || { echo "no draft release"; exit 1; }
+          for a in $(gh api "repos/${{ github.repository }}/releases/$id/assets" --jq '.[] | select(.name=="Orbitals-test-Steam-et-navigateur.zip") | .id'); do
+            gh api -X DELETE "repos/${{ github.repository }}/releases/assets/$a"
+          done
+          gh api -X POST -H "Content-Type: application/zip" \
+            "https://uploads.github.com/repos/${{ github.repository }}/releases/$id/assets?name=Orbitals-test-Steam-et-navigateur.zip" \
+            --input ports/dimi-sama-dev/Orbitals-test-Steam-et-navigateur.zip --jq '.browser_download_url'
