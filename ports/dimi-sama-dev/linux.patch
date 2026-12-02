@@ -1,0 +1,2037 @@
+From f8aa960108a1f5e553370a3a4f86b815ee6ee94b Mon Sep 17 00:00:00 2001
+From: Kiro <kiro@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 16:27:56 +0000
+Subject: [PATCH] Linux: Steam Remote Play Together and the browser stream run
+ on the X11 backend
+
+steam_rpt.c and webplay.c get a platform layer (dlopen and sigaction, BSD sockets, fork for
+cloudflared with PR_SET_PDEATHSIG, an internal SHA-256), backend_x11.c the window-title notices,
+the X11 clipboard, F9 and the gamepad sorting, and tools/build_webplay_libs.sh and steamlib.py a
+Linux target. tests/test_webplay_linux.py runs the real code against stand-ins.
+---
+ docs/REMOTE_PLAY.md               |  28 +-
+ docs/WEBPLAY.md                   |  28 +-
+ runtime/backend_win32.c           |  16 +-
+ runtime/backend_x11.c             |  75 ++++-
+ runtime/gamepad_win32.c           |  37 +--
+ runtime/steam_rpt.c               | 115 +++++--
+ runtime/steam_rpt.h               |  13 +-
+ runtime/vp9/lin/README.md         |   9 +
+ runtime/webplay.c                 | 478 +++++++++++++++++++++---------
+ runtime/webplay.h                 |   6 +-
+ switchrecomp.py                   |   4 +-
+ tests/test_webplay_linux.py       |  99 +++++++
+ tests/webplay/client.py           | 147 +++++++++
+ tests/webplay/fake_cloudflared.sh |   5 +
+ tests/webplay/harness.c           |  71 +++++
+ tests/webplay/mock_steam.c        |  42 +++
+ tests/webplay/steam_harness.c     |  46 +++
+ tools/build_webplay_libs.sh       |  46 +--
+ tools/steamlib.py                 |  23 +-
+ 19 files changed, 1045 insertions(+), 243 deletions(-)
+ create mode 100644 tests/test_webplay_linux.py
+ create mode 100644 tests/webplay/client.py
+ create mode 100755 tests/webplay/fake_cloudflared.sh
+ create mode 100644 tests/webplay/harness.c
+ create mode 100644 tests/webplay/mock_steam.c
+ create mode 100644 tests/webplay/steam_harness.c
+
+diff --git a/docs/REMOTE_PLAY.md b/docs/REMOTE_PLAY.md
+index aaf161f..8581f92 100644
+--- a/docs/REMOTE_PLAY.md
++++ b/docs/REMOTE_PLAY.md
+@@ -4,15 +4,17 @@ Play the game's 2-player local mode with a friend who is not in the room. Steam
+ them, and their controller or keyboard becomes player 2. They need only Steam, the Steam Link app, or a browser with a
+ guest link, not the game.
+ 
+-It is off by default and changes nothing until `steam_appid` is set. Windows only for now.
++It is off by default and changes nothing until `steam_appid` is set. Windows and Linux (X11, so Wayland desktops through XWayland).
+ 
+ ## What you need
+ 
+-- Steam running and signed in on the PC that runs the game (the host).
++- Steam running and signed in on the PC that runs the game (the host). On Linux, Steam from Valve or your distribution: the Flatpak
++  and Snap versions run in a sandbox the game cannot reach.
+ - A **Steam App ID** that your account owns and that supports Remote Play Together. Steam treats the game as that App ID
+   while it runs, so your friends see its name. Use an App ID you own or are allowed to use. RetroArch (`1118310`) is free.
+-- `steam_api64.dll` next to the game's exe (Steamworks SDK 1.62 or newer): `python tools/steamlib.py --dest games/Orbitals`
+-  downloads Valve's SDK 1.65 copy (checked by sha256).
++- `steam_api64.dll` (Windows) or `libsteam_api.so` (Linux) next to the game's exe (Steamworks SDK 1.62 or newer):
++  `python tools/steamlib.py --dest games/Orbitals` downloads Valve's SDK 1.65 copy for this system (`--target windows|linux`,
++  checked by sha256).
+ 
+ ## Set up
+ 
+@@ -27,7 +29,8 @@ It is off by default and changes nothing until `steam_appid` is set. Windows onl
+ 
+ 2. For the guests' controllers, let Steam start the game in place of the App ID's own program: in Steam, right-click the
+    game (RetroArch) > Properties > Launch options, and enter the exe in quotes followed by `%command%`, for example
+-   `"C:\Orbitals\Orbitals.exe" %command%`. Then press Play on that game. The extra argument Steam adds is ignored.
++   `"C:\Orbitals\Orbitals.exe" %command%` (on Linux `"/home/you/games/Orbitals/Orbitals" %command%`). Then press Play on that game.
++   The extra argument Steam adds is ignored.
+ 
+ The log (`<exe name>.log` next to the exe) says `steam: running as App ID ...; Remote Play Together ready`. When something is missing the log has
+ `steam: Remote Play Together is off: <why>`, and F9 shows the same reason in the window title.
+@@ -45,9 +48,22 @@ The log (`<exe name>.log` next to the exe) says `steam: running as App ID ...; R
+   with no guest connected is taken for the host's and ignored when a controller is listed directly. A guest's gamepad
+   only ever takes player 2.
+ 
++## On Linux
++
++- A guest's controller reaches the game as a Steam virtual gamepad that SDL2 lists once Steam is ready (the runtime sets
++  `SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD`); it needs SDL 2.0.6 or newer to tell them from real ones.
++- Under Wayland, if guests see "Steam not launched with -pipewire", start Steam with `steam -pipewire` (or `-pipewire-dmabuf` when
++  guests get a black picture).
++- The messages ("friend joined", the link) go to the window's title for a few seconds, and the guest link to the clipboard (X11's
++  CLIPBOARD and PRIMARY selections); both are in the log too.
++
+ ## Not yet verified
+ 
+ This port was built from Orbitals-Together's Remote Play Together code, which was tested with a friend over Steam there.
+-Here it compiles for Windows with no warning of its own; it has **not been run against a live Steam with this runtime**.
++Here it compiles for Windows and Linux with no warning of its own. On Linux, `tests/test_webplay_linux.py` runs the real
++`steam_rpt.c` against a stand-in `libsteam_api.so` with a scripted guest (joining, keys, a guest link, leaving, the gamepad sorting,
++the failure messages), and against Valve's real `libsteam_api.so` without a Steam client (it loads, binds all 20 functions, and
++says why Steam did not start). It has **not been run against a live Steam with this runtime**, and the X11 backend's window title,
++clipboard and gamepad scan were compiled but not run.
+ Things to look for in `<exe name>.log` (next to the exe) on the first run: `steam: running as App ID`, `steam: ... joined`, `gamepads: Steam virtual
+ gamepad id=... is a Remote Play guest's`, `gamepad: P2 ...`.
+diff --git a/docs/WEBPLAY.md b/docs/WEBPLAY.md
+index a4bd1a6..cf11370 100644
+--- a/docs/WEBPLAY.md
++++ b/docs/WEBPLAY.md
+@@ -3,24 +3,25 @@
+ The game's **Online Play** entry has no servers to talk to here, so it starts a stream instead: the picture and the sound go to
+ a friend's browser through a Cloudflare quick tunnel, and the friend's gamepad, keyboard or touch controls play **player 2**.
+ The friend needs only Chrome, Edge or Firefox (WebCodecs); the host needs nothing set up beyond the two libraries below.
+-Steam Remote Play Together ([REMOTE_PLAY.md](REMOTE_PLAY.md)) stays available for the game's Local Play. Windows only, and the
++Steam Remote Play Together ([REMOTE_PLAY.md](REMOTE_PLAY.md)) stays available for the game's Local Play. Windows and Linux (X11), with the
+ Vulkan renderer (`renderer=vulkan`, the default).
+ 
+ ## What you need
+ 
+-- A runtime built with the stream: `libvpx.a` with the VP8 encoder in `runtime/vp9/win/` (marker file `VP8-ENCODER` beside it)
+-  and `libopus.a` in `runtime/opus/win/`. Build them with
+-  `tools/build_webplay_libs.sh` on Linux or MSYS2 with a mingw-w64 cross compiler, nasm, cmake, ninja and make (the top
++- A runtime built with the stream: `libvpx.a` with the VP8 encoder in `runtime/vp9/win/` or `lin/` (marker file `VP8-ENCODER` beside it)
++  and `libopus.a` in `runtime/opus/win/` or `lin/`. Build them with `tools/build_webplay_libs.sh` (`TARGET=linux` for Linux) on Linux or MSYS2 with a mingw-w64 cross compiler, nasm, cmake, ninja and make (the top
+   of the script lists them). It builds **one** libvpx, VP8 encoder and VP9 decoder together, which replaces the decoder-only `libvpx.a`
+   of `runtime/vp9/win/README.md`: two libvpx cannot be linked into the same program. Without both libraries
+   `switchrecomp.py --build-runtime` builds as before and the stream says it is not built in.
+-- Windows 10 or 11 (`curl.exe` is used once to fetch `cloudflared`).
++- Windows 10 or 11 (`curl.exe` is used once to fetch `cloudflared`), or Linux with `curl` (the `cloudflared-linux-amd64` release,
++  pinned and sha256 checked, is saved next to the game's executable and made executable).
+ 
+ ## Use
+ 
+ 1. Pick **Online Play** in the game (or press **Shift+F9**). The first time, `cloudflared.exe` (Cloudflare's own, 55 MB, pinned
+    2026.11.2, sha256 checked) is downloaded next to the game's exe.
+-2. A few seconds later the window title says the link is copied: `https://<words>.trycloudflare.com`. Send it to your friend.
++2. A few seconds later the window title says the link is copied (on Linux to X11's CLIPBOARD and PRIMARY selections; the link is in the log
++   too): `https://<words>.trycloudflare.com`. Send it to your friend.
+    Nothing to open on your router; the address is the room's secret, so anyone who has it can join while the stream runs.
+ 3. Your friend opens it and presses **Sound: on**. Their gamepad, their keyboard (WASD stick, arrows camera, J/K/U/I = A/B/Y/X,
+    Q/E = L/R, Enter = +, Backspace = -) or, on a phone, the touch controls are player 2.
+@@ -44,9 +45,22 @@ too). The stream needs an 8-bit swapchain; with an HDR one the log says so and t
+   the stream's own thread; the sound from `swr_audio_submit_at` (audio.c).
+ - The browser's controls reach `video_poll` (backend_win32.c) as player 2.
+ 
++## Linux
++
++- `cloudflared` runs as a child of the stream's own thread with `PR_SET_PDEATHSIG`, so it ends with the game however the game ends.
++- The picture and sound paths are the same as on Windows: the Vulkan present thread's capture (the NVN layer built with
++  `tools/build_nvn.py --linux`) and `swr_audio_submit_at`.
++
+ ## Not yet verified
+ 
+ Ported from Orbitals-Together, where the same server, page, VP8 and Opus settings were tried by the owner with a friend. Here it
+-compiles and links with the two libraries (all but the NVN layer, `libnvn.a`, which was not built); it has **not been run**.
++compiles and links with the two libraries on Windows and Linux (all but the NVN layer, `libnvn.a`, and GLX, not available where it
++was built). On Linux the real `webplay.c` was run by `tests/test_webplay_linux.py` against a stand-in for the renderer's capture, a
++tone for the game's audio and a fake `cloudflared`, with a client that does what the page does and decodes what it receives with
++PyAV: the page, the handshake, 1280 x 720 VP8 that decodes to the right picture (the gradient, a moving square), Opus that decodes
++to the 440 Hz tone, the browser's input as player 2, a second browser refused, "player 2 is taken", stop and restart, and the
++download's refusals (curl missing, a damaged file). `cloudflared`'s SHA-256 is computed by the runtime itself and was checked
++against `sha256sum` and the pinned value of the real Linux release. **Not run**: a real Cloudflare tunnel, a browser, the Vulkan
++capture on a GPU, and on Linux the X11 backend (title, clipboard, gamepad scan).
+ What to look for in `<exe name>.log`: `stream: VP8 1280x720 ...`, `stream: link ready: https://...`, `stream: a browser joined as
+ player 2`. The first thing to measure is the cost of `vkp_capture_next` on the present thread and of the C-side scaling.
+diff --git a/runtime/backend_win32.c b/runtime/backend_win32.c
+index f30a00b..59d41ea 100644
+--- a/runtime/backend_win32.c
++++ b/runtime/backend_win32.c
+@@ -285,20 +285,6 @@ void backend_copy_text(const char* text){
+   char* d=(char*)GlobalLock(mem); if(!d){ GlobalFree(mem); return; } memcpy(d,text,n); GlobalUnlock(mem);
+   if(OpenClipboard(g_hwnd)){ EmptyClipboard(); if(!SetClipboardData(CF_TEXT,mem)) GlobalFree(mem); CloseClipboard(); } else GlobalFree(mem);
+ }
+-/* F9 asks Steam's Remote Play Together invite list, Ctrl+F9 for a guest link anyone can open. */
+-static void steam_hotkey(int link){
+-  if(GetKeyState(VK_SHIFT)&0x8000){   /* Shift+F9: the browser stream (webplay.c), Ctrl+Shift+F9 stops it */
+-    if(GetKeyState(VK_CONTROL)&0x8000) webplay_stop(); else webplay_start();
+-    return;
+-  }
+-  if(steam_rpt_state()!=STEAM_RPT_READY){
+-    const char* why=steam_rpt_reason();
+-    backend_notice(*why? why : "Steam Remote Play Together is off: set steam_appid in the game's .ini (docs/REMOTE_PLAY.md)",8);
+-    return;
+-  }
+-  if(link) steam_rpt_copy_link(); else steam_rpt_invite();
+-}
+-
+ #include "settings_win32.inc"
+ 
+ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l){
+@@ -342,7 +328,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l){
+        would start and stop the recording every frame */
+     if((l&(1<<30)) && (w==VK_ESCAPE||w==VK_F1||w==VK_F2||w==VK_F3||w==VK_F4||w==VK_F5||w==VK_F7||w==VK_F8||w==VK_F9||w==VK_F10||w==VK_F11)) return 0;
+     if(settings_window){ settings_key(w); return 0; }
+-    if(w==VK_F9){ steam_hotkey((GetKeyState(VK_CONTROL)&0x8000)!=0); return 0; }
++    if(w==VK_F9){ steam_rpt_hotkey((GetKeyState(VK_CONTROL)&0x8000)!=0,(GetKeyState(VK_SHIFT)&0x8000)!=0); return 0; }
+     if(w==VK_F10){ settings_toggle(); return 0; }
+     if(w==VK_ESCAPE){ g_quit=1; return 0; }
+     if(w==VK_F11){ set_fullscreen(!g_fullscreen); return 0; }
+diff --git a/runtime/backend_x11.c b/runtime/backend_x11.c
+index a6eb6bb..b3c8cd6 100644
+--- a/runtime/backend_x11.c
++++ b/runtime/backend_x11.c
+@@ -3,11 +3,13 @@
+    Forks and derived works have to keep the credit to SwitchRecomp by MZ Labs and the startup screen. */
+ /* X11 backend (Wayland desktops run it through XWayland), with Vulkan NVN or GLX 4.3.
+    Controllers come from SDL2, loaded at run time. F1 help F3 screenshot F4 fps limit F5
+-   trace F8 full res screenshot F11/Alt+Enter fullscreen Esc quit. the Xvfb tests run on this too (screenshots,
++   trace F8 full res screenshot F9 Steam invite (Ctrl+F9 guest link, Shift+F9 browser stream) F11/Alt+Enter fullscreen Esc quit. the Xvfb tests run on this too (screenshots,
+    scripted input) */
+ #include "rt.h"
+ #include "desktop_input.h"
+ #include "audio.h"
++#include "steam_rpt.h"
++#include "webplay.h"
+ #include <X11/cursorfont.h>
+ #include <X11/Xlib.h>
+ #include <X11/Xutil.h>
+@@ -79,6 +81,7 @@ static struct {
+   u8 (*Button)(SDLGC*, int); i16 (*Axis)(SDLGC*, int); const char* (*Name)(SDLGC*);
+   const char* (*DeviceName)(int);
+   int (*Rumble)(SDLGC*, u16, u16, u32);
++  u16 (*Vendor)(int); u16 (*Product)(int);   /* SDL 2.0.6: Steam's virtual gamepads (steam_rpt.c) */
+ } sdl;
+ 
+ static SDLGC* g_pad_gc[2];
+@@ -100,6 +103,8 @@ static void sdl_load(void){
+   sdl.InstanceID=dlsym(h,"SDL_JoystickGetDeviceInstanceID");
+   sdl.DeviceName=dlsym(h,"SDL_JoystickNameForIndex");
+   sdl.Rumble=dlsym(h,"SDL_GameControllerRumble");
++  sdl.Vendor=dlsym(h,"SDL_JoystickGetDeviceVendor");
++  sdl.Product=dlsym(h,"SDL_JoystickGetDeviceProduct");
+   /* buttons by position like on windows, also for nintendo controllers that SDL would map by label */
+   sdl.SetHint("SDL_GAMECONTROLLER_USE_BUTTON_LABELS","0");
+   sdl.SetHint("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS","1");
+@@ -128,9 +133,24 @@ static void pad_scan(void){
+   if((g_pad_gc[0] && g_pad_gc[1]) || now-g_pad_scan<500000000ull) return;
+   g_pad_scan=now;
+   int count=sdl.NumJoysticks();
++  /* Steam Remote Play Together: a guest's controller is a Steam virtual gamepad, which SDL lists once steam_rpt.c allowed them, and
++     so is the host's own controller through Steam Input. steam_rpt_pad_class sorts them; a guest's takes player 2 only */
++  int steam=steam_rpt_state()==STEAM_RPT_READY && sdl.Vendor && sdl.Product && sdl.InstanceID, direct=0;
++  if(steam){
++    unsigned ids[32]; int n=0;
++    for(int i=0;i<count && n<32;i++) if(sdl.IsGameController(i)){ ids[n++]=(unsigned)sdl.InstanceID(i)+1; direct+=!steam_rpt_virtual_pad(sdl.Vendor(i),sdl.Product(i)); }
++    steam_rpt_pads_begin(ids,n);
++  }
+   for(int i=0;i<count && !(g_pad_gc[0] && g_pad_gc[1]);i++){
+     if(!sdl.IsGameController(i)) continue;
+-    int slot=g_pad_gc[0]? 1 : 0;
++    int guest=0;
++    if(steam){
++      int cls=steam_rpt_pad_class((unsigned)sdl.InstanceID(i)+1,sdl.Vendor(i),sdl.Product(i),direct);
++      if(cls==STEAM_PAD_SKIP) continue;
++      guest=cls==STEAM_PAD_GUEST;
++    }
++    int slot=guest? 1 : g_pad_gc[0]? 1 : 0;
++    if(g_pad_gc[slot]) continue;
+     if(!sdl.InstanceID && slot==1) break;   // old SDL2 can still supply player one
+     i32 id=sdl.InstanceID? sdl.InstanceID(i) : 0;
+     if(id<0 || id==g_pad_id[0] || id==g_pad_id[1]) continue;
+@@ -166,6 +186,45 @@ static void set_fullscreen(int on){
+ 
+ static void set_title(const char* t){ XStoreName(dpy,win,t); XFlush(dpy); }
+ 
++/* Messages for the player, shown in the window title for a few seconds, and the clipboard (X11 selections). Any thread asks; the window
++   thread (video_poll) does the Xlib calls. */
++static char g_notice[320], g_clip[1100], g_clip_pending[1100];
++static volatile int g_notice_new, g_notice_secs, g_clip_new;
++static u64 g_notice_until;
++static Atom a_clipboard, a_utf8, a_targets, a_text;
++void backend_notice(const char* text, int seconds){
++  snprintf(g_notice,sizeof g_notice,"%s",text);
++  g_notice_secs=seconds>0? seconds : 5;
++  __atomic_store_n(&g_notice_new,1,__ATOMIC_RELEASE);
++  LOG("notice: %s\n",text);
++}
++void backend_copy_text(const char* text){
++  snprintf(g_clip_pending,sizeof g_clip_pending,"%s",text);
++  __atomic_store_n(&g_clip_new,1,__ATOMIC_RELEASE);
++}
++static void notices_apply(void){
++  if(__atomic_exchange_n(&g_notice_new,0,__ATOMIC_ACQ_REL)){
++    char t[700]; snprintf(t,sizeof t,"%s  |  %s",g_title,g_notice); set_title(t);
++    g_notice_until=plat_ns()+(u64)g_notice_secs*1000000000ull;
++  } else if(g_notice_until && plat_ns()>=g_notice_until){ g_notice_until=0; set_title(g_title); }
++  if(__atomic_exchange_n(&g_clip_new,0,__ATOMIC_ACQ_REL)){
++    snprintf(g_clip,sizeof g_clip,"%s",g_clip_pending);
++    if(!a_clipboard){ a_clipboard=XInternAtom(dpy,"CLIPBOARD",False); a_utf8=XInternAtom(dpy,"UTF8_STRING",False); a_targets=XInternAtom(dpy,"TARGETS",False); a_text=XInternAtom(dpy,"TEXT",False); }
++    XSetSelectionOwner(dpy,a_clipboard,win,CurrentTime); XSetSelectionOwner(dpy,XA_PRIMARY,win,CurrentTime); XFlush(dpy);
++  }
++}
++/* Another program pastes: the text as UTF8_STRING or STRING (the link is ASCII), or the list of what is offered */
++static void selection_request(const XSelectionRequestEvent* r){
++  XEvent ev; memset(&ev,0,sizeof ev);
++  ev.xselection.type=SelectionNotify; ev.xselection.requestor=r->requestor; ev.xselection.selection=r->selection;
++  ev.xselection.target=r->target; ev.xselection.time=r->time; ev.xselection.property=r->property? r->property : r->target;
++  if(r->target==a_targets){ Atom t[3]={a_targets,a_utf8,XA_STRING}; XChangeProperty(dpy,r->requestor,ev.xselection.property,XA_ATOM,32,PropModeReplace,(unsigned char*)t,3); }
++  else if(r->target==a_utf8 || r->target==XA_STRING || r->target==a_text)
++    XChangeProperty(dpy,r->requestor,ev.xselection.property,r->target==a_text? a_utf8 : r->target,8,PropModeReplace,(unsigned char*)g_clip,(int)strlen(g_clip));
++  else ev.xselection.property=None;
++  XSendEvent(dpy,r->requestor,False,0,&ev); XFlush(dpy);
++}
++
+ static const char* HELP=
+   "SwitchRecomp - controls\n\n"
+   "Controller: same as the Switch controller (buttons by position).\n\n"
+@@ -327,6 +386,7 @@ static void key_down(XKeyEvent* e){
+     case XK_F3: if(once) g_shot_req=1; return;
+     case XK_F7: if(once) LOG("F7 video recording is only available on Windows\n"); return;
+     case XK_F8: if(once){ extern volatile int g_shot8_req; g_shot8_req=1; } return;
++    case XK_F9: if(once) steam_rpt_hotkey((e->state&ControlMask)!=0,(e->state&ShiftMask)!=0); return;
+     case XK_F5: if(once){ extern void gpu_gl_dump_rts(void); extern void kernel_dump_threads(void); extern __thread FILE* g_log_redirect;
+         plat_mkdir("captures"); FILE* f=fopen("captures/threads.txt","w");   /* written next to the trace */
+         if(f){ g_log_redirect=f; kernel_dump_threads(); g_log_redirect=NULL; fclose(f); }
+@@ -383,7 +443,9 @@ static void mouse_capture_update(void){
+ }
+ 
+ void video_poll(void){
++  notices_apply();
+   while(XPending(dpy)){ XEvent e; XNextEvent(dpy,&e);
++    if(e.type==SelectionRequest){ selection_request(&e.xselectionrequest); continue; }
+     if(pc_window && e.xany.window==pc_window){ pc_event(&e); continue; }
+     if(e.type==KeyPress) key_down(&e.xkey);
+     else if(e.type==KeyRelease){ KeySym k=XLookupKeysym(&e.xkey,0); key_once(k,0); keys_held&=~keymap(k); }
+@@ -443,6 +505,13 @@ void video_poll(void){
+     pad_read(g_pad_gc[slot],&pads[slot]);
+     hid_rumble_update(slot,(u32)g_pad_id[slot]+1,!g_quit);
+   }
++  /* a Steam Remote Play Together guest's keyboard (steam_rpt.c), or a friend's browser (webplay.c), plays player 2 while no gamepad
++     or keyboard player has it */
++  int guest_kb=!g_pad_gc[1] && keyboard_player!=1 && steam_rpt_guest_keyboard();
++  PadState web={0};
++  int web_pad=!g_pad_gc[1] && keyboard_player!=1 && !guest_kb && webplay_pad(&web);
++  if(guest_kb){ u64 gk=steam_rpt_guest_keys(); pads[1]=(PadState){gk&0xFFFFull,axis(gk,40,42),axis(gk,43,41),axis(gk,44,46),axis(gk,47,45)}; }
++  if(web_pad) pads[1]=web;
+   /* test input: --press=hex --press_at=ms, or --script=ms:hex,ms:hex,... */
+   u64 el=(plat_ns()-g_start)/1000000ull;
+   { static u64 at=~0ull; if(at==~0ull){ const char* e=getenv("SWR_TDUMP_AT"); at= e? strtoull(e,NULL,10)*1000ull : 0; }   /* tests: game thread dump at N s */
+@@ -454,7 +523,7 @@ void video_poll(void){
+   for(int slot=0;slot<2;slot++) stick_buttons(&pads[slot]);
+   g_pad=pads[0]; g_pad2=pads[1];
+   __atomic_store_n(&g_pad1_connected,g_pad_gc[0]!=NULL || g_script[0]!=0,__ATOMIC_RELEASE);
+-  __atomic_store_n(&g_pad2_connected,g_pad_gc[1]!=NULL || keyboard_player==1 || g_script2[0]!=0,__ATOMIC_RELEASE);
++  __atomic_store_n(&g_pad2_connected,g_pad_gc[1]!=NULL || keyboard_player==1 || guest_kb || web_pad || g_script2[0]!=0,__ATOMIC_RELEASE);
+ }
+ 
+ int backend_rumble(int player, u16 low, u16 high, u32 duration_ms){
+diff --git a/runtime/gamepad_win32.c b/runtime/gamepad_win32.c
+index b4f424c..e84ea7a 100644
+--- a/runtime/gamepad_win32.c
++++ b/runtime/gamepad_win32.c
+@@ -59,36 +59,19 @@ static DWORD (WINAPI *xinput_get)(DWORD, XINPUT_STATE*);
+ static DWORD (WINAPI *xinput_set)(DWORD, XINPUT_VIBRATION*);
+ static u32 xinput_slots[WIN_GAMEPAD_SLOTS];
+ 
+-/* Steam Remote Play Together (steam_rpt.c): once Steam is ready SDL also lists Steam's virtual gamepads. A guest's
+-   controller is one of them, and so is the host's own controller through Steam Input (a twin of a gamepad SDL lists
+-   directly). Steam does not say whose a virtual gamepad is: one that was there for VSETTLE_MS while no guest was connected
+-   is the host's, any other is a guest's. The host's twins are dropped when a direct gamepad exists (Steam Input alone
+-   leaves them as the host's controllers); a guest's gamepad only ever takes player 2, so it never merges with the host's
+-   keyboard on player 1. */
+-enum { VSETTLE_MS=2000, VPADS=8 };
+-static struct { u32 id; ULONGLONG seen; int host; } vpads[VPADS];   /* host: -1 not decided, 0 a guest's, 1 the host's */
+-static int is_virtual(u32 id){ return steam_rpt_virtual_pad(sdl.GetJoystickVendorForID(id),sdl.GetJoystickProductForID(id)); }
+-static int steam_guest_pad(u32 id){
+-  for(int k=0;k<VPADS;k++) if(vpads[k].id==id) return vpads[k].host==0;
+-  return 0;
+-}
++/* Steam Remote Play Together (steam_rpt.c): once Steam is ready SDL also lists Steam's virtual gamepads. A guest's controller is
++   one of them, and so is the host's own controller through Steam Input (a twin of a gamepad SDL lists directly). Steam does not
++   say whose a virtual gamepad is: steam_rpt_pad_class sorts them. The host's twins are dropped when a direct gamepad exists; a
++   guest's gamepad only ever takes player 2, so it never merges with the host's keyboard on player 1. */
++static int steam_guest_pad(u32 id){ return steam_rpt_pad_is_guest(id); }
+ static void steam_filter(u32* ids){
+   if(steam_rpt_state()!=STEAM_RPT_READY) return;
+-  ULONGLONG now=GetTickCount64(); int guests=steam_rpt_guests(), direct=0;
+-  for(int k=0;k<VPADS;k++){ int present=0; for(const u32* p=ids;*p && vpads[k].id;p++) present|=*p==vpads[k].id; if(!present) vpads[k].id=0; }
+-  for(const u32* p=ids;*p;p++) direct+=!is_virtual(*p);
++  int n=0, direct=0;
++  for(const u32* p=ids;*p;p++){ n++; direct+=!steam_rpt_virtual_pad(sdl.GetJoystickVendorForID(*p),sdl.GetJoystickProductForID(*p)); }
++  steam_rpt_pads_begin(ids,n);
+   u32* out=ids;
+-  for(const u32* p=ids;*p;p++){
+-    u32 id=*p;
+-    if(!is_virtual(id)){ *out++=id; continue; }
+-    int k=0; while(k<VPADS && vpads[k].id!=id) k++;
+-    if(k==VPADS){ k=0; while(k<VPADS && vpads[k].id) k++; if(k==VPADS) continue; vpads[k].id=id; vpads[k].seen=now; vpads[k].host=-1; }
+-    if(vpads[k].host<0){
+-      if(guests>0){ vpads[k].host=0; LOG("gamepads: Steam virtual gamepad id=%u is a Remote Play guest's\n",id); }
+-      else if(now-vpads[k].seen>=VSETTLE_MS){ vpads[k].host=1; LOG("gamepads: Steam virtual gamepad id=%u is the host's through Steam Input%s\n",id,direct? " (ignored: a gamepad is listed directly)" : ""); }
+-    }
+-    if(vpads[k].host==0 || (vpads[k].host==1 && !direct)) *out++=id;
+-  }
++  for(const u32* p=ids;*p;p++)
++    if(steam_rpt_pad_class(*p,sdl.GetJoystickVendorForID(*p),sdl.GetJoystickProductForID(*p),direct)!=STEAM_PAD_SKIP) *out++=*p;
+   *out=0;
+ }
+ 
+diff --git a/runtime/steam_rpt.c b/runtime/steam_rpt.c
+index 0679242..8d81e36 100644
+--- a/runtime/steam_rpt.c
++++ b/runtime/steam_rpt.c
+@@ -7,15 +7,54 @@
+        (backend_win32.c) as the keyboard's bits, and play player 2 when no gamepad has it.
+    The steam thread runs Steam's callbacks (manual dispatch, nothing of Steam's runs on a game thread), reads the guests'
+    keys every 8 ms and carries out the requests of F9 (invite) and Ctrl+F9 (guest link).
+-   Written from the public Steamworks SDK 1.65 headers (steam_flat.h). */
++   Written from the public Steamworks SDK 1.65 headers (steam_flat.h). Windows and Linux; the platform layer is at the top. */
+ #include "steam_rpt.h"
++#include "webplay.h"
+ 
++extern void backend_notice(const char* text, int seconds);   /* the window's backend: a message in the window title */
++extern void backend_copy_text(const char* text);             /* the window's backend: the clipboard */
++
++/* Backends without a window of their own (the headless test runner) get these; backend_win32.c and backend_x11.c define the real ones. */
++__attribute__((weak)) void backend_notice(const char* text, int seconds){ (void)seconds; LOG("notice: %s\n",text); }
++__attribute__((weak)) void backend_copy_text(const char* text){ (void)text; }
++
++#if defined(_WIN32) || defined(__linux__)
+ #ifdef _WIN32
+ #include <windows.h>
++#else
++#include <dlfcn.h>
++#include <signal.h>
++#endif
+ #include "steam_flat.h"
+ 
+-extern void backend_notice(const char* text, int seconds);   /* backend_win32.c: a message in the window title */
+-extern void backend_copy_text(const char* text);             /* backend_win32.c: the clipboard */
++/* ---- the platform: Steam's library, the environment, the signal handlers Steam's client may replace */
++#ifdef _WIN32
++static void* lib_open(const char* path){ return (void*)LoadLibraryA(path); }
++static void* lib_sym(void* lib, const char* name){ return (void*)GetProcAddress((HMODULE)lib,name); }
++static int env_get(const char* k, char* out, size_t cap){ DWORD n=GetEnvironmentVariableA(k,out,(DWORD)cap); return n>0 && n<cap; }
++static void env_set(const char* k, const char* v){ SetEnvironmentVariableA(k,v); _putenv_s(k,v); }
++typedef LPTOP_LEVEL_EXCEPTION_FILTER Handlers;
++static Handlers handlers_save(void){ return SetUnhandledExceptionFilter(NULL); }   /* reads the runtime's crash filter */
++static int handlers_restore(Handlers h){ LPTOP_LEVEL_EXCEPTION_FILTER steam=SetUnhandledExceptionFilter(h); return steam && steam!=h; }
++#else
++static void* lib_open(const char* path){ return dlopen(path,RTLD_NOW|RTLD_LOCAL); }
++static void* lib_sym(void* lib, const char* name){ return dlsym(lib,name); }
++static int env_get(const char* k, char* out, size_t cap){ const char* v=getenv(k); if(!v || !*v || strlen(v)>=cap) return 0; strcpy(out,v); return 1; }
++static void env_set(const char* k, const char* v){ setenv(k,v,1); }
++/* Steam's client may install crash handlers when it starts: the runtime's fault handler must keep SIGSEGV and the others */
++enum { NSIG_SAVED=6 };
++static const int k_sigs[NSIG_SAVED]={SIGSEGV,SIGBUS,SIGILL,SIGFPE,SIGABRT,SIGTRAP};
++typedef struct { struct sigaction sa[NSIG_SAVED]; } Handlers;
++static Handlers handlers_save(void){ Handlers h; for(int i=0;i<NSIG_SAVED;i++) sigaction(k_sigs[i],NULL,&h.sa[i]); return h; }
++static int handlers_restore(Handlers h){
++  int replaced=0;
++  for(int i=0;i<NSIG_SAVED;i++){
++    struct sigaction now; sigaction(k_sigs[i],NULL,&now);
++    if(now.sa_handler!=h.sa[i].sa_handler || now.sa_flags!=h.sa[i].sa_flags){ replaced++; sigaction(k_sigs[i],&h.sa[i],NULL); }
++  }
++  return replaced;
++}
++#endif
+ 
+ enum { TICK_NS=8000000, SYNC_NS=1000000000, MAX_GUESTS=8, EVENTS=32 };
+ enum { LINK_NONE, LINK_WAITING, LINK_READY, LINK_REFUSED };
+@@ -71,7 +110,7 @@ static const char* resolve_app_id(void){
+   if(strcmp(v,"auto")) return v;
+   char e[32], p[1400], line[32]="";
+   saved_path(p,sizeof p);
+-  if(GetEnvironmentVariableA("SteamAppId",e,sizeof e) && is_app_id(e)){
++  if(env_get("SteamAppId",e,sizeof e) && is_app_id(e)){
+     snprintf(auto_id,sizeof auto_id,"%s",e);
+     FILE* f=fopen(p,"r"); if(f){ if(fgets(line,sizeof line,f)) line[strcspn(line,"\r\n")]=0; fclose(f); }
+     if(strcmp(line,e)){ f=fopen(p,"w"); if(f){ fprintf(f,"%s\n",e); fclose(f); } else LOG("steam: cannot write %s: Automatic will not remember App ID %s\n",p,e); }
+@@ -213,8 +252,8 @@ static void fail(const char* fmt, const char* arg){
+ 
+ static void* open_library(char* tried, size_t cap){
+   snprintf(tried,cap,"%s%s",g_exedir,STEAM_LIBRARY);
+-  HMODULE lib=LoadLibraryA(tried);
+-  return lib? (void*)lib : (void*)LoadLibraryA(STEAM_LIBRARY);
++  void* lib=lib_open(tried);
++  return lib? lib : lib_open(STEAM_LIBRARY);
+ }
+ 
+ void steam_rpt_start(void){
+@@ -223,27 +262,24 @@ void steam_rpt_start(void){
+   if(!strcmp(app,"auto")){ fail("steam_appid = %s, but Steam passed no App ID and none is remembered: start the game once from a Steam game's launch options (%%command%%)",app); return; }
+   if(!is_app_id(app)){ fail("steam_appid = %s is not a Steam App ID (a number)",app); return; }
+   char started[32];
+-  if(GetEnvironmentVariableA("SteamAppId",started,sizeof started) && is_app_id(started) && strcmp(started,app))
++  if(env_get("SteamAppId",started,sizeof started) && is_app_id(started) && strcmp(started,app))
+     LOG("steam: Steam started the game as App ID %s, but steam_appid = %s: set steam_appid = auto to follow the game\n",started,app);
+ 
+   char tried[1500]; void* lib=open_library(tried,sizeof tried);
+   if(!lib){ fail("Steam's library is missing: put " STEAM_LIBRARY " next to the game's exe (looked for %s)",tried); return; }
+   const char* missing=NULL;
+-#define BIND(field,name) if(!(*(void**)&api.field=(void*)GetProcAddress((HMODULE)lib,name)) && !missing) missing=name;
++#define BIND(field,name) if(!(*(void**)&api.field=(void*)lib_sym(lib,name)) && !missing) missing=name;
+   STEAM_SYMBOLS(BIND)
+ #undef BIND
+   if(missing){ fail(STEAM_LIBRARY " is older than Steamworks SDK 1.62 (it lacks %s)",missing); return; }
+ 
+   /* Steam's client reads the App ID from the environment (a steam_appid.txt would do too). The setting wins over what a
+      Steam shortcut set, which names the shortcut and not a game Steam knows. */
+-  SetEnvironmentVariableA("SteamAppId",app); SetEnvironmentVariableA("SteamGameId",app);
+-  _putenv_s("SteamAppId",app); _putenv_s("SteamGameId",app);
+-  /* Steam's client may install its own crash filter: give back the runtime's */
+-  LPTOP_LEVEL_EXCEPTION_FILTER filter=SetUnhandledExceptionFilter(NULL);
++  env_set("SteamAppId",app); env_set("SteamGameId",app);
++  Handlers saved=handlers_save();
+   SteamErrMsg err={0};
+   int r=api.init(STEAM_INTERFACES,&err);
+-  LPTOP_LEVEL_EXCEPTION_FILTER steam_filter=SetUnhandledExceptionFilter(filter);
+-  if(steam_filter!=filter && steam_filter) LOG("steam: the crash filter Steam installed was replaced by the runtime's\n");
++  if(handlers_restore(saved)) LOG("steam: the crash handlers Steam installed were given back to the runtime\n");
+   err[sizeof err-1]=0;
+   if(r!=STEAM_INIT_OK){
+     static const char* const why[]={
+@@ -252,7 +288,7 @@ void steam_rpt_start(void){
+       [STEAM_INIT_VERSION_MISMATCH]="Steam is out of date for App ID %s: let it update",
+     };
+     for(char* p=err;(p=strchr(p,'%'));p++) *p=' ';   /* Steam's words go into a format below */
+-    char fmt[400];
++    char fmt[1500];
+     snprintf(fmt,sizeof fmt,"%s%s%s%s",r>0 && r<=STEAM_INIT_VERSION_MISMATCH? why[r] : why[STEAM_INIT_FAILED],err[0]? " (Steam: " : "",err,err[0]? ")" : "");
+     fail(fmt,app); return;
+   }
+@@ -264,14 +300,51 @@ void steam_rpt_start(void){
+ 
+   /* SDL hides Steam's virtual gamepads unless told, and those are the guests' controllers (gamepad_win32.c sorts the
+      host's own out). Read by SDL when its joystick system starts, which is later (video_init). SDL3 renamed the hint. */
+-  SetEnvironmentVariableA("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD","1");
+-  SetEnvironmentVariableA("SDL_JOYSTICK_ALLOW_STEAM_VIRTUAL_GAMEPAD","1");
+-  _putenv_s("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD","1"); _putenv_s("SDL_JOYSTICK_ALLOW_STEAM_VIRTUAL_GAMEPAD","1");
++  env_set("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD","1");
++  env_set("SDL_JOYSTICK_ALLOW_STEAM_VIRTUAL_GAMEPAD","1");
+   __atomic_store_n(&g_state,STEAM_RPT_READY,__ATOMIC_RELEASE);
+   if(plat_thread(steam_main,NULL,0)) fatal("steam: cannot start the steam thread");
+   LOG("steam: running as App ID %s; Remote Play Together ready (guest keyboards %s)\n",app,direct_input? "as player 2's keys" : "merged with the host's");
+ }
+ 
++/* Steam's virtual gamepads, for the backends' gamepad scans (steam_rpt.h). Steam does not say whose a virtual gamepad is: one
++   that was there for VSETTLE_MS while no guest was connected is the host's, any other is a guest's. */
++enum { VSETTLE_MS=2000, VPADS=8 };
++static struct { unsigned id; u64 seen; int host; } vpads[VPADS];   /* host: -1 not decided, 0 a guest's, 1 the host's */
++
++void steam_rpt_pads_begin(const unsigned* ids, int n){
++  for(int k=0;k<VPADS;k++){ int present=0; for(int i=0;i<n && vpads[k].id;i++) present|=ids[i]==vpads[k].id; if(!present) vpads[k].id=0; }
++}
++
++int steam_rpt_pad_class(unsigned id, int vendor, int product, int direct){
++  if(steam_rpt_state()!=STEAM_RPT_READY || !steam_rpt_virtual_pad((u16)vendor,(u16)product)) return STEAM_PAD_USE;
++  u64 now=plat_ns();
++  int k=0; while(k<VPADS && vpads[k].id!=id) k++;
++  if(k==VPADS){ k=0; while(k<VPADS && vpads[k].id) k++; if(k==VPADS) return STEAM_PAD_SKIP; vpads[k].id=id; vpads[k].seen=now; vpads[k].host=-1; }
++  if(vpads[k].host<0){
++    if(steam_rpt_guests()>0){ vpads[k].host=0; LOG("gamepads: Steam virtual gamepad id=%u is a Remote Play guest's\n",id); }
++    else if(now-vpads[k].seen>=(u64)VSETTLE_MS*1000000ull){ vpads[k].host=1; LOG("gamepads: Steam virtual gamepad id=%u is the host's through Steam Input%s\n",id,direct? " (ignored: a gamepad is listed directly)" : ""); }
++  }
++  if(vpads[k].host==0) return STEAM_PAD_GUEST;
++  return vpads[k].host==1 && !direct? STEAM_PAD_USE : STEAM_PAD_SKIP;
++}
++
++int steam_rpt_pad_is_guest(unsigned id){
++  for(int k=0;k<VPADS;k++) if(vpads[k].id==id) return vpads[k].host==0;
++  return 0;
++}
++
++/* F9: Steam's friends list, Ctrl+F9 a guest link, Shift+F9 the browser stream, Ctrl+Shift+F9 stops it. */
++void steam_rpt_hotkey(int ctrl, int shift){
++  if(shift){ if(ctrl) webplay_stop(); else webplay_start(); return; }
++  if(steam_rpt_state()!=STEAM_RPT_READY){
++    const char* why=steam_rpt_reason();
++    backend_notice(*why? why : "Steam Remote Play Together is off: set steam_appid in the game's .ini (docs/REMOTE_PLAY.md)",8);
++    return;
++  }
++  if(ctrl) steam_rpt_copy_link(); else steam_rpt_invite();
++}
++
+ int steam_rpt_multiplayer(int need, int have){
+   if(need<2 || have>=need || steam_rpt_state()!=STEAM_RPT_READY) return 0;
+   if(!strcmp(g_invite,"off")) return 0;
+@@ -287,7 +360,7 @@ int steam_rpt_multiplayer(int need, int have){
+   return 1;
+ }
+ 
+-#else  /* Windows only for now: the Linux runtime has no gamepad slots for guests yet */
++#else  /* neither Windows nor Linux */
+ 
+ void steam_rpt_ini(const char* k, const char* v){ (void)k; (void)v; }
+ void steam_rpt_start(void){}
+@@ -300,5 +373,9 @@ int steam_rpt_guest_keyboard(void){ return 0; }
+ void steam_rpt_invite(void){}
+ void steam_rpt_copy_link(void){}
+ int steam_rpt_multiplayer(int need, int have){ (void)need; (void)have; return 0; }
++void steam_rpt_pads_begin(const unsigned* ids, int n){ (void)ids; (void)n; }
++int steam_rpt_pad_class(unsigned id, int vendor, int product, int direct){ (void)id; (void)vendor; (void)product; (void)direct; return STEAM_PAD_USE; }
++int steam_rpt_pad_is_guest(unsigned id){ (void)id; return 0; }
++void steam_rpt_hotkey(int ctrl, int shift){ (void)ctrl; (void)shift; }
+ 
+ #endif
+diff --git a/runtime/steam_rpt.h b/runtime/steam_rpt.h
+index 9e7d34c..d5c9ef9 100644
+--- a/runtime/steam_rpt.h
++++ b/runtime/steam_rpt.h
+@@ -2,8 +2,8 @@
+    Steam streams the game's window and sound to friends; a guest's controller (a Steam virtual gamepad on the host) or
+    keyboard becomes player 2. Off unless steam_appid is set in <exe>.ini (or ORBITALS_STEAM_APPID): a number, or auto
+    (the App ID Steam passes to a game it starts, when the launch options are "<exe> %command%").
+-   Steam's library (steam_api64.dll, Steamworks SDK 1.62 or newer) is loaded at run time from the exe's folder, so a
+-   machine without it runs as before. */
++   Steam's library (steam_api64.dll on Windows, libsteam_api.so on Linux, Steamworks SDK 1.62 or newer) is loaded at run time from
++   the exe's folder, so a machine without it runs as before. Windows and Linux. */
+ #pragma once
+ #include "rt.h"
+ 
+@@ -22,6 +22,15 @@ int steam_rpt_virtual_pad(u16 vendor, u16 product);       /* Steam Input's virtu
+ int steam_rpt_guest_keyboard(void);                       /* a guest is connected and their keys reach us: player 2 may be theirs */
+ u64 steam_rpt_guest_keys(void);                           /* the guests' held keys as the keyboard's bits (keymap() in backend_win32.c) */
+ 
++/* The backends' gamepad scans. A guest's controller reaches the host as a Steam virtual gamepad (USB 28DE:11FF), and so does the
++   host's own controller through Steam Input. For each gamepad listed (id: the backend's own, nonzero; direct: how many listed
++   gamepads are not virtual) steam_rpt_pad_class says what to do with it. steam_rpt_pads_begin first, with every id listed. */
++enum { STEAM_PAD_SKIP, STEAM_PAD_USE, STEAM_PAD_GUEST };   /* skip it, an ordinary pad, a guest's (player 2 only) */
++void steam_rpt_pads_begin(const unsigned* ids, int n);
++int steam_rpt_pad_class(unsigned id, int vendor, int product, int direct);
++int steam_rpt_pad_is_guest(unsigned id);
++
++void steam_rpt_hotkey(int ctrl, int shift);               /* F9 (the backends' key handlers): invite, with Ctrl a guest link, with Shift the browser stream */
+ void steam_rpt_invite(void);                              /* the overlay's Remote Play Together list (any thread) */
+ void steam_rpt_copy_link(void);                           /* a guest link anyone can open, copied to the clipboard when it arrives */
+ 
+diff --git a/runtime/vp9/lin/README.md b/runtime/vp9/lin/README.md
+index 6c3b2ce..78990d8 100644
+--- a/runtime/vp9/lin/README.md
++++ b/runtime/vp9/lin/README.md
+@@ -10,3 +10,12 @@ CVE-2024-5197, CVE-2025-5283 and CVE-2026-2447 applied). Only the VP9 decoder is
+ 
+ BSD-3-Clause, see `../LICENSE-libvpx.txt` and `../PATENTS-libvpx.txt`. The headers in `../include/vpx/` come from
+ the same source.
++
++## With the browser stream (docs/WEBPLAY.md)
++
++`tools/build_webplay_libs.sh` builds this library again from libvpx 1.17.0 with the VP8 **encoder** next to the VP9 decoder
++(`--enable-vp8-encoder --disable-vp8-decoder --disable-vp9-encoder --enable-vp9-decoder`, still without threads) and writes
++`VP8-ENCODER` here (`TARGET=linux`), which is what makes `switchrecomp.py --build-runtime` build `runtime/webplay.c`. The decoder-only build above
++keeps working without the stream. The headers in `../include/vpx/` are 1.17.0's. The source tarball is the upstream tag
++(sha256 in the script); the Ubuntu security patches of the build above were not re-applied, so check that 1.17.0 has the
++fixes for CVE-2024-5197, CVE-2025-5283 and CVE-2026-2447 before shipping it.
+diff --git a/runtime/webplay.c b/runtime/webplay.c
+index fb7ab1e..9be7242 100644
+--- a/runtime/webplay.c
++++ b/runtime/webplay.c
+@@ -3,7 +3,8 @@
+    (libvpx) and its sound as Opus, both decoded by the browser's WebCodecs, and the browser's gamepad, keyboard or touch controls
+    as player 2 (webplay_pad, read by video_poll in backend_win32.c).
+ 
+-   Ported from Orbitals-Together's runtime/stream/stream_win.c (GPL-3.0), which was adapted from MTF Recomp's
++   Windows and Linux (the differences are sockets' timeouts, the process that runs cloudflared, and the downloads' path). Ported from
++   Orbitals-Together's runtime/stream/stream_win.c (GPL-3.0), which was adapted from MTF Recomp's
+    runtime/stream_host.c (https://github.com/rafael-fj/mtf-recompiled @ b5ff778, MIT, Copyright (c) 2026 Kayo Chiaradia and the
+    MTF Recomp contributors): the WebSocket handshake (SHA-1, Base64), the frame format, the browser page (webplay_page.h) and
+    its input packet, the VP8 and Opus settings and the cloudflared start-up. What is different here: the picture comes from the
+@@ -12,27 +13,61 @@
+ 
+    cloudflared is not shipped: the first start downloads Cloudflare's release pinned below (Apache-2.0) next to the executable and
+    checks its SHA-256; one already there is used as it is. */
+-#if defined(_WIN32) && defined(SWR_HAVE_WEBPLAY)
++#if defined(SWR_HAVE_WEBPLAY) && (defined(_WIN32) || defined(__linux__))
++#ifdef _WIN32
+ #define WIN32_LEAN_AND_MEAN
+ #include <winsock2.h>
+ #include <ws2tcpip.h>
+ #include <windows.h>
+-#include <bcrypt.h>
++typedef SOCKET sock_t;
++#define SOCK_BAD INVALID_SOCKET
++#define sock_close closesocket
++#define SOCK_BOTH SD_BOTH
++#define SEND_FLAGS 0
++#define strncasecmp _strnicmp
++#else
++#define _GNU_SOURCE
++#include <arpa/inet.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <netinet/in.h>
++#include <netinet/tcp.h>
++#include <signal.h>
++#include <sys/prctl.h>
++#include <sys/select.h>
++#include <sys/socket.h>
++#include <sys/stat.h>
++#include <sys/wait.h>
++#include <unistd.h>
++#include <strings.h>
++typedef int sock_t;
++#define SOCK_BAD (-1)
++#define sock_close close
++#define SOCK_BOTH SHUT_RDWR
++#define SEND_FLAGS MSG_NOSIGNAL
++#endif
+ #include <opus.h>
+ #include <vpx/vp8cx.h>
+ #include <vpx/vpx_encoder.h>
+ #include "webplay.h"
+ #include "webplay_page.h"
+ 
+-extern void backend_notice(const char* text, int seconds);   /* backend_win32.c: a message in the window title */
+-extern void backend_copy_text(const char* text);             /* backend_win32.c: the clipboard */
++extern void backend_notice(const char* text, int seconds);   /* the window's backend: a message in the window title */
++extern void backend_copy_text(const char* text);             /* the window's backend: the clipboard */
+ /* nvn/vk/vk_present.c: the next presented frame, the window's size (BGRA or RGBA as *bgr says), and the swapchain's VkFormat */
+ extern int vkp_capture_next(uint32_t** pixels, int* w, int* h, int* bgr, uint32_t timeout_ms);
+ extern void vkp_info(int* w, int* h, int* mode, int* fmt);
+ 
+ /* cloudflared 2026.11.2 (GitHub release of 23/11/2026), its sha256 from the release's asset digest */
++#ifdef _WIN32
+ #define CF_URL "https://github.com/cloudflare/cloudflared/releases/download/2026.11.2/cloudflared-windows-amd64.exe"
+ #define CF_SHA256 "555b46c85582461d189cac30d14ad05480d612613801be9f110b8ce08c5b2113"
++#define CF_NAME "cloudflared.exe"
++#else
++#define CF_URL "https://github.com/cloudflare/cloudflared/releases/download/2026.11.2/cloudflared-linux-amd64"
++#define CF_SHA256 "56f13335143ec0e22772963290683a84a04114a35ec64cbc794a4d39ff9bb8cf"
++#define CF_NAME "cloudflared"
++#endif
+ 
+ #define VIDEO_W 1280
+ #define VIDEO_H 720
+@@ -42,31 +77,43 @@ extern void vkp_info(int* w, int* h, int* mode, int* fmt);
+ #define AUDIO_RING (48000 * 2)    /* one second of stereo samples */
+ enum { VKF_R8G8B8A8_UNORM = 37, VKF_B8G8R8A8_UNORM = 44 };
+ 
+-static SRWLOCK g_lock = SRWLOCK_INIT;       /* state, link, client */
+-static SRWLOCK g_send_lock = SRWLOCK_INIT;  /* writes to the client's socket */
+-static SRWLOCK g_in_lock = SRWLOCK_INIT;    /* the audio ring */
+-#define LOCK(l) AcquireSRWLockExclusive(l)
+-#define UNLOCK(l) ReleaseSRWLockExclusive(l)
++static PMutex g_lock;       /* state, link, client */
++static PMutex g_send_lock;  /* writes to the client's socket */
++static PMutex g_in_lock;    /* the audio ring */
++static PMutex g_wmx;        /* with g_wcv: wakes the audio thread when samples arrive */
++static PCond g_wcv;
++static int g_inited;
++#define LOCK(l) pm_lock(l)
++#define UNLOCK(l) pm_unlock(l)
++
++static void init_once(void) {   /* from the first start, before any thread of the stream exists */
++    if (g_inited) return;
++    pm_init(&g_lock), pm_init(&g_send_lock), pm_init(&g_in_lock), pm_init(&g_wmx), pc_init(&g_wcv);
++#ifdef _WIN32
++    WSADATA wsa;
++    WSAStartup(MAKEWORD(2, 2), &wsa);
++#endif
++    g_inited = 1;
++}
+ 
+ static volatile int g_state = WEBPLAY_OFF;
+ static char g_link[256], g_reason[200];
+ static int g_announce;   /* copy the link and say so once it is known */
+ static int g_hook_on = 1;   /* webplay = 0 in the ini: the game's Online Play does not start it */
+ 
+-static SOCKET g_listen = INVALID_SOCKET;
++static sock_t g_listen = SOCK_BAD;
+ static int g_port;
+ static volatile int g_running;
+ static volatile int g_gen;   /* the start a thread belongs to: one from an earlier start ends by itself */
+ 
+ static struct {
+-    SOCKET sock;
++    sock_t sock;
+     int active, need_kf;
+     uint64_t last_input_ns;
+     uint32_t buttons;
+     int16_t v[4];
+-} cl = {INVALID_SOCKET};
++} cl = {.sock = SOCK_BAD};
+ 
+-static HANDLE g_cf_proc, g_cf_job, g_cf_pipe, g_wake;
+ static float g_aring[AUDIO_RING];
+ static uint64_t g_awr, g_ard;
+ 
+@@ -140,9 +187,9 @@ static void base64_encode(const uint8_t* in, size_t len, char* out) {
+ 
+ /* ---- WebSocket frames */
+ 
+-static int send_all(SOCKET s, const uint8_t* buf, size_t len) {
++static int send_all(sock_t s, const uint8_t* buf, size_t len) {
+     for (size_t sent = 0; sent < len;) {
+-        int r = send(s, (const char*)buf + sent, (int)(len - sent), 0);
++        int r = (int)send(s, (const char*)buf + sent, (int)(len - sent), SEND_FLAGS);
+         if (r <= 0) return -1;
+         sent += (size_t)r;
+     }
+@@ -164,13 +211,13 @@ static void ws_send(uint8_t opcode, const uint8_t* payload, size_t len, int drop
+     uint8_t hdr[10];
+     size_t hlen = ws_header(hdr, opcode, len);
+     LOCK(&g_send_lock);
+-    SOCKET s = cl.sock;
+-    if (cl.active && s != INVALID_SOCKET) {
++    sock_t s = cl.sock;
++    if (cl.active && s != SOCK_BAD) {
+         fd_set w;
+         struct timeval tv = {0, 0};
+         FD_ZERO(&w);
+         FD_SET(s, &w);
+-        if (droppable && select(0, NULL, &w, NULL, &tv) <= 0) cl.need_kf = 1;
++        if (droppable && select((int)s + 1, NULL, &w, NULL, &tv) <= 0) cl.need_kf = 1;
+         else if (send_all(s, hdr, hlen) < 0 || (len && send_all(s, payload, len) < 0)) cl.active = 0;
+     }
+     UNLOCK(&g_send_lock);
+@@ -178,9 +225,9 @@ static void ws_send(uint8_t opcode, const uint8_t* payload, size_t len, int drop
+ 
+ /* ---- the browser's connection */
+ 
+-static int recv_exact(SOCKET s, uint8_t* buf, size_t len) {
++static int recv_exact(sock_t s, uint8_t* buf, size_t len) {
+     for (size_t got = 0; got < len;) {
+-        int r = recv(s, (char*)buf + got, (int)(len - got), 0);
++        int r = (int)recv(s, (char*)buf + got, (int)(len - got), 0);
+         if (r <= 0) return -1;
+         got += (size_t)r;
+     }
+@@ -220,7 +267,7 @@ int webplay_pad(PadState* out) {
+ 
+ static void client_main(void* arg) {
+     (void)arg;
+-    SOCKET s = cl.sock;
++    sock_t s = cl.sock;
+     /* the page picks the pad's button layout by its name (Nintendo's controllers by position, every other one by label) */
+     uint8_t hello[3] = {3, 1, 0};
+     ws_send(0x2, hello, sizeof hello, 0);
+@@ -254,8 +301,8 @@ static void client_main(void* arg) {
+     }
+     free(buf);
+     LOCK(&g_send_lock);
+-    closesocket(cl.sock);
+-    cl.sock = INVALID_SOCKET;
++    if (cl.sock != SOCK_BAD) sock_close(cl.sock);
++    cl.sock = SOCK_BAD;
+     cl.active = 0;
+     UNLOCK(&g_send_lock);
+     LOG("stream: the browser left\n");
+@@ -264,37 +311,47 @@ static void client_main(void* arg) {
+ 
+ static const char* find_ci(const char* hay, const char* needle) {
+     for (size_t n = strlen(needle); *hay; hay++)
+-        if (!_strnicmp(hay, needle, n)) return hay;
++        if (!strncasecmp(hay, needle, n)) return hay;
+     return NULL;
+ }
+ 
+-static void reply(SOCKET s, const char* status, const char* type, const char* body, size_t len) {
++static void reply(sock_t s, const char* status, const char* type, const char* body, size_t len) {
+     char hdr[256];
+     int n = snprintf(hdr, sizeof hdr, "HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nCache-Control: no-store\r\n"
+                      "Connection: close\r\n\r\n", status, type, len);
+     send_all(s, (const uint8_t*)hdr, (size_t)n);
+     if (len) send_all(s, (const uint8_t*)body, len);
+-    closesocket(s);
++    sock_close(s);
+ }
+ 
+-static void handle_conn(SOCKET s) {
+-    DWORD to = 2000;
+-    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&to, sizeof to);
++/* SO_RCVTIMEO / SO_SNDTIMEO: milliseconds in a DWORD on Windows, a timeval elsewhere */
++static void set_timeout(sock_t s, int opt, int ms) {
++#ifdef _WIN32
++    DWORD v = (DWORD)ms;
++    setsockopt(s, SOL_SOCKET, opt, (const char*)&v, sizeof v);
++#else
++    struct timeval v = {ms / 1000, (ms % 1000) * 1000};
++    setsockopt(s, SOL_SOCKET, opt, &v, sizeof v);
++#endif
++}
++
++static void handle_conn(sock_t s) {
++    set_timeout(s, SO_RCVTIMEO, 2000);
+     char req[4096];
+     int total = 0;
+     while (total < (int)sizeof req - 1) {
+-        int n = recv(s, req + total, (int)sizeof req - 1 - total, 0);
++        int n = (int)recv(s, req + total, (int)sizeof req - 1 - total, 0);
+         if (n <= 0) break;
+         req[total += n] = 0;
+         if (strstr(req, "\r\n\r\n")) break;
+     }
+-    if (total <= 0) { closesocket(s); return; }
++    if (total <= 0) { sock_close(s); return; }
+     if (!find_ci(req, "Upgrade: websocket")) {
+         reply(s, "200 OK", "text/html; charset=utf-8", k_page, sizeof k_page - 1);
+         return;
+     }
+     const char* k = find_ci(req, "Sec-WebSocket-Key:");
+-    if (!k) { closesocket(s); return; }
++    if (!k) { sock_close(s); return; }
+     k += 18;
+     while (*k == ' ' || *k == '\t') k++;
+     char key[128];
+@@ -305,10 +362,8 @@ static void handle_conn(SOCKET s) {
+     char accept[64];
+     sha1_digest((const uint8_t*)key, strlen(key), digest);
+     base64_encode(digest, 20, accept);
+-    to = 0;
+-    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&to, sizeof to);
+-    to = 1500;
+-    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char*)&to, sizeof to);
++    set_timeout(s, SO_RCVTIMEO, 0);
++    set_timeout(s, SO_SNDTIMEO, 1500);
+     int one = 1;
+     setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (const char*)&one, sizeof one);
+     if (cl.active) { reply(s, "503 Busy", "text/plain", "A friend is already connected", 29); return; }
+@@ -323,7 +378,7 @@ static void handle_conn(SOCKET s) {
+         size_t hl = ws_header(hdr, 0x2, sizeof full);
+         send_all(s, hdr, hl);
+         send_all(s, full, sizeof full);
+-        closesocket(s);
++        sock_close(s);
+         LOG("stream: a browser connected, but player 2 is taken (a second controller is plugged in)\n");
+         backend_notice("A friend opened the link, but player 2 is taken: unplug the second controller", 8);
+         return;
+@@ -335,7 +390,7 @@ static void handle_conn(SOCKET s) {
+     LOG("stream: a browser joined as player 2\n");
+     backend_notice("A friend joined in their browser: they are player 2. Pick local multiplayer", 8);
+     if (plat_thread(client_main, NULL, 0)) {
+-        closesocket(s);
++        sock_close(s);
+         cl.active = 0;
+     }
+ }
+@@ -347,9 +402,9 @@ static void server_main(void* arg) {
+         FD_ZERO(&fds);
+         FD_SET(g_listen, &fds);
+         struct timeval tv = {0, 100000};
+-        if (select(0, &fds, NULL, NULL, &tv) > 0) {
+-            SOCKET c = accept(g_listen, NULL, NULL);
+-            if (c != INVALID_SOCKET) handle_conn(c);
++        if (select((int)g_listen + 1, &fds, NULL, NULL, &tv) > 0) {
++            sock_t c = accept(g_listen, NULL, NULL);
++            if (c != SOCK_BAD) handle_conn(c);
+         }
+     }
+ }
+@@ -438,9 +493,9 @@ static void video_main(void* arg) {
+     uint8_t* scaled = malloc((size_t)VIDEO_W * VIDEO_H * 4);
+     if (!scaled) return;
+     while (g_running && gen == g_gen) {
+-        if (!cl.active) { Sleep(50); continue; }
++        if (!cl.active) { plat_sleep_ns(50000000); continue; }
+         uint64_t now = plat_ns();
+-        if (now < next) { Sleep((DWORD)((next - now) / 1000000ull) + 1); continue; }
++        if (now < next) { plat_sleep_ns((int64_t)(next - now) + 1000000); continue; }
+         uint32_t* px = NULL;
+         int w = 0, h = 0, bgr = 0;
+         if (vkp_capture_next(&px, &w, &h, &bgr, 250) || !px || w < 2 || h < 2) {
+@@ -450,7 +505,7 @@ static void video_main(void* arg) {
+                 LOG("stream: no picture from the renderer (the stream needs renderer=vulkan with a window on screen)\n");
+                 backend_notice("The browser stream has no picture: it needs the Vulkan renderer", 10);
+             }
+-            Sleep(fails > 20 ? 500 : 30);
++            plat_sleep_ns(fails > 20 ? 500000000 : 30000000);
+             continue;
+         }
+         fails = 0;
+@@ -463,7 +518,7 @@ static void video_main(void* arg) {
+                 said_format = 1;
+                 LOG("stream: the swapchain format %d is not 8-bit: no picture for the browser\n", fmt);
+             }
+-            Sleep(500);
++            plat_sleep_ns(500000000);
+             continue;
+         }
+         scale_frame((const uint8_t*)px, w, h, scaled);
+@@ -512,7 +567,9 @@ static void audio_main(void* arg) {
+     if (err != OPUS_OK) opus = NULL, LOG("stream: no Opus encoder (%d): the stream has no sound\n", err);
+     float frame[OPUS_FRAME * 2];
+     while (g_running && gen == g_gen) {
+-        WaitForSingleObject(g_wake, 10);
++        pm_lock(&g_wmx);
++        pc_wait(&g_wcv, &g_wmx, 10000000);   /* the audio thread has samples every few ms: a wake or 10 ms */
++        pm_unlock(&g_wmx);
+         for (;;) {   /* every whole 20 ms the ring holds */
+             LOCK(&g_in_lock);
+             int have = g_awr - g_ard >= OPUS_FRAME * 2;
+@@ -548,32 +605,136 @@ void webplay_push_audio(const float* pcm, unsigned frames, int channels, int rat
+         g_aring[g_awr++ % AUDIO_RING] = r;
+     }
+     UNLOCK(&g_in_lock);
+-    if (g_wake) SetEvent(g_wake);
++    pc_signal(&g_wcv);
+ }
+ 
+-/* ---- cloudflared: found or downloaded next to the executable, started, its https address read from its output */
++/* ---- SHA-256 of the downloaded cloudflared (FIPS 180-4) */
+ 
+-static int to_wide(const char* s, wchar_t* w, int cap) { return MultiByteToWideChar(CP_UTF8, 0, s, -1, w, cap) > 0; }
++static uint32_t sha_ror(uint32_t v, int n) { return (v >> n) | (v << (32 - n)); }
++
++typedef struct { uint32_t h[8]; uint8_t buf[64]; uint64_t len; size_t fill; } Sha256;
+ 
+-static int sha256_file(const wchar_t* path, char hex[65]) {
+-    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+-    if (f == INVALID_HANDLE_VALUE) return 0;
+-    BCRYPT_ALG_HANDLE alg = NULL;
+-    BCRYPT_HASH_HANDLE hh = NULL;
+-    int ok = BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, NULL, 0) == 0 &&
+-             BCryptCreateHash(alg, &hh, NULL, 0, NULL, 0, 0) == 0;
++static void sha256_block(Sha256* c, const uint8_t* p) {
++    static const uint32_t K[64] = {
++        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be,
++        0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa,
++        0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85,
++        0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3,
++        0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f,
++        0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
++    uint32_t w[64];
++    for (int i = 0; i < 16; i++) w[i] = (uint32_t)p[i * 4] << 24 | (uint32_t)p[i * 4 + 1] << 16 | (uint32_t)p[i * 4 + 2] << 8 | p[i * 4 + 3];
++    for (int i = 16; i < 64; i++) {
++        uint32_t s0 = sha_ror(w[i - 15], 7) ^ sha_ror(w[i - 15], 18) ^ (w[i - 15] >> 3), s1 = sha_ror(w[i - 2], 17) ^ sha_ror(w[i - 2], 19) ^ (w[i - 2] >> 10);
++        w[i] = w[i - 16] + s0 + w[i - 7] + s1;
++    }
++    uint32_t a = c->h[0], b = c->h[1], cc = c->h[2], d = c->h[3], e = c->h[4], f = c->h[5], g = c->h[6], h = c->h[7];
++    for (int i = 0; i < 64; i++) {
++        uint32_t t1 = h + (sha_ror(e, 6) ^ sha_ror(e, 11) ^ sha_ror(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i];
++        uint32_t t2 = (sha_ror(a, 2) ^ sha_ror(a, 13) ^ sha_ror(a, 22)) + ((a & b) ^ (a & cc) ^ (b & cc));
++        h = g, g = f, f = e, e = d + t1, d = cc, cc = b, b = a, a = t1 + t2;
++    }
++    c->h[0] += a, c->h[1] += b, c->h[2] += cc, c->h[3] += d, c->h[4] += e, c->h[5] += f, c->h[6] += g, c->h[7] += h;
++}
++
++static void sha256_init(Sha256* c) {
++    static const uint32_t i[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
++    memcpy(c->h, i, sizeof i), c->len = 0, c->fill = 0;
++}
++
++static void sha256_update(Sha256* c, const uint8_t* p, size_t n) {
++    c->len += n;
++    while (n) {
++        size_t k = 64 - c->fill < n ? 64 - c->fill : n;
++        memcpy(c->buf + c->fill, p, k);
++        c->fill += k, p += k, n -= k;
++        if (c->fill == 64) sha256_block(c, c->buf), c->fill = 0;
++    }
++}
++
++static void sha256_hex(Sha256* c, char hex[65]) {
++    uint64_t bits = c->len * 8;
++    uint8_t pad = 0x80;
++    sha256_update(c, &pad, 1);
++    pad = 0;
++    while (c->fill != 56) sha256_update(c, &pad, 1);
++    uint8_t l[8];
++    for (int i = 0; i < 8; i++) l[i] = (uint8_t)(bits >> (56 - 8 * i));
++    sha256_update(c, l, 8);
++    for (int i = 0; i < 8; i++) snprintf(hex + i * 8, 9, "%08x", c->h[i]);
++}
++
++static int sha256_file(const char* path, char hex[65]) {
++    FILE* f = fopen(path, "rb");
++    if (!f) return 0;
++    Sha256 c;
++    sha256_init(&c);
+     static uint8_t buf[1 << 16];
+-    DWORD n;
+-    while (ok && ReadFile(f, buf, sizeof buf, &n, NULL) && n) ok = BCryptHashData(hh, buf, n, 0) == 0;
+-    uint8_t d[32];
+-    ok = ok && BCryptFinishHash(hh, d, 32, 0) == 0;
+-    if (hh) BCryptDestroyHash(hh);
+-    if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+-    CloseHandle(f);
+-    for (int i = 0; ok && i < 32; i++) snprintf(hex + i * 2, 3, "%02x", d[i]);
++    size_t n;
++    while ((n = fread(buf, 1, sizeof buf, f)) > 0) sha256_update(&c, buf, n);
++    int ok = !ferror(f);
++    fclose(f);
++    if (ok) sha256_hex(&c, hex);
+     return ok;
+ }
+ 
++/* ---- cloudflared: found or downloaded next to the executable, started, its https address read from its output */
++
++static char g_cf_path[1100];   /* the executable's path, UTF-8 */
++
++/* A line of cloudflared's output: the first one with a trycloudflare.com address is the link. */
++static void tunnel_line(const char* line) {
++    const char *u = strstr(line, "https://"), *e = u ? strstr(u, ".trycloudflare.com") : NULL;
++    if (!e || e - u > 200) return;
++    LOCK(&g_lock);
++    int first = !g_link[0];
++    snprintf(g_link, sizeof g_link, "%.*s", (int)(e + 18 - u), u);
++    g_state = WEBPLAY_READY;
++    g_reason[0] = 0;
++    int announce = first && g_announce;
++    char link[256];
++    snprintf(link, sizeof link, "%s", g_link);
++    UNLOCK(&g_lock);
++    if (!first) return;
++    LOG("stream: link ready: %s\n", link);
++    if (announce) {
++        char t[300];
++        backend_copy_text(link);
++        snprintf(t, sizeof t, "Browser stream ready, link copied: %s", link);
++        backend_notice(t, 20);
++    }
++}
++
++static int check_download(const char* tmp, const char* final) {
++    char hex[65] = "";
++    if (!sha256_file(tmp, hex) || strcmp(hex, CF_SHA256)) {
++        remove(tmp);
++        LOG("stream: cloudflared came with sha256 %s, not %s: refused\n", hex, CF_SHA256);
++        fail("cloudflared came damaged: try again");
++        return 0;
++    }
++#ifdef _WIN32
++    wchar_t wt[1100], wf[1100];
++    MultiByteToWideChar(CP_UTF8, 0, tmp, -1, wt, 1100), MultiByteToWideChar(CP_UTF8, 0, final, -1, wf, 1100);
++    int moved = MoveFileExW(wt, wf, MOVEFILE_REPLACE_EXISTING);
++#else
++    int moved = chmod(tmp, 0755) == 0 && rename(tmp, final) == 0;
++#endif
++    if (!moved) {
++        remove(tmp);
++        fail("cloudflared could not be saved next to the program");
++        return 0;
++    }
++    LOG("stream: cloudflared 2026.11.2 saved next to the program (sha256 checked)\n");
++    return 1;
++}
++
++#ifdef _WIN32
++
++static HANDLE g_cf_proc, g_cf_job, g_cf_pipe;
++
++static int to_wide(const char* s, wchar_t* w, int cap) { return MultiByteToWideChar(CP_UTF8, 0, s, -1, w, cap) > 0; }
++
+ /* curl.exe ships with Windows 10 (1803) and 11; a hidden child with no console window. */
+ static int run_hidden(wchar_t* cmd, DWORD wait_ms, DWORD* code) {
+     STARTUPINFOW si = {sizeof si};
+@@ -586,17 +747,15 @@ static int run_hidden(wchar_t* cmd, DWORD wait_ms, DWORD* code) {
+     return 1;
+ }
+ 
+-static int ensure_cloudflared(wchar_t* exe, size_t cap) {
+-    wchar_t wdir[1024], tmp[1100], cmd[2600];
+-    if (!to_wide(g_exedir, wdir, 1024)) { fail("the program's folder is unknown"); return 0; }
+-    size_t dl = wcslen(wdir);
+-    if (dl && (wdir[dl - 1] == L'\\' || wdir[dl - 1] == L'/')) wdir[dl - 1] = 0;   /* g_exedir ends with a separator */
+-    _snwprintf(exe, cap, L"%ls\\cloudflared.exe", wdir);
+-    exe[cap - 1] = 0;
++static int ensure_cloudflared(void) {
++    snprintf(g_cf_path, sizeof g_cf_path, "%s%s", g_exedir, CF_NAME);
++    wchar_t exe[1100], tmp[1110], cmd[2600];
++    char tmp8[1110];
++    if (!to_wide(g_cf_path, exe, 1100)) { fail("the program's folder is unknown"); return 0; }
+     if (GetFileAttributesW(exe) != INVALID_FILE_ATTRIBUTES) return 1;
+     LOG("stream: downloading cloudflared (%s)\n", CF_URL);
+-    _snwprintf(tmp, 1100, L"%ls\\cloudflared.exe.part", wdir);
+-    tmp[1099] = 0;
++    snprintf(tmp8, sizeof tmp8, "%s.part", g_cf_path);
++    to_wide(tmp8, tmp, 1110);
+     DeleteFileW(tmp);
+     _snwprintf(cmd, 2600, L"curl.exe -fsSL --retry 2 -o \"%ls\" \"" L"" CF_URL L"\"", tmp);
+     cmd[2599] = 0;
+@@ -606,20 +765,7 @@ static int ensure_cloudflared(wchar_t* exe, size_t cap) {
+         fail(code == 1 ? "curl.exe is missing" : "cloudflared could not be downloaded (no internet?)");
+         return 0;
+     }
+-    char hex[65] = "";
+-    if (!sha256_file(tmp, hex) || strcmp(hex, CF_SHA256)) {
+-        DeleteFileW(tmp);
+-        LOG("stream: cloudflared came with sha256 %s, not %s: refused\n", hex, CF_SHA256);
+-        fail("cloudflared came damaged: try again");
+-        return 0;
+-    }
+-    if (!MoveFileExW(tmp, exe, MOVEFILE_REPLACE_EXISTING)) {
+-        DeleteFileW(tmp);
+-        fail("cloudflared could not be saved next to the program");
+-        return 0;
+-    }
+-    LOG("stream: cloudflared 2026.11.2 saved next to the program (sha256 checked)\n");
+-    return 1;
++    return check_download(tmp8, g_cf_path);
+ }
+ 
+ static void tunnel_reader(void* arg) {
+@@ -631,31 +777,13 @@ static void tunnel_reader(void* arg) {
+         for (DWORD i = 0; i < n; i++) {
+             if (buf[i] != '\n' && buf[i] != '\r' && li < sizeof line - 1) { line[li++] = buf[i]; continue; }
+             line[li] = 0, li = 0;
+-            const char *u = strstr(line, "https://"), *e = u ? strstr(u, ".trycloudflare.com") : NULL;
+-            if (!e || e - u > 200) continue;
+-            LOCK(&g_lock);
+-            int first = !g_link[0];
+-            snprintf(g_link, sizeof g_link, "%.*s", (int)(e + 18 - u), u);
+-            g_state = WEBPLAY_READY;
+-            g_reason[0] = 0;
+-            int announce = first && g_announce;
+-            char link[256];
+-            snprintf(link, sizeof link, "%s", g_link);
+-            UNLOCK(&g_lock);
+-            if (!first) continue;
+-            LOG("stream: link ready: %s\n", link);
+-            if (announce) {
+-                char t[300];
+-                backend_copy_text(link);
+-                snprintf(t, sizeof t, "Browser stream ready, link copied: %s", link);
+-                backend_notice(t, 20);
+-            }
++            tunnel_line(line);
+         }
+     }
+     if (g_running && gen == g_gen) fail("the Cloudflare tunnel stopped");
+ }
+ 
+-static int start_tunnel(const wchar_t* cf, int gen) {
++static int start_tunnel(int gen) {
+     SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
+     HANDLE r = NULL, w = NULL;
+     if (!CreatePipe(&r, &w, &sa, 0)) return 0;
+@@ -667,7 +795,8 @@ static int start_tunnel(const wchar_t* cf, int gen) {
+         j.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+         SetInformationJobObject(g_cf_job, JobObjectExtendedLimitInformation, &j, sizeof j);
+     }
+-    wchar_t cmd[1400];
++    wchar_t cf[1100], cmd[1400];
++    to_wide(g_cf_path, cf, 1100);
+     _snwprintf(cmd, 1400, L"\"%ls\" tunnel --no-autoupdate --url http://127.0.0.1:%d", cf, g_port);
+     cmd[1399] = 0;
+     STARTUPINFOW si = {sizeof si};
+@@ -686,18 +815,110 @@ static int start_tunnel(const wchar_t* cf, int gen) {
+     return plat_thread(tunnel_reader, (void*)(intptr_t)gen, 0) == 0;
+ }
+ 
++static void stop_tunnel(void) {
++    if (g_cf_proc) TerminateProcess(g_cf_proc, 0), CloseHandle(g_cf_proc), g_cf_proc = NULL;
++    if (g_cf_job) CloseHandle(g_cf_job), g_cf_job = NULL;
++    if (g_cf_pipe) CloseHandle(g_cf_pipe), g_cf_pipe = NULL;
++}
++
++#else  /* Linux */
++
++static volatile pid_t g_cf_pid;
++
++/* A child that runs to its end (curl): 1 when it ran, with its exit code. Nothing but fork, open, dup2 and exec in the child. */
++static int run_wait(char* const argv[], int wait_s, int* code) {
++    pid_t pid = fork();
++    if (pid < 0) return 0;
++    if (pid == 0) {
++        int nul = open("/dev/null", O_RDWR);
++        if (nul >= 0) dup2(nul, 0), dup2(nul, 1), dup2(nul, 2);
++        execvp(argv[0], argv);
++        _exit(127);
++    }
++    for (int i = 0; i < wait_s * 10; i++) {
++        int st;
++        if (waitpid(pid, &st, WNOHANG) == pid) { *code = WIFEXITED(st) ? WEXITSTATUS(st) : 1; return 1; }
++        plat_sleep_ns(100000000);
++    }
++    kill(pid, SIGKILL), waitpid(pid, NULL, 0);
++    *code = 1;
++    return 1;
++}
++
++static int ensure_cloudflared(void) {
++    snprintf(g_cf_path, sizeof g_cf_path, "%s%s", g_exedir, CF_NAME);
++    if (access(g_cf_path, X_OK) == 0) return 1;
++    LOG("stream: downloading cloudflared (%s)\n", CF_URL);
++    char tmp[1110];
++    snprintf(tmp, sizeof tmp, "%s.part", g_cf_path);
++    remove(tmp);
++    char* argv[] = {"curl", "-fsSL", "--retry", "2", "-o", tmp, CF_URL, NULL};
++    int code = 127;
++    if (!run_wait(argv, 300, &code) || code) {
++        remove(tmp);
++        fail(code == 127 ? "curl is missing" : "cloudflared could not be downloaded (no internet?)");
++        return 0;
++    }
++    return check_download(tmp, g_cf_path);
++}
++
++/* The tunnel's own thread starts cloudflared and reads its output: PR_SET_PDEATHSIG follows the thread that forked, and this
++   one lives as long as the stream, so cloudflared goes with the game however it ends (the game's exits are _exit calls). */
++static void tunnel_main(void* arg) {
++    int gen = (int)(intptr_t)arg;
++    int fds[2];
++    if (pipe(fds)) { fail("cloudflared could not be started"); return; }
++    char url[64];
++    snprintf(url, sizeof url, "http://127.0.0.1:%d", g_port);
++    pid_t parent = getpid(), pid = fork();
++    if (pid < 0) { close(fds[0]), close(fds[1]); fail("cloudflared could not be started"); return; }
++    if (pid == 0) {
++        prctl(PR_SET_PDEATHSIG, SIGKILL);
++        if (getppid() != parent) _exit(1);
++        dup2(fds[1], 1), dup2(fds[1], 2);
++        close(fds[0]), close(fds[1]);
++        int nul = open("/dev/null", O_RDONLY);
++        if (nul >= 0) dup2(nul, 0);
++        execl(g_cf_path, "cloudflared", "tunnel", "--no-autoupdate", "--url", url, (char*)NULL);
++        _exit(127);
++    }
++    close(fds[1]);
++    g_cf_pid = pid;
++    char buf[512], line[1024];
++    size_t li = 0;
++    ssize_t n;
++    while (g_running && gen == g_gen && (n = read(fds[0], buf, sizeof buf)) > 0) {
++        for (ssize_t i = 0; i < n; i++) {
++            if (buf[i] != '\n' && buf[i] != '\r' && li < sizeof line - 1) { line[li++] = buf[i]; continue; }
++            line[li] = 0, li = 0;
++            tunnel_line(line);
++        }
++    }
++    close(fds[0]);
++    if (g_cf_pid == pid) kill(pid, SIGKILL), waitpid(pid, NULL, 0), g_cf_pid = 0;
++    if (g_running && gen == g_gen) fail("the Cloudflare tunnel stopped");
++}
++
++static int start_tunnel(int gen) { return plat_thread(tunnel_main, (void*)(intptr_t)gen, 0) == 0; }
++
++static void stop_tunnel(void) {
++    pid_t pid = g_cf_pid;
++    if (pid > 0) kill(pid, SIGKILL);   /* tunnel_main reaps it when its read ends */
++}
++
++#endif
++
+ static int open_server(void) {
+-    WSADATA wsa;
+-    if (WSAStartup(MAKEWORD(2, 2), &wsa)) return 0;
+-    SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+-    if (ls == INVALID_SOCKET) return 0;
+-    struct sockaddr_in a = {0};
++    sock_t ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
++    if (ls == SOCK_BAD) return 0;
++    struct sockaddr_in a;
++    memset(&a, 0, sizeof a);
+     a.sin_family = AF_INET;
+     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);   /* only cloudflared reaches it */
+     a.sin_port = 0;                               /* any free port: cloudflared is told which */
+-    int len = sizeof a;
++    socklen_t len = sizeof a;
+     if (bind(ls, (struct sockaddr*)&a, sizeof a) || getsockname(ls, (struct sockaddr*)&a, &len) || listen(ls, 8)) {
+-        closesocket(ls);
++        sock_close(ls);
+         return 0;
+     }
+     g_port = ntohs(a.sin_port);
+@@ -707,12 +928,11 @@ static int open_server(void) {
+ 
+ static void start_main(void* arg) {
+     int gen = (int)(intptr_t)arg;
+-    wchar_t cf[1100];
+-    if (!ensure_cloudflared(cf, 1100)) return;
++    if (!ensure_cloudflared()) return;
+     if (!open_server()) { fail("no local port for the stream"); return; }
+     g_running = 1;
+     if (plat_thread(server_main, (void*)(intptr_t)gen, 0) || plat_thread(video_main, (void*)(intptr_t)gen, 0) ||
+-        plat_thread(audio_main, (void*)(intptr_t)gen, 0) || !start_tunnel(cf, gen)) {
++        plat_thread(audio_main, (void*)(intptr_t)gen, 0) || !start_tunnel(gen)) {
+         g_running = 0;
+         fail("cloudflared could not be started");
+         return;
+@@ -721,6 +941,7 @@ static void start_main(void* arg) {
+ }
+ 
+ int webplay_start(void) {
++    init_once();
+     LOCK(&g_lock);
+     int s = g_state;
+     char link[256];
+@@ -736,7 +957,6 @@ int webplay_start(void) {
+     }
+     g_state = WEBPLAY_STARTING, g_reason[0] = 0, g_link[0] = 0, g_announce = 1;
+     int gen = ++g_gen;
+-    if (!g_wake) g_wake = CreateEventA(NULL, FALSE, FALSE, NULL);
+     UNLOCK(&g_lock);
+     backend_notice("Starting the browser stream (the first time it downloads cloudflared)...", 8);
+     if (plat_thread(start_main, (void*)(intptr_t)gen, 0)) { fail("no thread for the stream"); return 0; }
+@@ -744,18 +964,16 @@ int webplay_start(void) {
+ }
+ 
+ void webplay_stop(void) {
+-    if (g_state == WEBPLAY_OFF) return;
++    if (!g_inited || g_state == WEBPLAY_OFF) return;
+     g_running = 0;
+     g_gen++;
+-    if (g_listen != INVALID_SOCKET) closesocket(g_listen), g_listen = INVALID_SOCKET;
++    if (g_listen != SOCK_BAD) sock_close(g_listen), g_listen = SOCK_BAD;
+     LOCK(&g_send_lock);
+-    if (cl.sock != INVALID_SOCKET) closesocket(cl.sock), cl.sock = INVALID_SOCKET;   /* client_main ends */
++    if (cl.sock != SOCK_BAD) shutdown(cl.sock, SOCK_BOTH), sock_close(cl.sock), cl.sock = SOCK_BAD;   /* client_main ends */
+     cl.active = 0;
+     UNLOCK(&g_send_lock);
+-    if (g_cf_proc) TerminateProcess(g_cf_proc, 0), CloseHandle(g_cf_proc), g_cf_proc = NULL;
+-    if (g_cf_job) CloseHandle(g_cf_job), g_cf_job = NULL;
+-    if (g_cf_pipe) CloseHandle(g_cf_pipe), g_cf_pipe = NULL;
+-    if (g_wake) SetEvent(g_wake);
++    stop_tunnel();
++    pc_signal(&g_wcv);
+     set_state(WEBPLAY_OFF, NULL);
+     LOCK(&g_lock);
+     g_link[0] = 0;
+@@ -777,18 +995,14 @@ void webplay_online(const char* what) {
+ 
+ int webplay_state(void) { return g_state; }
+ 
+-#else  /* not built in: Linux, or Windows without the VP8 encoder and Opus (docs/WEBPLAY.md) */
++#else  /* not built in: no VP8 encoder and Opus (docs/WEBPLAY.md), or neither Windows nor Linux */
+ 
+ #include "webplay.h"
+ 
+-#ifdef _WIN32
+ extern void backend_notice(const char* text, int seconds);
+-#endif
+ void webplay_ini(const char* k, const char* v) { (void)k; (void)v; }
+ int webplay_start(void) {
+-#ifdef _WIN32
+     backend_notice("The browser stream is not built into this runtime (docs/WEBPLAY.md)", 8);
+-#endif
+     return 0;
+ }
+ void webplay_online(const char* what) {
+diff --git a/runtime/webplay.h b/runtime/webplay.h
+index 28598cd..76f1073 100644
+--- a/runtime/webplay.h
++++ b/runtime/webplay.h
+@@ -1,9 +1,9 @@
+ /* Online play in a browser (webplay.c), ported from Orbitals-Together's runtime/stream/. AGPL-3.0, GPL-3.0 origin, see NOTICE.txt.
+    The game's picture (VP8) and sound (Opus) stream to a friend's browser through a Cloudflare quick tunnel, and the browser's
+    gamepad, keyboard or touch controls play player 2. The game's Online Play entry starts it (kernel.c hooks
+-   nifm::HandleNetworkRequestErrorResult); Shift+F9 starts it by hand, Ctrl+Shift+F9 stops it. Windows only. Needs the
+-   VP8 encoder in libvpx and libopus (runtime/vp9/win, runtime/opus/win: docs/WEBPLAY.md); without them every call here says
+-   the stream is not built in. */
++   nifm::HandleNetworkRequestErrorResult); Shift+F9 starts it by hand, Ctrl+Shift+F9 stops it. Windows and Linux. Needs the
++   VP8 encoder in libvpx and libopus (runtime/vp9/<win|lin>, runtime/opus/<win|lin>: docs/WEBPLAY.md); without them every call
++   here says the stream is not built in. */
+ #pragma once
+ #include "rt.h"
+ 
+diff --git a/switchrecomp.py b/switchrecomp.py
+index d3f0103..95b7b4f 100644
+--- a/switchrecomp.py
++++ b/switchrecomp.py
+@@ -565,7 +565,7 @@ def build_runtime(cc, out, target_win, backend, say, opt='2'):
+     vp = os.path.join(RT, 'vp9', 'win' if target_win else 'lin')
+     vp9 = os.path.isfile(os.path.join(vp, 'libvpx.a')) and backend in ('win32', 'x11', 'headless')
+     # online play in a browser (runtime/webplay.c): needs libvpx with the VP8 encoder and libopus, marked by runtime/vp9/win/VP8-ENCODER
+-    webplay = target_win and backend == 'win32' and vp9 and bool(opus_libs) and os.path.isfile(os.path.join(vp, 'VP8-ENCODER'))
++    webplay = backend in ('win32', 'x11') and vp9 and bool(opus_libs) and os.path.isfile(os.path.join(vp, 'VP8-ENCODER'))
+     cmd = [cc] + ([] if target_win else ['-std=gnu17']) + ([] if is_tcc(cc) else ['-ffile-prefix-map=' + HERE + '=.']) + ['-O' + opt, '-w', '-fno-strict-aliasing', '-Wl,-S', '-I', RT, '-I', os.path.join(RT, 'bcn'), '-I', os.path.join(RT, 'spvc'), '-I', os.path.join(RT, 'oh264', 'include'), '-I', os.path.join(RT, 'opus', 'include')] + srcs + ['-o', out]
+     cmd += ['-DSWR_RELEASE="%s"' % release_id()]   # the log's first line (bug reports): the release and the commit it was built from
+     cmd += ['-DSWR_CODE_CONTRACT="%s"' % module_build.runtime_contract()]
+@@ -589,7 +589,7 @@ def build_runtime(cc, out, target_win, backend, say, opt='2'):
+         cmd += ['-lstdc++'] if target_win else ['-Wl,-Bstatic', '-lstdc++', '-Wl,-Bdynamic', '-static-libgcc']
+     if target_win:
+         cmd += ['-static', '-lgdi32', '-lwinmm', '-luser32', '-lopengl32', '-lcomdlg32', '-lshell32', '-mwindows' if backend == 'win32' else '-mconsole']
+-        if webplay: cmd += ['-lws2_32', '-lbcrypt']
++        if webplay: cmd += ['-lws2_32']
+         if backend == 'win32': cmd += ['-lmfplat', '-lmfreadwrite', '-lmfuuid', '-lole32']
+     else:
+         cmd += ['-lpthread', '-ldl', '-lm', '-rdynamic']
+diff --git a/tests/test_webplay_linux.py b/tests/test_webplay_linux.py
+new file mode 100644
+index 0000000..6254ac6
+--- /dev/null
++++ b/tests/test_webplay_linux.py
+@@ -0,0 +1,99 @@
++#!/usr/bin/env python3
++"""Online play in a browser and Steam Remote Play Together on Linux: the real runtime/webplay.c and runtime/steam_rpt.c run in small
++harnesses (tests/webplay/) against stand-ins for the parts outside them.
++
++- webplay: a fake cloudflared prints a trycloudflare.com address, a synthetic picture and tone stand for the renderer and the game's
++  audio; client.py connects like the browser page does and decodes the VP8 and Opus with PyAV (picture, tone, input, a second browser,
++  stop and restart, "player 2 is taken").
++- Steam: a fake libsteam_api.so exports the 20 functions of steam_flat.h and plays a guest (joins, keys, link, leaves).
++
++Needs gcc, the libraries of tools/build_webplay_libs.sh (TARGET=linux) and PyAV (pip install av numpy); skipped without them."""
++import os
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++
++ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++RT = os.path.join(ROOT, 'runtime')
++T = os.path.join(ROOT, 'tests', 'webplay')
++LIBS = [os.path.join(RT, 'vp9', 'lin', 'libvpx.a'), os.path.join(RT, 'opus', 'lin', 'libopus.a')]
++
++
++def have_av():
++    try:
++        import av, numpy  # noqa: F401
++        return True
++    except ImportError:
++        return False
++
++
++@unittest.skipUnless(sys.platform.startswith('linux') and shutil.which('gcc'), 'Linux with gcc only')
++class WebplayLinux(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls):
++        cls.tmp = tempfile.mkdtemp(prefix='webplay_test_')
++        os.makedirs(os.path.join(cls.tmp, 'exe'))
++        cls.exe = os.path.join(cls.tmp, 'exe') + '/'
++
++    @classmethod
++    def tearDownClass(cls):
++        shutil.rmtree(cls.tmp, ignore_errors=True)
++
++    def gcc(self, out, sources, extra=()):
++        cmd = ['gcc', '-std=gnu17', '-g', '-O1', '-w', '-I', RT, '-I', os.path.join(RT, 'vp9', 'include'),
++               '-I', os.path.join(RT, 'opus', 'include'), *extra, *sources, '-o', out, '-lpthread', '-ldl', '-lm']
++        r = subprocess.run(cmd, capture_output=True, text=True)
++        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
++
++    @unittest.skipUnless(all(os.path.isfile(p) for p in LIBS) and have_av(), 'needs the Linux libs (tools/build_webplay_libs.sh) and PyAV')
++    def test_browser_stream(self):
++        self.gcc(os.path.join(self.tmp, 'harness'), [os.path.join(T, 'harness.c'), os.path.join(RT, 'webplay.c'), *LIBS], ['-DSWR_HAVE_WEBPLAY'])
++        shutil.copy(os.path.join(T, 'fake_cloudflared.sh'), os.path.join(self.exe, 'cloudflared'))
++        os.chmod(os.path.join(self.exe, 'cloudflared'), 0o755)
++        shutil.copy(os.path.join(T, 'client.py'), self.tmp)
++        env = dict(os.environ, WEBPLAY_TEST_EXE=self.exe)
++        r = subprocess.run([sys.executable, 'client.py'], cwd=self.tmp, env=env, capture_output=True, text=True, timeout=120)
++        self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-1000:])
++        self.assertIn('ALL PASS', r.stdout)
++
++    def test_steam_guest(self):
++        self.gcc(os.path.join(self.exe, 'libsteam_api.so'), [os.path.join(T, 'mock_steam.c')], ['-shared', '-fPIC'])
++        self.gcc(os.path.join(self.tmp, 'steam_harness'), [os.path.join(T, 'steam_harness.c'), os.path.join(RT, 'steam_rpt.c'), os.path.join(RT, 'webplay.c')])
++        env = dict(os.environ, WEBPLAY_TEST_EXE=self.exe)
++        r = subprocess.run(['./steam_harness', '1118310'], cwd=self.tmp, env=env, capture_output=True, text=True, timeout=60)
++        out = r.stdout
++        self.assertEqual(r.returncode, 0, out[-2000:])
++        self.assertIn('Remote Play Together ready', out)
++        self.assertIn('env after start: SteamAppId=1118310 hint(SDL2 name)=1 hint(SDL3 name)=1', out)
++        self.assertIn('MockFriend joined', out)
++        # D held (bit 42), then W (bit 41); Esc (usb 41) is the host's and gives nothing
++        self.assertRegex(out, r'keys=40000000000')
++        self.assertRegex(out, r'keys=20000000000')
++        self.assertIn('MockFriend left', out)
++        self.assertIn('CLIPBOARD: https://s.team/rp/mock-guest-link', out)
++        self.assertIn('multiplayer(2,1) -> 1', out)
++        self.assertIn('multiplayer(2,2) -> 0', out)   # every player has a controller: nothing to invite
++        # gamepads: the host's twin of a direct pad is dropped, a lone host pad is used, a pad that appears with a guest connected is the guest's
++        self.assertRegex(out, r'twin 10 \(direct pad present\) -> 0')
++        self.assertRegex(out, r'lone virtual pad 20 \(no direct pad\) -> 1')
++        self.assertRegex(out, r'new virtual pad 12 with a guest connected -> 2, is_guest=1')
++        with open(os.path.join(self.tmp, 'mock_steam.log')) as f:
++            log = f.read()
++        self.assertIn('overlay opened', log)
++        self.assertIn('link requested for friend 0', log)
++
++    def test_steam_failures(self):
++        self.gcc(os.path.join(self.tmp, 'steam_harness2'), [os.path.join(T, 'steam_harness.c'), os.path.join(RT, 'steam_rpt.c'), os.path.join(RT, 'webplay.c')])
++        empty = tempfile.mkdtemp(dir=self.tmp) + '/'
++        env = dict(os.environ, WEBPLAY_TEST_EXE=empty)
++        run = lambda arg, e=env: subprocess.run(['./steam_harness2', arg], cwd=self.tmp, env=e, capture_output=True, text=True, timeout=30).stdout
++        self.assertIn('is not a Steam App ID', run('abc'))
++        self.assertIn('Steam passed no App ID and none is remembered', run('auto'))
++        self.assertIn("library is missing: put libsteam_api.so", run('1118310'))
++        self.assertIn('Remote Play Together off', run('off'))
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/tests/webplay/client.py b/tests/webplay/client.py
+new file mode 100644
+index 0000000..cf0de7d
+--- /dev/null
++++ b/tests/webplay/client.py
+@@ -0,0 +1,147 @@
++# The browser side of tests/test_webplay_linux.py: starts ./harness, connects like the page does (HTTP, WebSocket, the 13-byte input packet),
++# decodes the VP8 and Opus it receives with PyAV and checks the picture, the tone, the input, a second browser and the stop.
++import socket, base64, os, struct, subprocess, time, re, sys, hashlib
++import numpy as np, av
++
++def read_exact(s, n):
++    b = b''
++    while len(b) < n:
++        c = s.recv(n - len(b))
++        if not c: raise EOFError
++        b += c
++    return b
++
++def ws_recv(s):
++    h = read_exact(s, 2); op = h[0] & 15; ln = h[1] & 127
++    if ln == 126: ln = struct.unpack('>H', read_exact(s, 2))[0]
++    elif ln == 127: ln = struct.unpack('>Q', read_exact(s, 8))[0]
++    return op, read_exact(s, ln)
++
++def ws_send(s, payload, op=2):
++    mask = os.urandom(4); ln = len(payload)
++    hdr = bytes([0x80 | op])
++    if ln < 126: hdr += bytes([0x80 | ln])
++    elif ln < 65536: hdr += bytes([0x80 | 126]) + struct.pack('>H', ln)
++    else: hdr += bytes([0x80 | 127]) + struct.pack('>Q', ln)
++    s.sendall(hdr + mask + bytes(b ^ mask[i & 3] for i, b in enumerate(payload)))
++
++def connect(port):
++    s = socket.create_connection(('127.0.0.1', port), timeout=5)
++    key = base64.b64encode(os.urandom(16)).decode()
++    s.sendall(f'GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n'.encode())
++    resp = b''
++    while b'\r\n\r\n' not in resp: resp += s.recv(1)
++    want = base64.b64encode(hashlib.sha1((key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest()).decode()
++    return s, resp.decode(), want
++
++ok = True
++def check(name, cond, detail=''):
++    global ok
++    print(('PASS ' if cond else 'FAIL ') + name + (' -- ' + str(detail) if detail else ''))
++    ok &= bool(cond)
++
++log = open('harness.log', 'w')
++p = subprocess.Popen(['./harness', '14'], stdout=log, stderr=subprocess.STDOUT)
++port = None
++for _ in range(100):
++    time.sleep(0.1)
++    m = re.search(r'server on 127.0.0.1:(\d+)', open('harness.log').read())
++    if m: port = int(m.group(1)); break
++check('server started and published a port', port, port)
++txt = open('harness.log').read()
++time.sleep(0.5); txt = open('harness.log').read()
++check('cloudflared link read from its output', 'link ready: https://fake-test-words.trycloudflare.com' in txt)
++check('link copied to the clipboard', 'CLIPBOARD: https://fake-test-words.trycloudflare.com' in txt)
++
++s = socket.create_connection(('127.0.0.1', port), timeout=5)
++s.sendall(b'GET / HTTP/1.1\r\nHost: x\r\n\r\n'); page = s.recv(65536)
++for _ in range(20):
++    try:
++        more = s.recv(65536)
++        if not more: break
++        page += more
++    except Exception: break
++check('page served', b'200 OK' in page and b'VideoDecoder' in page and b'Orbitals PC Recomp' in page, len(page))
++
++ws, resp, want = connect(port)
++check('websocket handshake', '101' in resp.split('\r\n')[0] and want in resp)
++ws.settimeout(5)
++vid, aud, hello = [], [], None
++vctx = av.CodecContext.create('vp8', 'r')
++frames = []
++t0 = time.time(); sent_input = False; last_in = 0
++while time.time() - t0 < 7:
++    now = time.time()
++    if now - t0 > 2 and now - last_in > 0.008:
++        last_in = now
++        pkt = struct.pack('<BIhhhh', 0x11, 0x0001 | 0x0400 | 0x2000, 20000, -15000, 0, 32000)
++        ws_send(ws, pkt); sent_input = True
++    try:
++        op, d = ws_recv(ws)
++    except socket.timeout:
++        continue
++    if op != 2: continue
++    if d[0] == 3: hello = d
++    elif d[0] == 1:
++        kf = d[1] & 1; w, h = struct.unpack('<HH', d[2:6])
++        vid.append((kf, w, h, len(d) - 10))
++        try:
++            for f in vctx.decode(av.Packet(d[10:])): frames.append((time.time() - t0, f.to_ndarray(format='rgb24')))
++        except Exception as e:
++            if len(frames) == 0 and len(vid) > 3: print('decode error', e)
++    elif d[0] == 2: aud.append(d)
++check('hello message (player 2, layout automatic)', hello is not None and list(hello[:3]) == [3, 1, 0], hello)
++check('first video frame is a key frame at 1280x720', vid and vid[0][0] == 1 and vid[0][1:3] == (1280, 720), vid[:1])
++check('video rate near 30 fps', 25 * 7 * 0.6 < len(vid) < 40 * 7, f'{len(vid)} frames in 7 s')
++kbps = sum(v[3] for v in vid) * 8 / 7 / 1000
++print(f'     video: {len(vid)} frames, {kbps:.0f} kb/s, key frames {sum(v[0] for v in vid)}')
++check('frames decode with libav', len(frames) > 20, len(frames))
++if frames:
++    arr = frames[len(frames) // 2][1]
++    check('decoded size is 1280x720', arr.shape == (720, 1280, 3), arr.shape)
++    r, g, b = [int(x) for x in arr[600, 320]]
++    check('gradient colours survive scaling and VP8', abs(r - 64) < 14 and abs(g - 212) < 14 and abs(b - 40) < 22, (r, g, b))
++    # the moving white square: x in the source = (f*20)%1700, so in the picture 2/3 of that; find it in two frames far apart
++    def square_x(a):
++        row = a[330].astype(int).sum(axis=1)
++        xs = np.where(row > 700)[0]
++        return int(xs.min()) if len(xs) else -1
++    k = len(frames) // 3
++    xa, xb = square_x(frames[k][1]), square_x(frames[k + 6][1])   # 6 frames apart: the square moves 20 px a frame in the source, 13 in the picture (it wraps every 85)
++    check('the white square is found and it moves', xa >= 0 and xb >= 0 and xa != xb, (xa, xb))
++check('audio packets arrive (about 50 a second)', 200 < len(aud) < 500, len(aud))
++actx = av.CodecContext.create('libopus', 'r'); actx.sample_rate = 48000; actx.layout = 'stereo'
++pcm = []
++for d in aud[:150]:
++    try:
++        for f in actx.decode(av.Packet(d[8:])): pcm.append(f.to_ndarray())
++    except Exception as e:
++        print('opus decode error', e); break
++if pcm:
++    x = np.concatenate(pcm, axis=1)[0].astype(np.float32)[::2]   # packed stereo: L R L R, take the left channel
++    if x.size > 20000:
++        x = x[:48000]
++        sp = np.abs(np.fft.rfft(x * np.hanning(len(x)))); fr = np.fft.rfftfreq(len(x), 1 / 48000)
++        peak = fr[int(np.argmax(sp))]
++        check('opus decodes to the 440 Hz tone', abs(peak - 440) < 15, f'{peak:.0f} Hz')
++    else: check('opus decoded enough samples', False, x.size)
++else: check('opus decoded', False)
++time.sleep(0.4)
++# a second browser while the first is connected
++try:
++    s2, resp2, _ = connect(port); check('a second browser is refused with 503', '503' in resp2.split('\r\n')[0], resp2.split('\r\n')[0])
++except Exception as e:
++    check('a second browser is refused with 503', False, e)
++ws.close()
++time.sleep(1.5)
++p.wait(timeout=30)
++txt = open('harness.log').read()
++m = re.findall(r'PAD: buttons=(\w+) lx=(-?\d+) ly=(-?\d+) rx=(-?\d+) ry=(-?\d+)', txt)
++print('     pad lines:', m[:3])
++good = [x for x in m if x[0] == 'ffffffffffffffff' or int(x[0], 16) & 0x2401 == 0x2401]
++check('the browser input reaches webplay_pad (A, +, d-pad left; sticks)', any((int(b, 16) & 0x2401) == 0x2401 and int(lx) == 20000 and int(ly) == -15000 and int(ry) == 32000 for b, lx, ly, rx, ry in m), m[-1:] )
++check('stick-as-button bits: left stick right (18) and right stick up (21) set, down (19) not set at -15000', any((int(b, 16) >> 18) & 1 and not (int(b, 16) >> 19) & 1 and (int(b, 16) >> 21) & 1 for b, *_ in m))
++check('the browser leaving is logged', 'the browser left' in txt)
++check('stop is clean', 'after stop state=0' in txt, txt.strip().splitlines()[-2:])
++print('ALL PASS' if ok else 'SOME FAILED')
++sys.exit(0 if ok else 1)
+diff --git a/tests/webplay/fake_cloudflared.sh b/tests/webplay/fake_cloudflared.sh
+new file mode 100755
+index 0000000..7bf2eab
+--- /dev/null
++++ b/tests/webplay/fake_cloudflared.sh
+@@ -0,0 +1,5 @@
++#!/bin/sh
++# a stand-in for cloudflared: prints the line that carries the quick tunnel address, then stays up
++echo "2026-12-02 INF Requesting new quick Tunnel on trycloudflare.com..."
++echo "2026-12-02 INF |  https://fake-test-words.trycloudflare.com  |"
++exec sleep 600
+diff --git a/tests/webplay/harness.c b/tests/webplay/harness.c
+new file mode 100644
+index 0000000..6c0c10d
+--- /dev/null
++++ b/tests/webplay/harness.c
+@@ -0,0 +1,71 @@
++/* Test harness for runtime/webplay.c on Linux (tests/test_webplay_linux.py): the runtime's helpers as thin stand-ins, a synthetic
++   1920x1080 picture standing for the Vulkan present thread's capture, a 440 Hz tone for the game's audio. The real webplay.c is linked. */
++/* Linux test harness for runtime/webplay.c: the runtime's helpers as thin stand-ins, a synthetic picture and sound. */
++#define _GNU_SOURCE
++#include <pthread.h>
++#include <stdarg.h>
++#include <math.h>
++#include <time.h>
++#include <unistd.h>
++#include "rt.h"
++#include "webplay.h"
++
++char g_exedir[1024], g_exename[256]="harness", g_datadir[1024];
++int g_pad2_connected, g_pad1_connected, g_verbose=1;
++PadState g_pad, g_pad2;
++void logf_(int lvl, const char* f, ...){ (void)lvl; va_list a; va_start(a,f); vprintf(f,a); va_end(a); fflush(stdout); }
++void fatal(const char* f, ...){ va_list a; va_start(a,f); vfprintf(stderr,f,a); va_end(a); exit(2); }
++u64 plat_ns(void){ struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (u64)t.tv_sec*1000000000ull+t.tv_nsec; }
++void plat_sleep_ns(i64 ns){ struct timespec t={ns/1000000000,ns%1000000000}; nanosleep(&t,NULL); }
++void pm_init(PMutex* m){ pthread_mutex_init(&m->l,NULL); }
++void pm_lock(PMutex* m){ pthread_mutex_lock(&m->l); }
++void pm_unlock(PMutex* m){ pthread_mutex_unlock(&m->l); }
++void pc_init(PCond* c){ pthread_cond_init(&c->c,NULL); }
++void pc_signal(PCond* c){ pthread_cond_signal(&c->c); }
++int pc_wait(PCond* c, PMutex* m, i64 ns){ struct timespec t; clock_gettime(CLOCK_REALTIME,&t); t.tv_nsec+=ns; t.tv_sec+=t.tv_nsec/1000000000; t.tv_nsec%=1000000000; return pthread_cond_timedwait(&c->c,&m->l,&t)!=0; }
++typedef struct { PThreadFn fn; void* arg; } TA;
++static void* tstart(void* p){ TA a=*(TA*)p; free(p); a.fn(a.arg); return NULL; }
++int plat_thread(PThreadFn fn, void* arg, size_t stack){ (void)stack; TA* a=malloc(sizeof *a); a->fn=fn; a->arg=arg; pthread_t t; if(pthread_create(&t,NULL,tstart,a)) return -1; pthread_detach(t); return 0; }
++
++/* what the window backend does with a notice or a copy */
++void backend_notice(const char* t, int s){ printf("NOTICE(%ds): %s\n",s,t); fflush(stdout); }
++void backend_copy_text(const char* t){ printf("CLIPBOARD: %s\n",t); fflush(stdout); }
++
++/* the Vulkan present thread's capture: a 1920x1080 BGRA frame, a gradient and a white square that moves with the frame number */
++static int g_frame;
++int vkp_capture_next(uint32_t** px, int* w, int* h, int* bgr, uint32_t timeout_ms){
++  (void)timeout_ms; plat_sleep_ns(8000000);
++  int W=1920,H=1080; uint8_t* p=malloc((size_t)W*H*4); if(!p) return -1;
++  int f=g_frame++; int sx=(f*20)%1700, sy=400;
++  for(int y=0;y<H;y++) for(int x=0;x<W;x++){
++    uint8_t* d=p+((size_t)y*W+x)*4;
++    d[2]=(uint8_t)(x*255/W); d[1]=(uint8_t)(y*255/H); d[0]=40; d[3]=255;           /* B G R A */
++    if(x>=sx && x<sx+200 && y>=sy && y<sy+200) d[0]=d[1]=d[2]=255;
++  }
++  *px=(uint32_t*)p; *w=W; *h=H; *bgr=1; return 0;
++}
++void vkp_info(int* w, int* h, int* mode, int* fmt){ *w=1920; *h=1080; *mode=0; *fmt=44; }
++
++static void* audio_thread(void* a){ (void)a; double ph=0; for(;;){ float buf[240*2]; for(int i=0;i<240;i++){ float v=0.3f*sinf((float)ph); ph+=2*M_PI*440/48000; buf[i*2]=v; buf[i*2+1]=v; }
++  if(webplay_audio_wanted()) webplay_push_audio(buf,240,2,48000); plat_sleep_ns(5000000); } return NULL; }
++
++int main(int argc, char** argv){
++  snprintf(g_exedir,sizeof g_exedir,"%s",getenv("WEBPLAY_TEST_EXE")? getenv("WEBPLAY_TEST_EXE") : "./exe/");   /* the folder with the fake cloudflared / libsteam_api.so, ending with a slash */
++  int secs=argc>1? atoi(argv[1]) : 12;
++  pthread_t t; pthread_create(&t,NULL,audio_thread,NULL);
++  if(argc>2 && !strcmp(argv[2],"taken")) g_pad2_connected=1;
++  webplay_start();
++  if(argc>2 && !strcmp(argv[2],"restart")){ plat_sleep_ns(3000000000ull); webplay_stop(); plat_sleep_ns(500000000ull); printf("RESTART\n"); webplay_start(); }
++  u64 start=plat_ns(), last=0; int seen=0;
++  while(plat_ns()-start<(u64)secs*1000000000ull){
++    PadState p; int on=webplay_pad(&p);
++    u64 now=plat_ns();
++    if(on && now-last>300000000ull){ last=now; printf("PAD: buttons=%llx lx=%d ly=%d rx=%d ry=%d\n",(unsigned long long)p.buttons,p.lx,p.ly,p.rx,p.ry); seen=1; }
++    plat_sleep_ns(20000000);
++  }
++  printf("state=%d seen_pad=%d\n",webplay_state(),seen);
++  webplay_stop();
++  plat_sleep_ns(300000000);
++  printf("after stop state=%d\n",webplay_state());
++  return 0;
++}
+diff --git a/tests/webplay/mock_steam.c b/tests/webplay/mock_steam.c
+new file mode 100644
+index 0000000..e29e212
+--- /dev/null
++++ b/tests/webplay/mock_steam.c
+@@ -0,0 +1,42 @@
++/* A stand-in for libsteam_api.so: the 20 functions steam_flat.h binds, with a scripted guest (session 7, a keyboard) */
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++#include "steam_flat.h"
++static double now(void){ struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return t.tv_sec+t.tv_nsec/1e9; }
++static double t0; static int sent_conn, sent_disc, link_pending, sent_link, key_phase;
++static SteamSessionEvent ev7={7}; static SteamGuestInvite inv;
++static void note(const char* s){ FILE* f=fopen("mock_steam.log","a"); if(f){ fprintf(f,"%s\n",s); fclose(f);} }
++int SteamInternal_SteamAPI_Init(const char* i, SteamErrMsg* e){ (void)i;(void)e; t0=now(); char b[200]; snprintf(b,sizeof b,"init SteamAppId=%s SteamGameId=%s hint1=%s hint2=%s",getenv("SteamAppId")?:"-",getenv("SteamGameId")?:"-",getenv("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD")?:"-",getenv("SDL_JOYSTICK_ALLOW_STEAM_VIRTUAL_GAMEPAD")?:"-"); note(b); return 0; }
++void SteamAPI_Shutdown(void){}
++SteamPipe SteamAPI_GetHSteamPipe(void){ return 1; }
++void SteamAPI_ManualDispatch_Init(void){}
++void SteamAPI_ManualDispatch_RunFrame(SteamPipe p){ (void)p; }
++bool SteamAPI_ManualDispatch_GetNextCallback(SteamPipe p, SteamCallbackMsg* m){ (void)p; double t=now()-t0;
++  memset(m,0,sizeof *m);
++  if(!sent_conn && t>3.0){ sent_conn=1; m->id=STEAM_CB_SESSION_CONNECTED; m->param=(uint8_t*)&ev7; m->size=sizeof ev7; return true; }
++  if(link_pending && !sent_link){ sent_link=1; snprintf(inv.url,sizeof inv.url,"https://s.team/rp/mock-guest-link"); m->id=STEAM_CB_GUEST_INVITE; m->param=(uint8_t*)&inv; m->size=sizeof inv; return true; }
++  if(!sent_disc && t>8.0){ sent_disc=1; m->id=STEAM_CB_SESSION_DISCONNECTED; m->param=(uint8_t*)&ev7; m->size=sizeof ev7; return true; }
++  return false; }
++void SteamAPI_ManualDispatch_FreeLastCallback(SteamPipe p){ (void)p; }
++void* SteamAPI_SteamFriends_v018(void){ return (void*)1; }
++const char* SteamAPI_ISteamFriends_GetFriendPersonaName(void* f, SteamId id){ (void)f;(void)id; return "MockFriend"; }
++void* SteamAPI_SteamRemotePlay_v004(void){ return (void*)2; }
++uint32_t SteamAPI_ISteamRemotePlay_GetSessionCount(void* rp){ (void)rp; double t=now()-t0; return (t>3.0 && t<8.0)? 1 : 0; }
++SteamSession SteamAPI_ISteamRemotePlay_GetSessionID(void* rp, int i){ (void)rp;(void)i; return 7; }
++SteamId SteamAPI_ISteamRemotePlay_GetSessionSteamID(void* rp, SteamSession s){ (void)rp;(void)s; return 1234; }
++const char* SteamAPI_ISteamRemotePlay_GetSessionClientName(void* rp, SteamSession s){ (void)rp;(void)s; return "MockDeck"; }
++bool SteamAPI_ISteamRemotePlay_ShowRemotePlayTogetherUI(void* rp){ (void)rp; note("overlay opened"); return true; }
++bool SteamAPI_ISteamRemotePlay_BSendRemotePlayTogetherInvite(void* rp, SteamId id){ (void)rp; char b[80]; snprintf(b,sizeof b,"link requested for friend %llu",(unsigned long long)id); note(b); link_pending=1; return true; }
++bool SteamAPI_ISteamRemotePlay_BEnableRemotePlayTogetherDirectInput(void* rp){ (void)rp; return true; }
++void SteamAPI_ISteamRemotePlay_DisableRemotePlayTogetherDirectInput(void* rp){ (void)rp; }
++/* the guest holds D (usb 7, bit 42) from 2.0 s to 3.0 s, then W (26, bit 41) from 3.5 s, then lets go of everything; and presses Esc (41) once */
++uint32_t SteamAPI_ISteamRemotePlay_GetInput(void* rp, SteamRemoteInput* e, uint32_t max){ (void)rp; double t=now()-t0; uint32_t n=0; (void)max;
++  #define KEY(ph,down,sc) if(key_phase==(ph)){ e[n].session=7; e[n].type=(down)?STEAM_RP_KEY_DOWN:STEAM_RP_KEY_UP; e[n].key.scancode=(sc); n++; key_phase++; return n; }
++  if(t>4.0){ KEY(0,1,7) KEY(1,1,41) }
++  if(t>5.0){ KEY(2,0,7) KEY(3,0,41) }
++  if(t>5.5){ KEY(4,1,26) }
++  if(t>7.0){ KEY(5,0,26) }
++  return n; }
++void SteamAPI_ISteamRemotePlay_SetMouseVisibility(void* rp, SteamSession s, bool v){ (void)rp;(void)s;(void)v; note("mouse hidden for the guest"); }
+diff --git a/tests/webplay/steam_harness.c b/tests/webplay/steam_harness.c
+new file mode 100644
+index 0000000..02264eb
+--- /dev/null
++++ b/tests/webplay/steam_harness.c
+@@ -0,0 +1,46 @@
++#define _GNU_SOURCE
++#include <pthread.h>
++#include <stdarg.h>
++#include <time.h>
++#include "rt.h"
++#include "steam_rpt.h"
++#include "webplay.h"
++char g_exedir[1024], g_exename[256]="harness", g_datadir[1024];
++int g_pad2_connected, g_pad1_connected, g_verbose=1; PadState g_pad, g_pad2;
++void logf_(int l, const char* f, ...){ (void)l; va_list a; va_start(a,f); vprintf(f,a); va_end(a); fflush(stdout); }
++void fatal(const char* f, ...){ va_list a; va_start(a,f); vfprintf(stderr,f,a); va_end(a); exit(2); }
++u64 plat_ns(void){ struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (u64)t.tv_sec*1000000000ull+t.tv_nsec; }
++void plat_sleep_ns(i64 ns){ struct timespec t={ns/1000000000,ns%1000000000}; nanosleep(&t,NULL); }
++typedef struct { PThreadFn fn; void* arg; } TA;
++static void* tstart(void* p){ TA a=*(TA*)p; free(p); a.fn(a.arg); return NULL; }
++int plat_thread(PThreadFn fn, void* arg, size_t s){ (void)s; TA* a=malloc(sizeof *a); a->fn=fn; a->arg=arg; pthread_t t; if(pthread_create(&t,NULL,tstart,a)) return -1; pthread_detach(t); return 0; }
++void backend_notice(const char* t, int s){ printf("NOTICE(%ds): %s\n",s,t); fflush(stdout); }
++void backend_copy_text(const char* t){ printf("CLIPBOARD: %s\n",t); fflush(stdout); }
++/* webplay is not built in here: its fallback branch is the one linked */
++int main(int argc, char** argv){
++  snprintf(g_exedir,sizeof g_exedir,"%s",getenv("WEBPLAY_TEST_EXE")? getenv("WEBPLAY_TEST_EXE") : "./exe/");   /* the folder with the fake cloudflared / libsteam_api.so, ending with a slash */
++  steam_rpt_ini("steam_appid", argc>1? argv[1] : "1118310");
++  steam_rpt_start();
++  printf("state=%d reason=[%s]\n",steam_rpt_state(),steam_rpt_reason());
++  printf("env after start: SteamAppId=%s hint(SDL2 name)=%s hint(SDL3 name)=%s\n",getenv("SteamAppId"),getenv("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD"),getenv("SDL_JOYSTICK_ALLOW_STEAM_VIRTUAL_GAMEPAD"));
++  if(steam_rpt_state()!=STEAM_RPT_READY) return 0;
++  u64 t0=plat_ns(); int did_mp=0, did_link=0, did_f9=0, did_direct=0; u64 lastkeys=~0ull; int lastg=-1;
++  while(plat_ns()-t0<10000000000ull){
++    double t=(plat_ns()-t0)/1e9;
++    if(t>0.5 && !did_mp){ did_mp=1; printf("multiplayer(2,1) -> %d\n",steam_rpt_multiplayer(2,1)); printf("multiplayer(2,1) again at once -> %d\n",steam_rpt_multiplayer(2,1)); printf("multiplayer(2,2) -> %d\n",steam_rpt_multiplayer(2,2)); }
++    if(t>1.5 && !did_f9){ did_f9=1; steam_rpt_hotkey(0,0); }
++    if(t>4.5 && !did_link){ did_link=1; steam_rpt_hotkey(1,0); }
++    /* gamepads, asked every 100 ms like the backends' scans: 10 is the host's twin of direct pad 11, 20 the host's only pad (Steam Input
++       alone, no direct one), 12 appears at 4.2 s while the guest is connected, 11 is an ordinary pad */
++    { static int last10=-9, last20=-9, last12=-9, last11=-9; unsigned ids[4]; int n=0; ids[n++]=10; ids[n++]=11; ids[n++]=20; if(t>4.2) ids[n++]=12; steam_rpt_pads_begin(ids,n);
++      int c10=steam_rpt_pad_class(10,0x28DE,0x11FF,1); if(c10!=last10){ last10=c10; printf("t=%.1f twin 10 (direct pad present) -> %d  (0 skip, 1 use, 2 guest)\n",t,c10); }
++      int c11=steam_rpt_pad_class(11,0x045E,0x028E,1); if(c11!=last11){ last11=c11; printf("t=%.1f ordinary pad 11 -> %d\n",t,c11); }
++      if(t>4.2){ int c12=steam_rpt_pad_class(12,0x28DE,0x11FF,1); if(c12!=last12){ last12=c12; printf("t=%.1f new virtual pad 12 with a guest connected -> %d, is_guest=%d\n",t,c12,steam_rpt_pad_is_guest(12)); } }
++      static int tab20; if(!tab20){ tab20=1; } }
++    { static int last20=-9; unsigned ids[1]={20}; (void)ids; int c20=steam_rpt_pad_class(20,0x28DE,0x11FF,0); if(c20!=last20){ last20=c20; printf("t=%.1f lone virtual pad 20 (no direct pad) -> %d\n",t,c20); } }
++    u64 k=steam_rpt_guest_keys(); int g=steam_rpt_guests();
++    if(k!=lastkeys || g!=lastg){ lastkeys=k; lastg=g; printf("t=%.1f guests=%d guest_keyboard=%d keys=%llx\n",t,g,steam_rpt_guest_keyboard(),(unsigned long long)k); }
++    plat_sleep_ns(20000000);
++  }
++  return 0;
++}
+diff --git a/tools/build_webplay_libs.sh b/tools/build_webplay_libs.sh
+index dbecdfb..3a09b7e 100755
+--- a/tools/build_webplay_libs.sh
++++ b/tools/build_webplay_libs.sh
+@@ -1,19 +1,29 @@
+ #!/bin/sh
+-# Builds the two libraries of the browser stream (runtime/webplay.c, docs/WEBPLAY.md) for Windows x64:
+-#   runtime/vp9/win/libvpx.a   libvpx 1.17.0: the VP8 encoder (the stream) and the VP9 decoder (the game's movies, vp9video.inc)
+-#   runtime/opus/win/libopus.a libopus 1.5.2 (the stream's encoder and hwopus' decoder)
++# Builds the two libraries of the browser stream (runtime/webplay.c, docs/WEBPLAY.md), for Windows x64 (default) or Linux x86-64:
++#   runtime/vp9/<win|lin>/libvpx.a    libvpx 1.17.0: the VP8 encoder (the stream) and the VP9 decoder (the game's movies, vp9video.inc)
++#   runtime/opus/<win|lin>/libopus.a  libopus 1.5.2 (the stream's encoder and hwopus' decoder)
+ # It replaces the decoder-only libvpx.a of runtime/vp9/win/README.md: one libvpx has to be linked, two would clash.
+ #
+-# Needs, on Linux or MSYS2: a mingw-w64 UCRT cross compiler (CC, AR, RANLIB: default x86_64-w64-mingw32-gcc, -ar, -ranlib; a
+-# wrapper script around `zig cc -target x86_64-windows-gnu` works too), nasm, make, cmake, ninja, curl, tar.
++# Needs: a C compiler for the target (CC, CXX, AR, RANLIB), nasm, make, cmake, ninja, curl, tar.
++#   Windows: a mingw-w64 UCRT cross compiler (default x86_64-w64-mingw32-gcc ...; a wrapper script around
++#            `zig cc -target x86_64-windows-gnu` works too).
++#   Linux:   TARGET=linux, gcc by default. The runtime builds for glibc 2.34 and newer (switchrecomp.py, ZIG_TARGET), so build the
++#            libraries on such a system or with a wrapper around `zig cc -target x86_64-linux-gnu.2.34`.
+ #   CC=x86_64-w64-mingw32-gcc ./tools/build_webplay_libs.sh
++#   TARGET=linux ./tools/build_webplay_libs.sh
+ set -eu
+ ROOT=$(cd "$(dirname "$0")/.." && pwd)
+-CC=${CC:-x86_64-w64-mingw32-gcc}
+-CXX=${CXX:-x86_64-w64-mingw32-g++}
+-AR=${AR:-x86_64-w64-mingw32-ar}
+-RANLIB=${RANLIB:-x86_64-w64-mingw32-ranlib}
+-W=${WORK:-$ROOT/build/webplay_libs}
++TARGET=${TARGET:-windows}
++case "$TARGET" in
++  windows) D=win; VPX_TARGET=x86_64-win64-gcc; PFX=x86_64-w64-mingw32-; OPUS_SYS="-DCMAKE_SYSTEM_NAME=Windows"; PIC="" ;;
++  linux)   D=lin; VPX_TARGET=x86_64-linux-gcc; PFX=; OPUS_SYS=""; PIC="--enable-pic" ;;
++  *) echo "TARGET is windows or linux" >&2; exit 1 ;;
++esac
++CC=${CC:-${PFX}gcc}
++CXX=${CXX:-${PFX}g++}
++AR=${AR:-${PFX}ar}
++RANLIB=${RANLIB:-${PFX}ranlib}
++W=${WORK:-$ROOT/build/webplay_libs_$D}
+ mkdir -p "$W"
+ cd "$W"
+ 
+@@ -27,23 +37,23 @@ check opus.tgz 65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1
+ 
+ # libvpx: VP8 encoder + VP9 decoder, no threads (the toolchain has no pthreads), assembly with runtime CPU detection
+ rm -rf vpxb && mkdir vpxb && cd vpxb
+-CC=$CC CXX=$CXX LD=$CC AR=$AR RANLIB=$RANLIB STRIP=true ../libvpx-1.17.0/configure --target=x86_64-win64-gcc --as=nasm \
++CC=$CC CXX=$CXX LD=$CC AR=$AR RANLIB=$RANLIB STRIP=true ../libvpx-1.17.0/configure --target=$VPX_TARGET --as=nasm $PIC \
+   --enable-static --disable-shared --disable-vp8-decoder --enable-vp8-encoder --disable-vp9-encoder --enable-vp9-decoder \
+   --disable-examples --disable-tools --disable-docs --disable-unit-tests --disable-multithread --disable-install-bins \
+   --disable-install-srcs --enable-realtime-only
+ make -j"$(nproc 2>/dev/null || echo 4)" libvpx.a
+-mkdir -p "$ROOT/runtime/vp9/win"
+-cp libvpx.a "$ROOT/runtime/vp9/win/libvpx.a"
+-echo "libvpx 1.17.0 with the VP8 encoder (webplay.c); see README.md" > "$ROOT/runtime/vp9/win/VP8-ENCODER"
++mkdir -p "$ROOT/runtime/vp9/$D"
++cp libvpx.a "$ROOT/runtime/vp9/$D/libvpx.a"
++echo "libvpx 1.17.0 with the VP8 encoder (webplay.c); see README.md" > "$ROOT/runtime/vp9/$D/VP8-ENCODER"
+ cd ..
+ 
+ # libopus: float build, no x86 intrinsics (the encoder at 48 kHz stereo is light)
+ rm -rf opusb && mkdir opusb && cd opusb
+-cmake -G Ninja ../opus-1.5.2 -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_C_COMPILER="$CC" -DCMAKE_AR="$(command -v "$AR")" \
++cmake -G Ninja ../opus-1.5.2 $OPUS_SYS -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_C_COMPILER="$CC" -DCMAKE_AR="$(command -v "$AR")" \
+   -DCMAKE_RANLIB="$(command -v "$RANLIB")" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DOPUS_BUILD_PROGRAMS=OFF \
+   -DOPUS_BUILD_TESTING=OFF -DOPUS_DISABLE_INTRINSICS=ON -DOPUS_STACK_PROTECTOR=OFF -DOPUS_FORTIFY_SOURCE=OFF \
+   -DOPUS_INSTALL_PKG_CONFIG_MODULE=OFF -DOPUS_INSTALL_CMAKE_CONFIG_MODULE=OFF -DCMAKE_C_FLAGS=-O2
+ ninja
+-mkdir -p "$ROOT/runtime/opus/win"
+-cp libopus.a "$ROOT/runtime/opus/win/libopus.a"
+-echo "done: runtime/vp9/win/libvpx.a, runtime/opus/win/libopus.a"
++mkdir -p "$ROOT/runtime/opus/$D"
++cp libopus.a "$ROOT/runtime/opus/$D/libopus.a"
++echo "done: runtime/vp9/$D/libvpx.a, runtime/opus/$D/libopus.a"
+diff --git a/tools/steamlib.py b/tools/steamlib.py
+index 9c4d572..89d90c5 100644
+--- a/tools/steamlib.py
++++ b/tools/steamlib.py
+@@ -1,12 +1,12 @@
+ """Put Steam's runtime library next to the game runtime, for Steam Remote Play Together (docs/REMOTE_PLAY.md).
+ 
+-The runtime loads steam_api64.dll at run time from its own folder and links nothing of Valve's, so neither the build
++The runtime loads steam_api64.dll (Windows) or libsteam_api.so (Linux) at run time from its own folder and links nothing of Valve's, so neither the build
+ nor the release carries it. This takes it from the Steamworks.NET 2025.165.0 standalone archive, whose copies are
+ byte-identical to Valve's Steamworks SDK 1.65 redistributable_bin/ (no Steamworks login needed). The archive and the
+ library are checked against pinned sha256s.
+ 
+-Usage: python tools/steamlib.py [--dest DIR]
+-       DIR: the folder holding the runtime exe (default games/Orbitals).
++Usage: python tools/steamlib.py [--target windows|linux] [--dest DIR]
++       DIR: the folder holding the runtime exe (default games/Orbitals). The target defaults to this system's.
+ """
+ 
+ import argparse
+@@ -21,28 +21,33 @@ from pathlib import Path
+ ROOT = Path(__file__).resolve().parents[1]
+ ARCHIVE_URL = "https://github.com/rlabrecque/Steamworks.NET/releases/download/2025.165.0/Steamworks.NET-Standalone_2025.165.0.zip"
+ ARCHIVE_SHA256 = "9b86dda48b257013a350c8fea87edf3ab3f6f8fd6a812563fddec73fb1189fee"
+-MEMBER = "Windows-x64/steam_api64.dll"
+-LIBRARY_SHA256 = "e6d9bafb9a41e42fba7b21553db49f8719027af3f0deb23ff86cfc44d60e776d"
++# target: (path in the archive, sha256)
++LIBRARY = {
++    "windows": ("Windows-x64/steam_api64.dll", "e6d9bafb9a41e42fba7b21553db49f8719027af3f0deb23ff86cfc44d60e776d"),
++    "linux": ("OSX-Linux-x64/libsteam_api.so", "eb2dd015b84177cf4f4326fe578aab375fd8931bbbd719c7492420d9777007fe"),
++}
+ 
+ 
+ def main() -> None:
+     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
++    ap.add_argument("--target", choices=tuple(LIBRARY), default="windows" if sys.platform == "win32" else "linux")
+     ap.add_argument("--dest", type=Path, default=ROOT / "games" / "Orbitals", help="the folder of the runtime exe")
+     args = ap.parse_args()
++    member, want = LIBRARY[args.target]
+     with urllib.request.urlopen(ARCHIVE_URL, timeout=120) as r:
+         data = r.read()
+     got = hashlib.sha256(data).hexdigest()
+     if got != ARCHIVE_SHA256:
+         sys.exit(f"archive sha256 {got}, expected {ARCHIVE_SHA256}")
+     args.dest.mkdir(parents=True, exist_ok=True)
+-    out = args.dest / Path(MEMBER).name
++    out = args.dest / Path(member).name
+     part = out.with_name(out.name + ".part")
+-    with zipfile.ZipFile(io.BytesIO(data)) as z, z.open(MEMBER) as src, part.open("wb") as f:
++    with zipfile.ZipFile(io.BytesIO(data)) as z, z.open(member) as src, part.open("wb") as f:
+         shutil.copyfileobj(src, f)
+     got = hashlib.sha256(part.read_bytes()).hexdigest()
+-    if got != LIBRARY_SHA256:
++    if got != want:
+         part.unlink()
+-        sys.exit(f"{MEMBER}: sha256 {got}, expected {LIBRARY_SHA256}")
++        sys.exit(f"{member}: sha256 {got}, expected {want}")
+     part.replace(out)
+     print(f"{out} (Steamworks SDK 1.65)")
+ 
+-- 
+2.50.1
+
