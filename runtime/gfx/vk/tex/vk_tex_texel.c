@@ -271,36 +271,12 @@ static void write_back(Tex *e) {
     storage_rewritten(e, 0, &e->gpu_gen);
 }
 
-// A released entry (the game finalized the texture) is not written back: its memory is the next texture's, as on the
-// console, where nothing puts a finalized texture's texels back. Released GPU-written entries stay listed (only
-// destroy_tex unlists, and sweep_released keeps GPU-written ones), and a CPU read over their old storage wrote their
-// image over the live texture now there: the striped asteroid's base colour (1024x1024 BC1) had levels 2 and 3 in
-// BC5-like blocks, equal to its storage, taken in by merge_cpu_writes' whole-level rule (dump-asteroid9, 03/12/2026:
-// level history 0S 1S 2W 3W, levels 4-10 from the GPU copy). Taken back (revived), the entry is live again and its
-// gpu_dirty still holds.
-static void note_released_skip(const Tex *e) {
-    static volatile int32_t n_log;
-    for (int i = owned_lower(e->pub.addr > max_owned ? e->pub.addr - max_owned : 0);
-         i < nowned && owned[i]->pub.addr < e->pub.addr + e->t.L.size; i++) {
-        const Tex *o = owned[i];
-        if (o == e || o->released || o->pub.addr + o->t.L.size <= e->pub.addr) continue;
-        log_limited(&n_log, "released texture %#llx %ux%u fmt %#x not written back over live texture %#llx %ux%u fmt %#x",
-                    (unsigned long long)e->pub.addr, e->t.d.width, e->t.d.height, e->t.d.format,
-                    (unsigned long long)o->pub.addr, o->t.d.width, o->t.d.height, o->t.d.format);
-        return;
-    }
-}
-
-// Live mirrored textures overlapping [addr, addr+size) that the GPU wrote since their last write-back.
+// Mirrored textures overlapping [addr, addr+size) that the GPU wrote since their last write-back.
 static int owned_dirty(uint64_t addr, uint64_t size, Tex **hit) {
     int n = 0;
     for (int i = owned_lower(addr > max_owned ? addr - max_owned : 0); i < nowned && owned[i]->pub.addr < addr + size; i++) {
         Tex *e = owned[i];
         if (__atomic_load_n(&e->gpu_dirty, __ATOMIC_RELAXED) && e->pub.addr + e->t.L.size > addr) {
-            if (e->released) {
-                if (hit) note_released_skip(e);
-                continue;
-            }
             if (!hit) return 1;
             hit[n++] = e;
         }
@@ -353,7 +329,7 @@ uint64_t vk_texture_dirty_fence(uint64_t addr, uint64_t size) {
     uint64_t f = 0;
     for (int i = owned_lower(addr > max_owned ? addr - max_owned : 0); i < nowned && owned[i]->pub.addr < addr + size; i++) {
         const Tex *e = owned[i];
-        if (!e->gpu_dirty || e->released || e->pub.addr + e->t.L.size <= addr) continue;
+        if (!e->gpu_dirty || e->pub.addr + e->t.L.size <= addr) continue;
         if (e->gpu_fence > f) f = e->gpu_fence;
         if (e->wr_fence > f) f = e->wr_fence;
     }
@@ -406,14 +382,13 @@ void vk_texture_write_back_small(uint64_t fence) {
     __atomic_store_n(&small_pending, 0, __ATOMIC_RELAXED);
     plat_mutex_lock_shared(&owned_lock);
     int n = 0, later = 0;
-    for (int i = 0; i < nowned; i++)
-        n += owned[i]->gpu_dirty && !owned[i]->released && wb_at_fence(&owned[i]->t.d, owned[i]->t.L.size);
+    for (int i = 0; i < nowned; i++) n += owned[i]->gpu_dirty && wb_at_fence(&owned[i]->t.d, owned[i]->t.L.size);
     Tex **hit = n ? malloc(sizeof *hit * (size_t)n) : NULL;
     if (n && !hit) rt_fatal("vk: out of memory for a texture write-back");
     n = 0;
     for (int i = 0; i < nowned; i++) {
         Tex *e = owned[i];
-        if (!e->gpu_dirty || e->released || !wb_at_fence(&e->t.d, e->t.L.size)) continue;   // owned_dirty: released
+        if (!e->gpu_dirty || !wb_at_fence(&e->t.d, e->t.L.size)) continue;
         if (e->gpu_fence > fence) later = 1;
         else hit[n++] = e;
     }
