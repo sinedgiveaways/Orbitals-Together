@@ -790,6 +790,7 @@ void vk_sync_shutdown(void) {
         plat_mutex_unlock(&st_lock);
         plat_thread_join(completion_thread);
         completion_thread = NULL;
+        vk_texture_wait_level_writebacks(UINT64_MAX);
         plat_mutex_lock(&st_lock);
         qhead = qn = 0;   // callbacks of values never submitted
         plat_mutex_unlock(&st_lock);

@@ -179,6 +179,8 @@ Tex *entries_at(uint64_t addr) { return nvn_hm_get(&by_addr, &addr); }
 static void revived(Tex *e) {
     static volatile int32_t n_log;
     e->n_revived++;
+    memset(e->lv_seq, 0, sizeof e->lv_seq);
+    e->lv_published = 0;
     if (!e->pub.mirrored || !e->pub.gpu_owned || !e->gpu_lv || e->gpu_lv == ~0u) return;
     log_limited(&n_log, "texture %#llx %ux%u fmt %#x levels %u: taken back at its address; the levels its last life's "
                 "copies wrote (%#x) are the storage's again", (unsigned long long)e->pub.addr, e->t.d.width,
@@ -314,6 +316,8 @@ void lv_note(Tex *e, unsigned nvn_level, uint8_t how) {
     for (unsigned lv = nvn_level < 16 ? nvn_level : 0; lv < 16; lv++) {
         e->lv_how[lv] = how, e->lv_frame[lv] = f, e->lv_src[lv] = 0, e->lv_srclv[lv] = 0, e->lv_srchow[lv] = 0;
         e->lv_hash[lv] = 0;   // a one-level GPU write sets it again after this (gpu_wrote_as)
+        e->lv_seq[lv] = 0;
+        e->lv_published &= ~(1u << lv);
         if (nvn_level < 16) break;
     }
 }

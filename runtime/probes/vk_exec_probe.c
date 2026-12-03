@@ -15,6 +15,7 @@
 #include "host.h"
 #include "nvn_api.h"
 #include "nvn_tex.h"
+#include "tex.h"
 #include "vk.h"
 #include "vk_exec.h"
 #include "vk_exec_internal.h"
@@ -464,6 +465,54 @@ static int test_pitch(const GfxBackend *b, uint8_t *guest, int *bytes) {
     return 0;
 }
 
+static int test_copy_mips(const GfxBackend *b, uint8_t *guest) {
+    pool_t pool = {.magic = NVN_POOL_MAGIC, .flags = 0x22, .mem = guest + 0x800000, .size = 0x100000,
+                   .game_mem = guest + 0x800000};
+    CHECK(b->pool_init(&pool), "pool_init for the mip-copy part");
+    static tex_t t;
+    init_tex(&t, &pool, 0x40000, NVN_FORMAT_RGB_DXT1_SRGB);
+    t.d.width = t.d.height = 512;
+    t.d.levels = 10;
+    nvn_tex_layout(&t.d, &t.L);
+    uint64_t cpu_mip = nvn_tex_level_offset(&t.d, 5), gpu_mip = nvn_tex_level_offset(&t.d, 6);
+    CHECK(t.L.size > (64u << 10) && t.L.size <= 0xc0000 && (cpu_mip >> 12) == (gpu_mip >> 12),
+          "the copy should use the level worker and the two mips should share a page");
+    memset(t.mem, 0xab, t.L.size);
+    memset(pool.mem, 0x98, 128);
+    for (unsigned i = 0; i < 32; i++) pool.mem[256 + i] = (uint8_t)(i * 13 + 7);
+    static _Alignas(8) uint8_t stream[512];
+    uint8_t *p = put(stream, OP_BEGIN, NULL, 0);
+    p_copy_b2t copy = {
+        .src = (uint64_t)(uintptr_t)pool.mem, .tex = &t, .view = {.set_levels = 1, .base_level = 5},
+        .has_view = 1, .r = {0, 0, 0, 16, 16, 1}};
+    p = put(p, OP_COPY_B2T, &copy, sizeof copy);
+    copy.src += 256;
+    copy.view.base_level = 6;
+    copy.r.width = copy.r.height = 8;
+    p = put(p, OP_COPY_B2T, &copy, sizeof copy);
+    put(p, OP_END, NULL, 0);
+
+    // Queue the CPU rewrite ahead of the readback callbacks for this fence. The other mip's bytes must still
+    // reach the guest before CPU synchronization returns, even though its page now has a CPU write.
+    static WordWrite cpu_write;
+    cpu_write = (WordWrite){(volatile uint32_t *)(t.mem + cpu_mip), 0x079d4a3bu};
+    uint64_t handle = (uint64_t)(uintptr_t)stream, expected = b->fence_queued() + 1;
+    vk_completion_add(expected, write_word, &cpu_write);
+    uint64_t fence = b->submit(&handle, 1);
+    CHECK(fence == expected && b->fence_wait(fence, 5000000000ull), "fence_wait of the mip-copy part");
+    b->cpu_synced(fence);
+
+    uint8_t gpu_bytes[32];
+    int gpu_ok = !nvn_deswizzle(&t.d, 6, 0, t.mem, gpu_bytes, 16) &&
+                 !memcmp(gpu_bytes, pool.mem + 256, sizeof gpu_bytes);
+    int cpu_ok = *cpu_write.word == cpu_write.value && t.mem[0] == 0xab;
+    b->texture_release(&t);
+    b->pool_fini(&pool);
+    CHECK(gpu_ok && cpu_ok, "mip copies did not preserve the later CPU write or publish the neighbouring GPU mip");
+    printf("probe-vkexec: mip-copy part passed (BC1 copies followed by a CPU write to a shared page)\n");
+    return 0;
+}
+
 // A texture in a physical pool's memory that nothing wrote reads zero, as Switch pool memory starts zeroed
 // (ORBITALS_FIX_ZERO; the driver may return zeros without it, then this is a guard).
 static int test_zero(const GfxBackend *b, uint8_t *guest, int *bytes) {
@@ -697,6 +746,7 @@ int probe_vkexec(void) {
     if (!bad) bad = test_xfer(b, guest, &xfer_bytes);
     int pitch_bytes = 0;
     if (!bad) bad = test_pitch(b, guest, &pitch_bytes);
+    if (!bad) bad = test_copy_mips(b, guest);
     int zero_bytes = 0;
     if (!bad) bad = test_zero(b, guest, &zero_bytes);
     int nvnx_bytes = 0, mirror_bytes = 0;
