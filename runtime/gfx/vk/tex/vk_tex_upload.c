@@ -503,8 +503,27 @@ static uint32_t merge_since(const Tex *e) {
     return e->wgen < e->gpu_gen ? e->wgen : e->gpu_gen;
 }
 
+// The storage bytes of one NVN level of a single-layer mip chain, hashed (0: not kept for e). A GPU copy into a mirrored
+// texture writes its image only, while on the console it writes the memory, so the level's storage keeps what was there
+// before. Unreal then rewrites the texture's memory when a new top mip arrives, the levels below it read back from that
+// same memory: here the old bytes. The asteroids' base colours had those levels (1 to 3, whole pages) in another
+// texture's blocks, taken in by the whole-level rule of merge_cpu_writes, with the level history 0S 1W 2W 3W and 4-10
+// from the GPU copy (dump-asteroid9 and dump-asteroid10, 03/12/2026). Keeping the hash of the storage at the GPU write
+// tells that round trip (the same bytes written again: on the console they were the GPU's texels) from new content.
+// One XXH3 over the level at each one-level GPU write: 40-170 KiB for a 1024x1024 BC1 stream-in, a few microseconds.
+uint64_t level_hash(const Tex *e, unsigned lv) {
+    const nvn_texdesc *d = &e->t.d;
+    unsigned nl = e->pub.levels + e->pub.drop;
+    if (!e->t.mem || !e->t.L.size || e->pub.layers != 1 || nl < 2 || nl > 16 || lv >= nl || nvn_tex_is_linear(d))
+        return 0;
+    uint64_t a = nvn_tex_level_offset(d, lv), b = lv + 1 < nl ? nvn_tex_level_offset(d, lv + 1) : e->t.L.size;
+    if (b <= a || b > e->t.L.size) return 0;
+    uint64_t h = vk_texpre_hash((const uint8_t *)e->t.mem + a, b - a);
+    return h ? h : 1;
+}
+
 static void merge_cpu_writes(Tex *e) {
-    static volatile int32_t n_log;
+    static volatile int32_t n_log, n_kept_log;
     const nvn_texdesc *d = &e->t.d;
     if (!e->uploaded || !e->t.mem || !e->t.L.size || e->pub.levels < 2 || nvn_tex_is_linear(d)) return;
     uint32_t now, since = merge_since(e);
@@ -516,7 +535,7 @@ static void merge_cpu_writes(Tex *e) {
     if (nl > 16) nl = 16;
     for (unsigned lv = 0; lv < nl; lv++) off[lv] = nvn_tex_level_offset(d, lv);
     off[nl] = lsz;
-    unsigned merged = 0, total = 0;
+    unsigned merged = 0, total = 0, kept = 0;
     for (unsigned ly = 0; ly < layers; ly++)
         for (unsigned lv = e->pub.drop; lv < nl; lv++) {
             uint64_t a = e->pub.addr + ly * lsz + off[lv], b = e->pub.addr + ly * lsz + off[lv + 1];
@@ -530,6 +549,11 @@ static void merge_cpu_writes(Tex *e) {
                 // whole pages only: a level within one page shares it with other data (the chain's small mips)
                 uint64_t pa = (a + 0xfff) & ~0xfffull, pb = b & ~0xfffull;
                 if (pb <= pa || !vk_mem_cpu_rewrote_all(a, b - a, e->gpu_gen)) continue;
+                // the CPU wrote back the bytes the storage held at the GPU write (level_hash): the image's are newer
+                if (lv < 16 && e->lv_hash[lv] && level_hash(e, lv) == e->lv_hash[lv]) {
+                    kept++;
+                    continue;
+                }
             }
             view_t v = {.set_levels = 1, .set_layers = 1, .base_level = (uint8_t)lv, .min_layer = (uint16_t)ly};
             NVNcopyRegion r = {.width = (int)(d->width >> lv ? d->width >> lv : 1),
@@ -551,6 +575,10 @@ static void merge_cpu_writes(Tex *e) {
         log_limited(&n_log, "texture %#llx %ux%u fmt %#x levels %u: the CPU rewrote %u of its %u levels x layers after "
                     "the GPU wrote it: those taken from the storage", (unsigned long long)e->pub.addr, d->width,
                     d->height, d->format, e->pub.levels, merged, total);
+    if (kept)
+        log_limited(&n_kept_log, "texture %#llx %ux%u fmt %#x levels %u: the CPU wrote back the storage's bytes of %u "
+                    "GPU-copied levels unchanged: the image's texels kept", (unsigned long long)e->pub.addr, d->width,
+                    d->height, d->format, e->pub.levels, kept);
 }
 
 // A mirrored texture is uploaded on first use and again when its storage pages carry a newer write generation.

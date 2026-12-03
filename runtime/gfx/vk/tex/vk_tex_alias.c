@@ -184,6 +184,7 @@ static void revived(Tex *e) {
                 "copies wrote (%#x) are the storage's again", (unsigned long long)e->pub.addr, e->t.d.width,
                 e->t.d.height, e->t.d.format, e->pub.levels, e->gpu_lv);
     e->gpu_lv = 0;
+    memset(e->lv_hash, 0, sizeof e->lv_hash);
 }
 
 Tex *entry_of(const tex_t *t) {
@@ -312,6 +313,7 @@ void lv_note(Tex *e, unsigned nvn_level, uint8_t how) {
     uint32_t f = (uint32_t)__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
     for (unsigned lv = nvn_level < 16 ? nvn_level : 0; lv < 16; lv++) {
         e->lv_how[lv] = how, e->lv_frame[lv] = f, e->lv_src[lv] = 0, e->lv_srclv[lv] = 0, e->lv_srchow[lv] = 0;
+        e->lv_hash[lv] = 0;   // a one-level GPU write sets it again after this (gpu_wrote_as)
         if (nvn_level < 16) break;
     }
 }
@@ -343,6 +345,7 @@ static void gpu_wrote_as(const tex_t *t, uint32_t levels, uintptr_t caller, uint
         } else {
             unsigned lv = (unsigned)__builtin_ctz(levels);
             lv_note(e, lv, how);
+            if (lv < 16) e->lv_hash[lv] = e->pub.mirrored ? level_hash(e, lv) : 0;
             if (src && lv < 16) {   // pub is the first member of Tex
                 const Tex *s = (const Tex *)src;
                 e->lv_src[lv] = s->pub.addr, e->lv_srclv[lv] = (uint8_t)src_level;
