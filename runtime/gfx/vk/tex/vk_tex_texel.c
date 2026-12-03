@@ -245,15 +245,39 @@ void vk_write_texels(const tex_t *t, const view_t *v, const NVNcopyRegion *r, co
 // A mirrored texture the GPU rendered into holds its texels in its image only; its storage keeps what the CPU last put
 // there. The game may still read that storage with the CPU: TotK moves its generated grass maps between pools with
 // memcpy once the GPU is done, and the copy then carried zeros. Such a read writes the image back first.
-static void write_back(Tex *e) {
+// A level (all layers) the CPU wrote some page of since the GPU's write (gpu_gen).
+static int level_cpu_written(const Tex *e, unsigned nl) {
+    const nvn_texdesc *d = &e->t.d;
+    unsigned total = e->pub.levels + e->pub.drop, layers = d->target == NVN_TEXTURE_TARGET_3D ? 1 : e->pub.layers;
+    uint64_t lsz = layers > 1 && e->t.L.layer_size ? e->t.L.layer_size : e->t.L.size;
+    uint64_t a = nvn_tex_level_offset(d, nl), b = nl + 1 < total ? nvn_tex_level_offset(d, nl + 1) : lsz;
+    if (b <= a) return 1;   // no layout for it: as written, left alone
+    for (unsigned ly = 0; ly < layers; ly++) {
+        uint64_t pages;
+        if (vk_mem_cpu_pages(e->pub.addr + ly * lsz + a, b - a, e->gpu_gen, &pages)) return 1;
+    }
+    return 0;
+}
+
+// per_level: a mip chain whose levels GPU copies wrote (not a render, clear or storage image: gpu_lv not all ones) and
+// whose storage the CPU rewrote in part since: the levels the CPU left alone go back, the others stay the CPU's.
+// Unreal streams a mip in that way: the CPU writes the new top level, then reads the levels below it, which the GPU
+// copied from the old texture and which only the image held; skipping the whole texture as soon as one page was the
+// CPU's handed that read the bytes the memory had before the copy (the asteroids' base colours in another texture's
+// blocks, dump-asteroid9/10, 03/12/2026). The levels that went back hash as the storage now (level_hash), so that
+// merge_cpu_writes does not take the same bytes in again when the game writes them back.
+static void write_back_levels(Tex *e, int per_level) {
     const nvn_texdesc *d = &e->t.d;
     int linear = nvn_tex_is_linear(d), is3d = d->target == NVN_TEXTURE_TARGET_3D;
     uint32_t levels = linear ? 1 : e->pub.levels, layers = linear || is3d ? 1 : e->pub.layers;
-    for (uint32_t lv = 0; lv < levels; lv++)
+    uint32_t back = 0;   // NVN levels written back (per_level)
+    for (uint32_t lv = 0; lv < levels; lv++) {
+        uint32_t nl = lv + e->pub.drop;   // the NVN level of image level lv
+        // a level the GPU never wrote is the storage's (merge_cpu_writes): the image may not have its newest bytes
+        if (!linear && levels > 1 && nl < 32 && !(e->gpu_lv >> nl & 1)) continue;
+        if (per_level && (nl >= 16 || level_cpu_written(e, nl))) continue;
+        if (per_level) back |= 1u << nl;
         for (uint32_t ly = 0; ly < layers; ly++) {
-            uint32_t nl = lv + e->pub.drop;   // the NVN level of image level lv
-            // a level the GPU never wrote is the storage's (merge_cpu_writes): the image may not have its newest bytes
-            if (!linear && levels > 1 && nl < 32 && !(e->gpu_lv >> nl & 1)) continue;
             view_t v = {.set_levels = 1, .set_layers = 1, .base_level = (uint8_t)nl, .min_layer = (uint16_t)ly};
             NVNcopyRegion r = {.width = (int)mip(d->width, nl),
                                .height = d->target == 0 || d->target == 3 ? 1 : (int)mip(d->height, nl),
@@ -265,10 +289,30 @@ static void write_back(Tex *e) {
             if (image_texels(e, &g, &r, buf, 0)) storage_texels(&e->t, &g, &r, buf, 1);
             free(buf);
         }
+    }
     e->gpu_dirty = 0;
+    if (per_level) {
+        // gpu_gen stays: the levels the CPU rewrote are still newer than the image for merge_cpu_writes
+        for (unsigned nl = 0; nl < 16; nl++)
+            if (back >> nl & 1) e->lv_hash[nl] = level_hash(e, nl);
+        static volatile int32_t n_log;
+        if (back)
+            log_limited(&n_log, "texture %#llx %ux%u fmt %#x levels %u: read by the CPU after it rewrote part of it: "
+                        "GPU-copied levels %#x written back, the CPU's kept", (unsigned long long)e->pub.addr, d->width,
+                        d->height, d->format, e->pub.levels, back);
+        return;
+    }
     // the write-back is a write to the storage too: gpu_gen past it, so that stale_note sees only the game's writes
     // (gpu_gen is read only while gpu_dirty is set, which a new GPU write sets with a new gpu_gen)
     storage_rewritten(e, 0, &e->gpu_gen);
+}
+
+static void write_back(Tex *e) { write_back_levels(e, 0); }
+
+// The CPU rewrote e's storage since the GPU wrote it: a copy-written mip chain still gives back the levels it left alone.
+static int per_level_ok(const Tex *e) {
+    return !nvn_tex_is_linear(&e->t.d) && e->pub.levels > 1 && e->gpu_lv && e->gpu_lv != ~0u &&
+           e->pub.levels + e->pub.drop <= 16;
 }
 
 // Mirrored textures overlapping [addr, addr+size) that the GPU wrote since their last write-back.
@@ -347,19 +391,25 @@ void vk_texture_write_back(uint64_t addr, uint64_t size) {
     Tex **hit = malloc(sizeof *hit * (size_t)(nowned + 1));
     if (!hit) rt_fatal("vk: out of memory for a texture write-back");
     int n = owned_dirty(addr, size, hit), k = 0;   // owned[] cannot change while tex_lock is held
+    uint8_t *part = malloc((size_t)n + 1);         // per hit kept: 1 the CPU rewrote part of it (write_back_levels)
+    if (!part) rt_fatal("vk: out of memory for a texture write-back");
     for (int i = 0; i < n; i++) {
         uint32_t now;
-        if (storage_rewritten(hit[i], hit[i]->gpu_gen, &now) == 1) hit[i]->gpu_dirty = 0;
-        else hit[k++] = hit[i];
+        int rewritten = storage_rewritten(hit[i], hit[i]->gpu_gen, &now) == 1;
+        if (rewritten && !per_level_ok(hit[i])) hit[i]->gpu_dirty = 0;
+        else part[k] = (uint8_t)rewritten, hit[k++] = hit[i];
     }
     for (int i = 1; i < k; i++)
         for (int j = i; j > 0 && hit[j - 1]->gpu_seq > hit[j]->gpu_seq; j--) {
             Tex *x = hit[j];
+            uint8_t px = part[j];
             hit[j] = hit[j - 1], hit[j - 1] = x;
+            part[j] = part[j - 1], part[j - 1] = px;
         }
-    for (int i = 0; i < k; i++) write_back(hit[i]);
+    for (int i = 0; i < k; i++) write_back_levels(hit[i], part[i]);
     for (int i = 0; i < k; i++) perf_count(PERF_CNT_WB);
     for (int i = k; i < n; i++) perf_count(PERF_CNT_WB_SKIP);
+    free(part);
     free(hit);
     unlock();
 }

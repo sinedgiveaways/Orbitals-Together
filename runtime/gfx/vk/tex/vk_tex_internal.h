@@ -61,7 +61,8 @@ typedef struct Tex {
     uint32_t lv_frame[16];
     uint64_t lv_src[16];
     uint16_t n_revived;           // times taken back at its address (vk_tex_alias.c revived)
-    // Per NVN level (single-layer textures): XXH3 of the storage bytes when a one-level GPU write last named the level,
+    // Per NVN level (all layers): XXH3 of the storage bytes when a one-level GPU write last named the level, or when a
+    // write-back put the image's level there (vk_tex_texel.c write_back_levels),
     // 0 none. merge_cpu_writes keeps the GPU's texels when the CPU "rewrote" the level with exactly those bytes
     // (vk_tex_upload.c level_hash).
     uint64_t lv_hash[16];

@@ -511,14 +511,19 @@ static uint32_t merge_since(const Tex *e) {
 // from the GPU copy (dump-asteroid9 and dump-asteroid10, 03/12/2026). Keeping the hash of the storage at the GPU write
 // tells that round trip (the same bytes written again: on the console they were the GPU's texels) from new content.
 // One XXH3 over the level at each one-level GPU write: 40-170 KiB for a 1024x1024 BC1 stream-in, a few microseconds.
+// Arrays: the level's bytes in every layer, one hash each, combined (merge_cpu_writes compares the level as a whole).
 uint64_t level_hash(const Tex *e, unsigned lv) {
     const nvn_texdesc *d = &e->t.d;
     unsigned nl = e->pub.levels + e->pub.drop;
-    if (!e->t.mem || !e->t.L.size || e->pub.layers != 1 || nl < 2 || nl > 16 || lv >= nl || nvn_tex_is_linear(d))
-        return 0;
-    uint64_t a = nvn_tex_level_offset(d, lv), b = lv + 1 < nl ? nvn_tex_level_offset(d, lv + 1) : e->t.L.size;
-    if (b <= a || b > e->t.L.size) return 0;
-    uint64_t h = vk_texpre_hash((const uint8_t *)e->t.mem + a, b - a);
+    if (!e->t.mem || !e->t.L.size || nl < 2 || nl > 16 || lv >= nl || nvn_tex_is_linear(d)) return 0;
+    unsigned layers = d->target == NVN_TEXTURE_TARGET_3D ? 1 : e->pub.layers;
+    uint64_t lsz = layers > 1 && e->t.L.layer_size ? e->t.L.layer_size : e->t.L.size;
+    if (layers > 1 && !e->t.L.layer_size) return 0;
+    uint64_t a = nvn_tex_level_offset(d, lv), b = lv + 1 < nl ? nvn_tex_level_offset(d, lv + 1) : lsz;
+    if (b <= a || b > lsz || (uint64_t)(layers - 1) * lsz + b > e->t.L.size) return 0;
+    uint64_t h = 0;
+    for (unsigned ly = 0; ly < layers; ly++)
+        h = h * 0x9e3779b97f4a7c15ull ^ vk_texpre_hash((const uint8_t *)e->t.mem + ly * lsz + a, b - a);
     return h ? h : 1;
 }
 
