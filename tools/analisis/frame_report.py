@@ -24,6 +24,10 @@ callees, strings, and the code before the call, where its arguments are set), fo
 (default STACK_THREADS): Unreal's "GameThread timed out waiting for RenderThread" stops in game code the sandbox cannot
 name without the ExeFS (logs81, 27/11/2026). Double-clicked next to exefs/: with a logs/orbitals.log holding an abort's
 thread dump it does that, otherwise it writes the --resolution report.
+--addr MODULE+0xOFF prints the whole function holding the address (callers, vtable slots, callees, strings, code; a
+window around it when the function is longer than ADDR_CAP), --word MODULE+0xOFF the image's 8 bytes there and the
+symbols at and behind them, --refs TEXT each function referencing a string with TEXT and its code around the reference.
+--freeze runs the three on the TaskGraph/PSO freeze of 03/12/2026 (FREEZE_ADDRS, FREEZE_WORDS, FREEZE_REFS).
 EXEFS_DIR holds main, sdk and subsdk0 (default: ORBITALS_GAME/exefs, ./exefs, or exefs next to the executable).
 Builds the binary database in a temporary folder (about a minute), then writes the report. Nothing of the game is kept.
 """
@@ -51,6 +55,21 @@ from nso import Nso  # noqa: E402
 CALLER_SITES = ("main+0x1540460", "main+0x15404c0")
 CODE_WINDOW = ("main", 0x1540400, 0x1540700)  # module, start, end: around the Viewport thread's wait and both calls
 FUNCTION_CAP = 160  # instructions printed for a whole function
+ADDR_CAP = 1600     # --addr: a function up to this long is printed whole, a longer one as a window around the address
+ADDR_WINDOW = 160   # instructions on each side of the address for a longer one
+# --freeze: the "GameThread timed out waiting for RenderThread" of 03/12/2026 (crash1203). Foreground Worker #0 waits on a
+# PSO compile task inside PipelineStateCache.cpp (main+0x158010c) through TaskGraph.cpp's named-thread path, RenderThread
+# 0 through its event path (main+0x4b118); the event of each was never signalled. What decides the path, which thread
+# Worker #0 passes as "current" (the global behind main+0x8ff7a88) and where the compile task is dispatched.
+FREEZE_ADDRS = [
+    "main+0x4a270", "main+0x49e20", "main+0x4a580", "main+0x498c0", "main+0x6e5f0", "main+0x6e340", "main+0x3cdf0",
+    "main+0xc5b20", "main+0xc5c60", "main+0x158010c", "main+0x1580520", "main+0x152a250", "main+0x1586d30",
+    "main+0x1586dbc", "main+0x1d96ae0", "main+0x1d8d500", "main+0x1da89d0", "main+0x1daa860", "main+0x74650",
+    "main+0x74740",
+]
+FREEZE_WORDS = ["main+0x8ff7a88", "main+0x8ffb368", "main+0x8ff9ee8", "main+0x9010154", "main+0x94bea00"]
+FREEZE_REFS = ["CompilePipelineState", "PipelineStateCache", "PSOPrecompile", "RenderThread_Local", "TaskGraph.cpp",
+               "PrecompileThreadPool"]
 NAMES = ("ListFrameHistory", "GetLatestFrameNumber")
 # --stack: the threads of Unreal's "GameThread timed out waiting for RenderThread" (logs75, logs78, logs81)
 # --resolution: the SDK functions that answer the display size or mode, and the text the game's resolution code uses
@@ -414,6 +433,91 @@ class Report:
                 )
             self.out()
 
+    def parse_addr(self, spec: str) -> int | None:
+        mod, _, off = spec.partition("+")
+        if mod not in self.base or not off:
+            self.out(f"== {spec}: not MODULE+0xOFFSET with MODULE one of {', '.join(self.base)}")
+            return None
+        return self.base[mod] + int(off, 16)
+
+    def addrs(self, specs: list[str]) -> None:
+        """The whole function holding each address (ADDR_CAP instructions at most, else a window around it)."""
+        seen: set[int] = set()
+        for spec in specs:
+            addr = self.parse_addr(spec)
+            if addr is None:
+                continue
+            f = self.function_at(addr)
+            if not f:
+                self.out(f"== {spec}: no function found; 64 instructions from it")
+                self.disasm(addr, addr + 4 * 64)
+                self.out()
+                continue
+            start, end, _ = f
+            n = (end - start) // 4
+            key = start if n <= ADDR_CAP else addr
+            if key in seen:
+                continue
+            seen.add(key)
+            callers = self.db.execute("SELECT DISTINCT caller FROM call WHERE target=? LIMIT 12", (start,)).fetchall()
+            vt = self.db.execute("SELECT slot, vtable FROM fptr WHERE target=? LIMIT 6", (start,)).fetchall()
+            self.out(f"== {spec}: function {self.rel(start)}..{self.rel(end)} {self.name_of(start)} ({n} instructions)")
+            self.out("   called from: " + (", ".join(self.rel(c[0]) for c in callers) or "(no direct caller)"))
+            if vt:
+                self.out("   in vtables: " + ", ".join(f"slot {self.rel(s)} of {self.rel(v) if v else '?'}" for s, v in vt))
+            self.summary(start, limit=40)
+            if n <= ADDR_CAP:
+                self.disasm(start, end)
+            else:
+                lo, hi = max(start, addr - 4 * ADDR_WINDOW), min(end, addr + 4 * ADDR_WINDOW)
+                self.out(f"   (too long: {self.rel(lo)}..{self.rel(hi)} around {spec})")
+                self.disasm(lo, hi)
+            self.out()
+
+    def words(self, specs: list[str]) -> None:
+        """The 8 bytes at each address of the image (a global's initial value or a GOT slot) and what they point to."""
+        self.out("== Words of the image (initial values; GOT slots hold the target after relocation)")
+        for spec in specs:
+            addr = self.parse_addr(spec)
+            if addr is None:
+                continue
+            mod = self.module_of(addr)
+            raw = self.image(mod)[addr - self.base[mod] : addr - self.base[mod] + 8]
+            v = int.from_bytes(raw, "little")
+            here = self.db.execute(
+                "SELECT name, addr, size FROM sym WHERE addr<=? AND addr+max(size,1)>? AND kind!='func' LIMIT 3",
+                (addr, addr),
+            ).fetchall()
+            tgt = self.db.execute(
+                "SELECT name, addr FROM sym WHERE addr<=? AND addr+max(size,1)>? LIMIT 3", (v, v)
+            ).fetchall()
+            refs = self.db.execute("SELECT DISTINCT func FROM ref WHERE target=? LIMIT 12", (addr,)).fetchall()
+            self.out(f"  {spec}: {v:#018x} -> {self.rel(v)}")
+            for name, a, size in here:
+                self.out(f"    symbol here: {name} ({self.rel(a)}, {size} bytes)")
+            for name, a in tgt:
+                self.out(f"    symbol at the target: {name} ({self.rel(a)})")
+            if refs:
+                self.out("    read by: " + ", ".join(self.rel(r[0]) for r in refs))
+
+    def refs(self, texts: list[str]) -> None:
+        """Every function that references a string containing each text, with the code around the reference."""
+        for text in texts:
+            rows = self.db.execute(
+                "SELECT r.site, r.func, s.text FROM ref r JOIN str s ON s.addr=r.target WHERE s.text LIKE ? "
+                "ORDER BY r.site LIMIT 40",
+                (f"%{text}%",),
+            ).fetchall()
+            self.out(f"== References to strings containing {text!r}: {len(rows)}")
+            for site, func, s in rows:
+                self.out(f"-- at {self.rel(site)} \"{s[:100]}\"")
+                self.summary(site, limit=16)
+                f = self.function_at(site)
+                lo = max(f[0], site - 4 * 40) if f else site - 4 * 40
+                hi = min(f[1], site + 4 * 24) if f else site + 4 * 24
+                self.disasm(lo, hi)
+            self.out()
+
     def run(self) -> None:
         self.out("== Symbols (module, address, kind, name)")
         wanted = []
@@ -460,6 +564,10 @@ def main() -> None:
     ap.add_argument(
         "--func", action="append", default=[], help="disassemble the functions whose name contains this text"
     )
+    ap.add_argument("--addr", action="append", default=[], help="MODULE+0xOFFSET: the whole function holding it")
+    ap.add_argument("--word", action="append", default=[], help="MODULE+0xOFFSET: the image's 8 bytes there")
+    ap.add_argument("--refs", action="append", default=[], help="the functions referencing strings with this text")
+    ap.add_argument("--freeze", action="store_true", help="the functions and globals of the TaskGraph/PSO freeze")
     ap.add_argument("--resolution", action="store_true", help="where the game chooses its TV output size")
     ap.add_argument("--miss", type=Path, help="an orbitals.log that stopped on 'no function at guest pc'")
     ap.add_argument("--stack", type=Path, help="an orbitals.log with an abort's thread dump: name its game frames")
@@ -500,13 +608,24 @@ def main() -> None:
             rep.symbols(args.sym)
         if args.func:
             rep.functions(args.func)
+        if args.freeze:
+            args.addr += FREEZE_ADDRS
+            args.word += FREEZE_WORDS
+            args.refs += FREEZE_REFS
+        if args.word:
+            rep.words(args.word)
+        if args.addr:
+            rep.addrs(args.addr)
+        if args.refs:
+            rep.refs(args.refs)
         if args.stack:
             rep.stack(args.stack, args.thread or list(STACK_THREADS))
         if args.miss:
             rep.miss(args.miss)
         if args.resolution:
             rep.resolution()
-        if not args.sym and not args.func and not args.stack and not args.resolution and not args.miss:
+        if not (args.sym or args.func or args.stack or args.resolution or args.miss or args.addr or args.word
+                or args.refs):
             rep.run()
         args.out.write_text("\n".join(rep.lines) + "\n", encoding="utf-8")
         db.close()
