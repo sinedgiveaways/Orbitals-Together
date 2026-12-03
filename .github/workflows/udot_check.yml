@@ -1,0 +1,39 @@
+# udot_check.exe: tools/cpu/udot_check.py as one Windows executable (PyInstaller), so the owner can check without Python
+# that the installed setup lifts Orbitals' 9 vector UDOT. Test branch only; the exe is the run's artifact.
+name: udot_check.exe
+
+on:
+  push:
+    branches: [tool/udot-check-exe]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Dependencies
+        run: python -m pip install lz4 numpy pyinstaller
+      - name: Build
+        run: >
+          pyinstaller --onefile --console --name udot_check --distpath build/exe --workpath build/pyi
+          --hidden-import lz4.block tools/cpu/udot_check.py
+      - name: Smoke test (the branch's lifter, three known UDOT words)
+        shell: bash
+        run: build/exe/udot_check.exe --selftest .
+      - name: Smoke test (the v0.5.0 lifter must report traps)
+        shell: bash
+        run: |
+          mkdir -p old/recomp && cp recomp/*.py old/recomp/ && git show 14afeb2:recomp/simd_c.py > old/recomp/simd_c.py
+          if build/exe/udot_check.exe --selftest old; then echo "v0.5.0 should trap"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: udot_check-exe
+          path: build/exe/udot_check.exe
+          retention-days: 14
