@@ -693,7 +693,9 @@ void vk_dump_pass_end(VkExec *ex) {
         for (int k = 0; k < n_over_fs; k++) fprintf(passes_f, " %016llx*%d", (unsigned long long)over_fs[k].fs, over_fs[k].draws);
         fprintf(passes_f, "\n");
     }
-    if (!pass_skip || luts_only) flush_luts(ex, n);
+    // A pass whose targets the draw snapshots stand for still has its textures copied: with ORBITALS_DUMP_DRAWS and
+    // ORBITALS_DUMP_TEX the striped asteroid's BC textures were dropped with the pass (dump-asteroid5, 03/12/2026)
+    if (!pass_skip || luts_only || !strcmp(pass_skip, "draw snapshots instead")) flush_luts(ex, n);
     else drop_luts();
     buf_snap(ex, n);
     fflush(passes_f);
