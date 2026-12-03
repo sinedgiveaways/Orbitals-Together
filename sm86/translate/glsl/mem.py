@@ -108,7 +108,10 @@ class MemOps:
         return False
 
     def uldc(self, i: Insn) -> str:
-        size = {"32": 1, "": 1, "64": 2}.get(i.sym("sz"))
+        """ULDC URd, c[bank][(URa +) offset]: 32 or 64 bits into one or two uniform registers, or .U8, an unsigned byte
+        into one, zero-extended (Orbitals 327680's compute program 6533640621948f51 stopped on 'unsupported: ULDC.U8')."""
+        byte = i.sym("sz") == "U8"
+        size = 1 if byte else {"32": 1, "": 1, "64": 2}.get(i.sym("sz"))
         if size is None:
             raise Unsupported(f"ULDC.{i.sym('sz')}")
         n = i.v("URd")
@@ -120,6 +123,15 @@ class MemOps:
         for k in range(size):   # a new value: no longer what was traced (track_ssbo leaves ULDC to this)
             self.ur_ssbo.pop(n + k, None), self.ur_derived.pop(n + k, None), self.ur_const.pop(n + k, None)
             self.ur_or.pop(n + k, None), self.ur_or_g.pop(n + k, None)
+        if byte:
+            # The word holding the byte, then its 8 bits: never a texture handle or a buffer address (no ur_const)
+            self.uregs.add(n)
+            if i.has("URa") and i.v("URa") != URZ:
+                self.cbufs.add(bank)
+                a = f"({self.ureg(i.v('URa'))} + {addr}u)"   # the byte address; its two low bits pick the byte
+                return f"ur{n} = bitfieldExtract(uint({self.cb_word(bank, a, 0)}), int(({a} & 3u) * 8u), 8);"
+            w = self.const(bank, addr & ~3)
+            return f"ur{n} = bitfieldExtract(uint({w}), {(addr & 3) * 8}, 8);"
         if i.has("URa") and i.v("URa") != URZ:
             # ULDC URd, c[bank][URa + offset]: a dynamic address. The index was dropped and every read took word
             # `offset`: the race's colour-grading LUT read the same table entry for all 32 slices (no blue, 31/10/2026).
