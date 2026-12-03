@@ -1,0 +1,89 @@
+# --probe-vkexec under Wine, before and after the GPU mip copy write-back (7c9b6a5), in the import and mirror memory
+# modes. Why: the probe's mip-copy part (two BC1 mips on one page, then a CPU write to that page) should fail on
+# d93428f and pass with the patch, and there is no Windows machine in CI. Wine's winevulkan runs on Mesa's lavapipe (a
+# CPU Vulkan driver) under Xvfb for the present part. The "base" build is the patched tree with runtime/gfx put back to
+# d93428f, so it has the new probe and the old runtime. Nothing of any game is used: the probes need no game files.
+name: Probe copy mips (Wine)
+
+on:
+  push:
+    branches: [tool/probe-copy-mips]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    strategy:
+      matrix:
+        variant: [base, patched]
+    steps:
+      - name: Tools
+        run: pacman -Syu --noconfirm --needed git ccache ninja cmake binutils uv python curl
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Git trusts the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/cache@v4
+        with:
+          path: build/win
+          key: windeps-${{ hashFiles('tools/build/windeps.py') }}
+      - name: Runtime of d93428f, the probe of the patch
+        if: matrix.variant == 'base'
+        run: git checkout d93428f -- runtime/gfx && git status --short
+      - name: llvm-mingw and the Windows libraries
+        run: uv run tools/build/windeps.py
+      - name: The executable
+        run: uv run tools/build/build.py --target windows --dist --runtime-only
+      - name: Package folder
+        run: |
+          ls build/dist/windows | head -40
+          test -f build/dist/windows/orbitals-together.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probe-${{ matrix.variant }}
+          path: build/dist/windows
+          retention-days: 7
+
+  probe:
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [base, patched]
+        memory: [import, mirror]
+    steps:
+      - name: Wine, lavapipe, Xvfb
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q wine64 wine mesa-vulkan-drivers vulkan-tools xvfb
+          vulkaninfo --summary 2>&1 | head -30 || true
+      - uses: actions/download-artifact@v4
+        with:
+          name: probe-${{ matrix.variant }}
+          path: pkg
+      - name: --probe-vkexec (${{ matrix.variant }}, ORBITALS_MEMORY=${{ matrix.memory }})
+        working-directory: pkg
+        env:
+          ORBITALS_MEMORY: ${{ matrix.memory }}
+          WINEDEBUG: -all
+          WINEPREFIX: ${{ runner.temp }}/wine
+        run: |
+          set -o pipefail
+          wineboot -i >/dev/null 2>&1 || true
+          xvfb-run -a -s "-screen 0 1280x720x24" wine ./orbitals-together.exe --probe-vkexec 2>&1 | tee probe.txt
+          ls logs 2>/dev/null && tail -60 logs/*.log 2>/dev/null || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-log-${{ matrix.variant }}-${{ matrix.memory }}
+          path: |
+            pkg/probe.txt
+            pkg/logs
+          retention-days: 7
