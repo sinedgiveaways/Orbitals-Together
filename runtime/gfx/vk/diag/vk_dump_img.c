@@ -169,6 +169,14 @@ static uint64_t distinct(const Job *j, uint32_t y0, uint32_t y1) {
 static uint8_t u8(float x) { return x > 0 ? x < 1 ? (uint8_t)(x * 255.f + .5f) : 255 : 0; }
 
 static void write_images(const Job *j) {
+    // A BC texture's blocks (vk_dump.c block_format, "_blocks"): the PNG scales the 32-bit words to 8 bits, which loses
+    // the endpoints; the raw blocks go beside it so a script decodes the texture exactly (striped asteroid, 03/12/2026)
+    if (strstr(j->name, "_blocks")) {
+        char raw[600];
+        snprintf(raw, sizeof raw, "%s/%s.bin", dump_dir, j->name);
+        FILE *rf = fopen(raw, "wb");
+        if (rf) fwrite(j->map, 1, (size_t)j->w * j->h * j->d * j->f->bytes, rf), fclose(rf);
+    }
     uint32_t pw = j->w * j->d, ph = j->h;
     uint64_t n = (uint64_t)pw * ph;
     float *px = malloc(n * 16);
