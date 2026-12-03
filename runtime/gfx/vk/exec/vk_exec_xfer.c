@@ -739,7 +739,7 @@ static void copy_t2t(VkExec *ex, const p_copy_t2t *p) {
     }
     vk_crumb_end(ex->cb, VK_CRUMB_OP, crumb);
     ex->recorded++;
-    vk_texture_gpu_written_level(p->dst, d.level + d.img->drop);
+    vk_texture_copy_written_level(p->dst, d.level + d.img->drop, s.img, s.level + s.img->drop);
     vk_sparse_written(d.img->image, d.level, d.layer0 + (d3d ? 0 : (uint32_t)d.z), d3d ? 1 : d.nz, d.x, d.y, d.w, d.h);
 }
 

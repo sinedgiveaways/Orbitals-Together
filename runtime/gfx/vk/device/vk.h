@@ -488,6 +488,10 @@ uint64_t vk_texture_slot_token(int id);
 uint32_t vk_sampler_gen(void);                      // changes whenever a sampler slot is registered
 void vk_texture_gpu_written(const tex_t *t);        // rendered or copied into by the GPU: no re-upload from storage
 void vk_texture_gpu_written_level(const tex_t *t, uint32_t level);   // a copy into one NVN level: the others stay the storage's
+// the same for a texture-to-texture copy, with its source image and NVN level (the dump's level history)
+void vk_texture_copy_written_level(const tex_t *t, uint32_t level, const VkTexImage *src, uint32_t src_level);
+void vk_texture_level_history(const VkTexImage *img, char *buf, size_t n);   // vk_dump: what last wrote each level
+int vk_texture_storage_level(const VkTexImage *img, uint32_t level, uint8_t **out, size_t *size);   // vk_dump
 // runtime/gfx/cap: of the live image of t, if any (none is made): VK_TEXCAP_GPU its content is what the GPU wrote,
 // VK_TEXCAP_RECENT a draw sampled it within the last `recent` submissions, VK_TEXCAP_SPARSE it is a Vulkan sparse image
 // (a sparse NVN texture may be a whole image: depth formats in RADV).

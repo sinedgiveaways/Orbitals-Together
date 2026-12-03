@@ -176,6 +176,7 @@ static void upload(Tex *e) {
     const nvn_texdesc *d = &t->d;
     int bw, bh, bpb = nvn_fmt_bpb(d->format, &bw, &bh);
     if (!bpb || !t->mem) return;
+    lv_note(e, 16, TEX_LV_UPLOAD);
     uint64_t p0 = perf_begin(), u0 = kern_now_ns();
     int linear = nvn_tex_is_linear(d), is3d = d->target == NVN_TEXTURE_TARGET_3D, one_d = e->pub.type == VK_IMAGE_TYPE_1D;
     uint32_t levels = linear ? 1 : e->pub.levels, layers = linear ? 1 : e->pub.layers;
@@ -521,7 +522,8 @@ static void merge_cpu_writes(Tex *e) {
             uint64_t a = e->pub.addr + ly * lsz + off[lv], b = e->pub.addr + ly * lsz + off[lv + 1];
             total++;
             if (b <= a) continue;
-            if (lv < 32 && !(e->gpu_lv >> lv & 1)) {   // the storage's level: any CPU page since its last read
+            int store = lv < 32 && !(e->gpu_lv >> lv & 1);
+            if (store) {   // the storage's level: any CPU page since its last read
                 uint64_t pages;
                 if (!vk_mem_cpu_pages(a, b - a, e->wgen, &pages)) continue;
             } else {
@@ -537,7 +539,10 @@ static void merge_cpu_writes(Tex *e) {
             if (!region_of(&e->t, &v, &r, 0, 0, &g)) continue;
             uint8_t *buf = malloc(g.img * (size_t)g.nz);
             if (!buf) rt_fatal("vk: out of memory merging a texture's CPU writes");
-            if (storage_texels(&e->t, &g, &r, buf, 0) && image_texels(e, &g, &r, buf, 1)) merged++;
+            if (storage_texels(&e->t, &g, &r, buf, 0) && image_texels(e, &g, &r, buf, 1)) {
+                merged++;
+                if (!ly) lv_note(e, lv, store ? TEX_LV_MERGE_STORE : TEX_LV_MERGE_WHOLE);
+            }
             free(buf);
         }
     storage_rewritten(e, 0, &e->gpu_gen);

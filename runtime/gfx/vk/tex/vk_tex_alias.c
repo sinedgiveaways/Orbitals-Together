@@ -149,6 +149,7 @@ void alias_sync(Tex *e) {
     e->wseq = src->wseq;
     e->gpu_src = 1;
     n_alias_synced++;
+    lv_note(e, 16, TEX_LV_ALIAS);
     if (e->pub.mirrored) {   // the content is the alias's GPU write, newer than the storage bytes
         uint32_t now;
         vk_mem_changed(e->pub.addr, e->t.L.size, 0, &now);
@@ -177,6 +178,7 @@ Tex *entries_at(uint64_t addr) { return nvn_hm_get(&by_addr, &addr); }
 // storage images and alias copies (all ones) are left alone: what the GPU drew stays, as the console's memory keeps it.
 static void revived(Tex *e) {
     static volatile int32_t n_log;
+    e->n_revived++;
     if (!e->pub.mirrored || !e->pub.gpu_owned || !e->gpu_lv || e->gpu_lv == ~0u) return;
     log_limited(&n_log, "texture %#llx %ux%u fmt %#x levels %u: taken back at its address; the levels its last life's "
                 "copies wrote (%#x) are the storage's again", (unsigned long long)e->pub.addr, e->t.d.width,
@@ -212,6 +214,7 @@ Tex *entry_of(const tex_t *t) {
             if (src && alias_copy(e, src)) {
                 n_alias_copied++;
                 e->wseq = src->wseq, e->gpu_src = 1;
+                lv_note(e, 16, TEX_LV_ALIAS);
                 if (e->pub.mirrored) {   // the content is src's GPU render, newer than the storage bytes
                     vk_mem_changed(e->pub.addr, e->t.L.size, 0, &e->wgen);
                     e->uploaded = 1;
@@ -305,8 +308,24 @@ int vk_texture_capture_state(const tex_t *t, uint32_t recent) {
     return r;
 }
 
+void lv_note(Tex *e, unsigned nvn_level, uint8_t how) {
+    uint32_t f = (uint32_t)__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
+    for (unsigned lv = nvn_level < 16 ? nvn_level : 0; lv < 16; lv++) {
+        e->lv_how[lv] = how, e->lv_frame[lv] = f, e->lv_src[lv] = 0, e->lv_srclv[lv] = 0, e->lv_srchow[lv] = 0;
+        if (nvn_level < 16) break;
+    }
+}
+
 // levels: the NVN levels written, a bit each (all ones: any, as a render, clear or storage image may write).
+// how, src, src_level: for the dump's level history (lv_note); src is a copy's source image, or NULL.
+static void gpu_wrote_as(const tex_t *t, uint32_t levels, uintptr_t caller, uint8_t how, const VkTexImage *src,
+                         uint32_t src_level);
 static void gpu_wrote(const tex_t *t, uint32_t levels, uintptr_t caller) {
+    gpu_wrote_as(t, levels, caller, levels == ~0u ? TEX_LV_GPU : TEX_LV_LEVEL, NULL, 0);
+}
+
+static void gpu_wrote_as(const tex_t *t, uint32_t levels, uintptr_t caller, uint8_t how, const VkTexImage *src,
+                         uint32_t src_level) {
     if (!t || !t->mem) return;
     if (tracing((uintptr_t)t->mem)) {   // with the replay function that wrote it (copies, clears, render targets)
         // the caller as an offset in the executable (addr2line -f -e build/orbitals-together)
@@ -319,6 +338,17 @@ static void gpu_wrote(const tex_t *t, uint32_t levels, uintptr_t caller) {
     Tex *e = entry_of(t);
     if (e) {
         make_fresh(e);   // a partial render keeps what the storage held before
+        if (levels == ~0u) {
+            lv_note(e, 16, how);
+        } else {
+            unsigned lv = (unsigned)__builtin_ctz(levels);
+            lv_note(e, lv, how);
+            if (src && lv < 16) {   // pub is the first member of Tex
+                const Tex *s = (const Tex *)src;
+                e->lv_src[lv] = s->pub.addr, e->lv_srclv[lv] = (uint8_t)src_level;
+                e->lv_srchow[lv] = src_level < 16 ? s->lv_how[src_level] : 0;
+            }
+        }
         e->gpu_lv = e->pub.gpu_owned ? e->gpu_lv | levels : levels;
         e->pub.gpu_owned = 1;
         e->gpu_caller = caller - plat_exe_base();
@@ -341,6 +371,51 @@ void vk_texture_gpu_written(const tex_t *t) { gpu_wrote(t, ~0u, (uintptr_t)__bui
 
 void vk_texture_gpu_written_level(const tex_t *t, uint32_t level) {
     gpu_wrote(t, level < 32 ? 1u << level : ~0u, (uintptr_t)__builtin_return_address(0));
+}
+
+void vk_texture_copy_written_level(const tex_t *t, uint32_t level, const VkTexImage *src, uint32_t src_level) {
+    gpu_wrote_as(t, level < 32 ? 1u << level : ~0u, (uintptr_t)__builtin_return_address(0), TEX_LV_COPY, src, src_level);
+}
+
+// vk_dump: the level history of img (lv_note), one item per NVN level: <level><how>@f<frame>, a copy with its source
+// as <level>C<addr>:l<src level><its how>@f<frame>.
+void vk_texture_level_history(const VkTexImage *img, char *buf, size_t n) {
+    lock();
+    const Tex *e = (const Tex *)img;
+    unsigned nl = e->pub.levels + e->pub.drop;
+    int k = snprintf(buf, n, "revived %u gpu_lv %#x:", e->n_revived, e->gpu_lv);
+    for (unsigned lv = 0; lv < nl && lv < 16 && k > 0 && (size_t)k < n; lv++) {
+        uint8_t h = e->lv_how[lv];
+        if (h == TEX_LV_COPY)
+            k += snprintf(buf + k, n - (size_t)k, " %uC%llx:l%u%c@f%u", lv, (unsigned long long)e->lv_src[lv],
+                          e->lv_srclv[lv], e->lv_srchow[lv] ? e->lv_srchow[lv] : '-', e->lv_frame[lv]);
+        else
+            k += snprintf(buf + k, n - (size_t)k, " %u%c@f%u", lv, h ? h : '-', e->lv_frame[lv]);
+    }
+    unlock();
+}
+
+// vk_dump: NVN level `level` (layer 0) of img's storage as the image holds it (deswizzled blocks or texels), into a
+// malloc'd buffer; 0 when not mirrored or not readable.
+int vk_texture_storage_level(const VkTexImage *img, uint32_t level, uint8_t **out, size_t *size) {
+    *out = NULL, *size = 0;
+    lock();
+    const Tex *e = (const Tex *)img;
+    const nvn_texdesc *d = &e->t.d;
+    int ok = 0;
+    if (e->pub.mirrored && e->t.mem && level < (uint32_t)e->pub.levels + e->pub.drop && !nvn_tex_is_linear(d)) {
+        view_t v = {.set_levels = 1, .set_layers = 1, .base_level = (uint8_t)level};
+        NVNcopyRegion r = {.width = (int)mip(d->width, level), .height = d->target == 0 ? 1 : (int)mip(d->height, level),
+                           .depth = 1};
+        Region g;
+        if (region_of(&e->t, &v, &r, 0, 0, &g) && (*out = malloc(g.img))) {
+            ok = storage_texels(&e->t, &g, &r, *out, 0);
+            if (ok) *size = g.img;
+            else free(*out), *out = NULL;
+        }
+    }
+    unlock();
+    return ok;
 }
 
 void vk_texture_release(const tex_t *t) {

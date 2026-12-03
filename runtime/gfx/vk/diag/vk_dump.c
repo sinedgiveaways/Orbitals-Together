@@ -162,7 +162,7 @@ static Ent ents[MAX_ENTS];
 static int nents, ents_over, pass_draws;
 static struct { uint64_t fs; int draws; } over_fs[64];   // fragment shaders of the draws past MAX_ENTS
 static int n_over_fs;
-typedef struct { VkImage image; VkFormat format; uint32_t w, h, d, levels; int id, is2d; } Lut;
+typedef struct { VkImage image; VkFormat format; uint32_t w, h, d, levels; int id, is2d; const VkTexImage *t; } Lut;
 static Lut luts[MAX_LUTS];          // queued for the next pass end or dispatch
 static int nluts;
 static VkImage luts_done[MAX_LUTS];
@@ -177,7 +177,20 @@ static void queue_lut(const VkTexImage *t, int id, int wanted) {
     if (nluts_done >= MAX_LUTS - (wanted ? 0 : 16)) return;
     luts_done[nluts_done++] = t->image;
     luts[nluts++] = (Lut){t->image, t->format, t->width, t->height, t->type == VK_IMAGE_TYPE_3D ? t->depth : 1,
-                          t->levels ? t->levels : 1, id, t->type != VK_IMAGE_TYPE_3D};
+                          t->levels ? t->levels : 1, id, t->type != VK_IMAGE_TYPE_3D, t};
+}
+
+// A dumped BC texture's storage level beside the image's (<name>_storage.bin): where the image's level holds blocks
+// its storage also holds, the level came from the storage (upload or merge), not from a GPU copy.
+static void write_storage(const Lut *l, uint32_t lv, const char *name) {
+    uint8_t *p;
+    size_t n;
+    if (!l->t || !vk_texture_storage_level(l->t, lv + l->t->drop, &p, &n)) return;
+    char path[700];
+    snprintf(path, sizeof path, "%s/%s_storage.bin", dump_dir, name);
+    FILE *f = fopen(path, "wb");
+    if (f) fwrite(p, 1, n, f), fclose(f);
+    free(p);
 }
 
 // The uncompressed format of a BC format's block size, UNDEFINED for other formats: a BC texture is dumped as its raw
@@ -203,6 +216,7 @@ static void flush_luts(VkExec *ex, int n) {
                              : copy_out(ex, l->image, l->format, VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, l->w, l->h, l->d, name);
         fprintf(passes_f, "  %s tex %d -> %s.png%s%s\n", l->is2d ? "2D" : "3D", l->id, name, why ? " skipped: " : "",
                 why ? why : "");
+        if (bf && l->is2d) write_storage(l, 0, name);
         // A BC texture's smaller levels too (<name>_l<k>): the striped asteroid's base colour is clean at level 0
         // (dump-asteroid7, 03/12/2026) while the stains sit where the rock is sampled at a smaller level, which the
         // streaming's GPU copy wrote
@@ -213,6 +227,7 @@ static void flush_luts(VkExec *ex, int n) {
             const char *wl = copy_region(ex, l->image, bf, VK_IMAGE_ASPECT_COLOR_BIT, lv, 0, (VkOffset3D){0, 0, 0},
                                          (VkExtent3D){w, h, 1}, (w + 3) / 4, (h + 3) / 4, 1, nl);
             fprintf(passes_f, "  2D tex %d level %u -> %s.png%s%s\n", l->id, lv, nl, wl ? " skipped: " : "", wl ? wl : "");
+            write_storage(l, lv, nl);
         }
     }
     nluts = 0;
@@ -370,6 +385,11 @@ static void describe_bindings(Str *b, const VkExec *ex, const VkPipeInfo *info) 
             vk_texture_debug(t, &ups, &last, &wr);
             sp(b, " | addr %#llx image %p mirrored %d gpu_owned %d bound %d uploads %u last-check %d written-since %d",
                (unsigned long long)t->addr, (void *)t->image, t->mirrored, t->gpu_owned, t->bound, ups, last, wr);
+            if (t->levels > 1) {   // what last wrote each level (vk_tex_internal.h TEX_LV_*)
+                char hist[1024];
+                vk_texture_level_history(t, hist, sizeof hist);
+                sp(b, " | levels %s", hist);
+            }
             uint32_t g1, g0, go, gf;   // a 3D texture's guest memory now, against the image dumped as lut<id>
             if (t->type == VK_IMAGE_TYPE_3D && vk_texture_guest_words(t, &g1, &g0, &go, &gf))
                 sp(b, " | guest words ones %u zero %u other %u (first %#x)", g1, g0, go, gf);
