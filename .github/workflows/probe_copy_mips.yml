@@ -72,13 +72,23 @@ jobs:
         working-directory: pkg
         env:
           ORBITALS_MEMORY: ${{ matrix.memory }}
-          WINEDEBUG: -all
+          WINEDEBUG: err+all,fixme-all
           WINEPREFIX: ${{ runner.temp }}/wine
+          WINEDLLOVERRIDES: "mscoree,mshtml="
         run: |
-          set -o pipefail
-          wineboot -i >/dev/null 2>&1 || true
-          xvfb-run -a -s "-screen 0 1280x720x24" wine ./orbitals-together.exe --probe-vkexec 2>&1 | tee probe.txt
-          ls logs 2>/dev/null && tail -60 logs/*.log 2>/dev/null || true
+          wine --version
+          ls -la
+          xvfb-run -a wineboot -i 2>&1 | tail -20 || true
+          vulkaninfo --summary 2>&1 | sed -n '/Devices:/,$p' | head -20 || true
+          set +e
+          xvfb-run -a -s "-screen 0 1280x720x24" wine ./orbitals-together.exe --probe-vkexec > probe.txt 2>&1
+          rc=$?
+          set -e
+          tail -150 probe.txt
+          echo "exit code $rc"
+          for f in logs/*.log *.log; do [ -f "$f" ] && { echo "== $f"; tail -80 "$f"; }; done
+          grep -q "probe-vkexec: mip-copy part passed" probe.txt logs/*.log 2>/dev/null && echo "MIP-COPY PART PASSED"
+          exit $rc
       - if: always()
         uses: actions/upload-artifact@v4
         with:
