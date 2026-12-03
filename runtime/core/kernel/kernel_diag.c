@@ -506,6 +506,66 @@ static int thread_name(const RtThread *t, char *out, size_t cap) {
     return 0;
 }
 
+// The freeze of 03/12/2026 (crash1203): Foreground Worker #0 waits in Unreal 5.6's WaitUntilTaskCompletes
+// (main+0x6e5f0) on a PSO compile task that no thread runs, RenderThread 0 on that worker's render graph pass; neither
+// event was ever signalled. Whether the compile task waits on a prerequisite or sits in a queue nobody serves is in the
+// task object, which the stack holds (0x6e5f0 keeps its event at fp+0x18) and which exists only at the freeze. So for a
+// thread blocked STUCK_NS or more: its callee-saved registers, 16 words around each frame record and 0xc0 bytes of each
+// heap object one of those words points at (once each, OBJ_MAX in all).
+#define STUCK_NS 30000000000ll
+#define OBJ_MAX 400
+static uint64_t g_objs[OBJ_MAX];
+static int g_nobj;
+
+static int heap_ptr(uint64_t p) {   // guest heap and stacks: below the modules (main at 0x7000000000)
+    return p >= 0x400000000ull && p < 0x7000000000ull && !(p & 7) && plat_mem_readable(p, 0xc0);
+}
+
+static void words_line(const char *what, uint64_t a, int n) {
+    for (int i = 0; i < n; i += 8) {
+        const uint64_t *w = (const uint64_t *)(uintptr_t)(a + 8 * (uint64_t)i);
+        char line[220];
+        int k = snprintf(line, sizeof line, "      %s %#llx:", what, (unsigned long long)(a + 8 * (uint64_t)i));
+        for (int j = 0; j < 8 && i + j < n; j++) k += snprintf(line + k, sizeof line - (size_t)k, " %016llx", (unsigned long long)w[j]);
+        rt_logf("%s\n", line);
+    }
+}
+
+static void objects_of(uint64_t a, int n) {
+    const uint64_t *w = (const uint64_t *)(uintptr_t)a;
+    for (int i = 0; i < n && g_nobj < OBJ_MAX; i++) {
+        uint64_t p = w[i];
+        if (!heap_ptr(p)) continue;
+        int seen = 0;
+        for (int k = 0; k < g_nobj && !seen; k++) seen = g_objs[k] == p;
+        if (seen) continue;
+        g_objs[g_nobj++] = p;
+        words_line("obj", p, 24);
+    }
+}
+
+static void stuck_detail(const RtThread *t, const Cpu *c) {
+    rt_logf("    x19..x28: %016llx %016llx %016llx %016llx %016llx %016llx %016llx %016llx %016llx %016llx\n",
+            (unsigned long long)c->x[19], (unsigned long long)c->x[20], (unsigned long long)c->x[21],
+            (unsigned long long)c->x[22], (unsigned long long)c->x[23], (unsigned long long)c->x[24],
+            (unsigned long long)c->x[25], (unsigned long long)c->x[26], (unsigned long long)c->x[27],
+            (unsigned long long)c->x[28]);
+    uint64_t regs[10];
+    for (int i = 0; i < 10; i++) regs[i] = c->x[19 + i];
+    objects_of((uint64_t)(uintptr_t)regs, 10);
+    uint64_t fp = c->x[29];
+    char d[160];
+    for (int f = 0; f < 12 && fp && !(fp & 7) && plat_mem_readable(fp - 0x40, 0x80); f++) {
+        uint64_t next = *(const uint64_t *)(uintptr_t)fp, lr = *(const uint64_t *)(uintptr_t)(fp + 8);
+        rt_logf("    frame %2d at fp %#llx (returns to %s):\n", f, (unsigned long long)fp, ldr_describe(lr, d, sizeof d));
+        words_line("fp-0x40", fp - 0x40, 16);
+        objects_of(fp - 0x40, 16);
+        if (next <= fp || next - fp > (64u << 20)) break;
+        fp = next;
+    }
+    (void)t;
+}
+
 void kern_threads_dump(void) {
     static const char *const wk[] = {"running or ready", "waiting on a mutex", "waiting on a condition variable",
                                      "waiting on an address", "waiting on handles"};
@@ -533,6 +593,17 @@ void kern_threads_dump(void) {
             if (next <= fp || next - fp > (64u << 20)) break;
             fp = next;
         }
+    }
+    // the stuck threads' frames and objects after the list, so the list itself stays as short as before
+    g_nobj = 0;
+    n = 0;
+    for (RtThread *t = g_all; t && n < 256; t = t->all, n++) {
+        if (t->exited || t->wkind != W_CONDVAR || (int64_t)(kern_now_ns() - t->wait_ns) < STUCK_NS) continue;
+        char name[40] = "";
+        if (!thread_name(t, name, sizeof name)) snprintf(name, sizeof name, "?");
+        rt_logf("  stuck thread %#x \"%s\" (waiting %.1f s): registers, frames and the objects they point at\n",
+                t->handle, name, (kern_now_ns() - t->wait_ns) / 1e9);
+        stuck_detail(t, t->cur ? t->cur : t->cpu);
     }
     if (locked) plat_mutex_unlock(&G);
 }
