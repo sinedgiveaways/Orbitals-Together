@@ -6,6 +6,8 @@
 // drift7). Copies split and resume rendering with LOAD, so they observe the just-recorded draw; the passes those splits
 // end copy no targets (the snapshots stand for them). ORBITALS_DUMP_DRAWS_RECT=x,y,w,h copies only that rectangle of the
 // target, so the DRAW_CAP snapshots of a long run (the race's particles, ~120 draws) fit in INFLIGHT_CAP.
+// ORBITALS_DUMP_DRAWS_TARGET=<0-7> (default 0) copies that colour target instead of the first: the striped asteroid
+// (03/12/2026) is in t3, the G-buffer's base colour, while t0 of that pass is black there (draw_<n>_t<k>_....png).
 // Each selected draw also copies its buffer textures (up to 64 KiB each; Niagara's particle and ribbon data): the GPU's
 // bytes to drawbuf_<n>_<stage>_c<slot>_<offset>_f<nvn format>_<texels>.bin, the first dwords to drawbufs.txt
 // (vk_dump_buf.c buf_copy_named). Colony fire of 25/11/2026: an arc ribbon writes 40000 where the scene holds a few units;
@@ -26,6 +28,7 @@
 static int draw_lo = -1, draw_hi = -1; // ORBITALS_DUMP_DRAWS=<from>-<to>: passes copied after every draw (-1: none)
 static uint32_t draw_rect[4];          // ORBITALS_DUMP_DRAWS_RECT: x, y, w, h of the snapshots (w 0: the whole target)
 static int draw_n;                     // snapshots in the selected run
+static int draw_target;                // ORBITALS_DUMP_DRAWS_TARGET: the colour target copied (0-7)
 static uint64_t draw_fs[16];           // or the pass that draws with one of these fragment shaders (none: ndraw_fs 0)
 static int ndraw_fs;
 static int draw_run_on;                // latched through replay's splits of the selected pass
@@ -49,6 +52,8 @@ void draws_init(void) {
     const char *dr = cfg_get("ORBITALS_DUMP_DRAWS_RECT");
     if (dr && sscanf(dr, "%u,%u,%u,%u", &draw_rect[0], &draw_rect[1], &draw_rect[2], &draw_rect[3]) != 4) draw_rect[2] = 0;
     if (!draw_rect[3]) draw_rect[2] = 0;
+    const char *dt = cfg_get("ORBITALS_DUMP_DRAWS_TARGET");
+    draw_target = dt && *dt >= '0' && *dt <= '7' && !dt[1] ? *dt - '0' : 0;
 }
 
 void draws_reset(void) { draw_n = draw_run_on = 0; }
@@ -192,7 +197,7 @@ void vk_dump_draw_after(VkExec *ex) {
         plat_mutex_unlock(&rec_lock);
         pend_args.kind = NULL;
     }
-    const VkExecTarget *t = &ex->color[0];
+    const VkExecTarget *t = &ex->color[draw_target];
     if (!t->image || t->samples > 1 || t->is3d) {
         vk_exec_inline_end(reopen);
         return;
@@ -204,7 +209,7 @@ void vk_dump_draw_after(VkExec *ex) {
         h = draw_rect[3] < t->height - y ? draw_rect[3] : t->height - y;
     }
     char fn[16], name[160];
-    snprintf(name, sizeof name, "draw_%03d_t0_%ux%u_%d_%s", n, w, h, (int)t->format, fmt_name(t->format, fn));
+    snprintf(name, sizeof name, "draw_%03d_t%d_%ux%u_%d_%s", n, draw_target, w, h, (int)t->format, fmt_name(t->format, fn));
     const char *why = copy_region(ex, t->image, t->format, t->aspect, t->level, t->base_layer,
                                   (VkOffset3D){(int32_t)x, (int32_t)y, 0}, (VkExtent3D){w, h, 1}, w, h, 1, name);
     plat_mutex_lock(&rec_lock);
