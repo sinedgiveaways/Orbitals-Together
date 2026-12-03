@@ -245,8 +245,10 @@ void vk_write_texels(const tex_t *t, const view_t *v, const NVNcopyRegion *r, co
 // A mirrored texture the GPU rendered into holds its texels in its image only; its storage keeps what the CPU last put
 // there. The game may still read that storage with the CPU: TotK moves its generated grass maps between pools with
 // memcpy once the GPU is done, and the copy then carried zeros. Such a read writes the image back first.
-// A level (all layers) the CPU wrote some page of since the GPU's write (gpu_gen).
-static int level_cpu_written(const Tex *e, unsigned nl) {
+// A level (all layers) the CPU wrote some page of since the page generation `since`.
+static int level_cpu_written_since(const Tex *e, unsigned nl, uint32_t since);
+static int level_cpu_written(const Tex *e, unsigned nl) { return level_cpu_written_since(e, nl, e->gpu_gen); }
+static int level_cpu_written_since(const Tex *e, unsigned nl, uint32_t since) {
     const nvn_texdesc *d = &e->t.d;
     unsigned total = e->pub.levels + e->pub.drop, layers = d->target == NVN_TEXTURE_TARGET_3D ? 1 : e->pub.layers;
     uint64_t lsz = layers > 1 && e->t.L.layer_size ? e->t.L.layer_size : e->t.L.size;
@@ -254,7 +256,7 @@ static int level_cpu_written(const Tex *e, unsigned nl) {
     if (b <= a) return 1;   // no layout for it: as written, left alone
     for (unsigned ly = 0; ly < layers; ly++) {
         uint64_t pages;
-        if (vk_mem_cpu_pages(e->pub.addr + ly * lsz + a, b - a, e->gpu_gen, &pages)) return 1;
+        if (vk_mem_cpu_pages(e->pub.addr + ly * lsz + a, b - a, since, &pages)) return 1;
     }
     return 0;
 }
@@ -468,3 +470,163 @@ void vk_texture_write_back_small(uint64_t fence) {
     unlock();
 }
 
+
+// ---------------------------------------------------------------- GPU copies reach the storage, as on the console
+// On the console a GPU copy into a texture writes its memory; here it writes the Vulkan image only, and the storage of
+// the level keeps what was there before. Whatever the game's CPU then does with that memory (Unreal's mip streaming
+// rewrites a texture with the levels below the new top one read back from it, and may copy a texture's memory on)
+// carried those old bytes, each path a different glitch: the asteroids' base colours in another texture's blocks
+// (dump-asteroid9/10, 03/12/2026), the rest still seen after 2d828ee and 5846800 fixed two of the paths. So a copy into
+// a mip chain (CopyTextureToTexture, CopyBufferToTexture) also copies the written level into a host buffer in the
+// same command buffer, and once its fence is done a thread of its own ("vk level wb") puts the texels into the storage
+// in the console's layout. Skipped when the level's newest GPU write is a later one (lv_seq: that one comes back itself) or
+// when the CPU wrote a whole page of the level since the copy (newer than the GPU's bytes, as on the console where the
+// CPU write lands after the GPU's). The level's hash is kept (lv_hash): the game writing the same bytes again is not
+// merged in. Off the game and replay threads; the readback and the swizzle cost the copied bytes once (a 1024x1024
+// BC1 stream-in copies 40-170 KiB). Single-level textures (render targets copied each frame) are left to the CPU-read
+// write-back (vk_texture_write_back) as before.
+#define LWB_MAX (16ull << 20)   // larger levels are left to the CPU-read write-back
+typedef struct LevelWb {
+    TexKey key;
+    VkImage image;
+    unsigned level;      // NVN level
+    uint32_t gen;        // the texture's gpu_gen when the copy was recorded
+    uint64_t seq;        // lv_seq[level] then
+    tex_t t;
+    Region g;
+    NVNcopyRegion r;
+    VkBuffer buf;
+    VmaAllocation alloc;
+    uint8_t *map;
+    struct LevelWb *next;
+} LevelWb;
+
+static volatile int64_t lwb_n, lwb_bytes, lwb_skip_cpu, lwb_skip_newer;
+
+// The CPU wrote a whole page of the level (all layers) since gen. Pages a neighbouring level shares do not count:
+// this write-back of the neighbour may have stamped them.
+static int level_cpu_wrote_pages(const Tex *e, unsigned nl, uint32_t gen) {
+    const nvn_texdesc *d = &e->t.d;
+    unsigned total = e->pub.levels + e->pub.drop, layers = d->target == NVN_TEXTURE_TARGET_3D ? 1 : e->pub.layers;
+    uint64_t lsz = layers > 1 && e->t.L.layer_size ? e->t.L.layer_size : e->t.L.size;
+    uint64_t a = nvn_tex_level_offset(d, nl), b = nl + 1 < total ? nvn_tex_level_offset(d, nl + 1) : lsz;
+    for (unsigned ly = 0; ly < layers; ly++) {
+        uint64_t pa = (e->pub.addr + ly * lsz + a + 0xfff) & ~0xfffull, pb = (e->pub.addr + ly * lsz + b) & ~0xfffull, p;
+        if (pb > pa && vk_mem_cpu_pages(pa, pb - pa, gen, &p)) return 1;
+    }
+    return 0;
+}
+
+// The completion thread hands the jobs to a thread of their own: its callbacks run before it advances the done value
+// (vk_sync.c completion_main), and a thread waiting on a fence under the texture lock would wait for ever on a
+// callback that waits for that lock.
+static PlatMutex lwb_lock = PLAT_MUTEX_INIT;
+static PlatCond lwb_cv = PLAT_COND_INIT;
+static LevelWb *lwb_head, *lwb_tail;
+static PlatOnce lwb_once = PLAT_ONCE_INIT;
+
+static void lwb_apply(LevelWb *j);
+
+static void lwb_main(void *arg) {
+    (void)arg;
+    for (;;) {
+        plat_mutex_lock(&lwb_lock);
+        while (!lwb_head) plat_cond_wait(&lwb_cv, &lwb_lock);
+        LevelWb *j = lwb_head;
+        lwb_head = j->next;
+        if (!lwb_head) lwb_tail = NULL;
+        plat_mutex_unlock(&lwb_lock);
+        lwb_apply(j);
+    }
+}
+
+static void lwb_start(void *arg) {
+    (void)arg;
+    if (!plat_thread_spawn(lwb_main, NULL, "vk level wb", 0)) rt_fatal("vk: cannot start the level write-back thread");
+}
+
+static void lwb_ready(void *arg) {   // completion thread: the fence is done
+    LevelWb *j = arg;
+    j->next = NULL;
+    plat_mutex_lock(&lwb_lock);
+    if (lwb_tail) lwb_tail->next = j;
+    else lwb_head = j;
+    lwb_tail = j;
+    plat_cond_signal(&lwb_cv);
+    plat_mutex_unlock(&lwb_lock);
+}
+
+static void lwb_apply(LevelWb *j) {
+    lock();
+    Tex *e = nvn_hm_get(&by_key, &j->key);
+    int ok = e && e->pub.image == j->image && !e->released && e->t.mem == j->t.mem;
+    if (ok && e->lv_seq[j->level] != j->seq) ok = 0, plat_inc64(&lwb_skip_newer);
+    else if (ok && level_cpu_wrote_pages(e, j->level, j->gen)) ok = 0, plat_inc64(&lwb_skip_cpu);
+    int64_t n = 0;
+    if (ok) {
+        storage_texels(&e->t, &j->g, &j->r, j->map, 1);
+        e->lv_hash[j->level] = level_hash(e, j->level);
+        plat_add64(&lwb_bytes, (int64_t)(j->g.img * (size_t)j->g.nz));
+        n = plat_inc64(&lwb_n);
+    }
+    unlock();
+    vmaDestroyBuffer(vk_ctx()->vma, j->buf, j->alloc);
+    free(j);
+    if (n == 1 || n % 4000 == 0)   // one write-back thread: no two lines at once
+        rt_log("vk: GPU-copied texture levels put into their storage: %lld (%.1f MiB); skipped %lld the CPU rewrote "
+               "since, %lld a later GPU write replaced", (long long)n, (double)__atomic_load_n(&lwb_bytes, __ATOMIC_RELAXED) / 1048576.0,
+               (long long)__atomic_load_n(&lwb_skip_cpu, __ATOMIC_RELAXED),
+               (long long)__atomic_load_n(&lwb_skip_newer, __ATOMIC_RELAXED));
+}
+
+int vk_texture_level_writeback(VkCommandBuffer cb, uint64_t fence, const tex_t *t, uint32_t nl) {
+    if (!cb || !t || !t->mem) return 0;
+    lock();
+    Tex *e = entry_of(t);
+    const nvn_texdesc *d = e ? &e->t.d : NULL;
+    if (!e || !e->pub.mirrored || !e->pub.image || e->released || e->pub.levels < 2 || nl >= 16 || nl < e->pub.drop ||
+        nl >= (uint32_t)e->pub.levels + e->pub.drop || e->pub.samples > 1 || e->f.depth || e->f.stencil ||
+        e->f.vk != e->f.ideal || e->f.expand_rgb || e->f.astc_bw || e->f.chan[0] || e->sparse ||
+        !(e->pub.aspect & VK_IMAGE_ASPECT_COLOR_BIT)) {
+        unlock();
+        return 0;
+    }
+    int is3d = d->target == NVN_TEXTURE_TARGET_3D;
+    uint32_t layers = is3d ? 1 : e->pub.layers;
+    view_t v = {.set_levels = 1, .set_layers = 1, .base_level = (uint8_t)nl};
+    NVNcopyRegion r = {.width = (int)mip(d->width, nl), .height = d->target == 0 ? 1 : (int)mip(d->height, nl),
+                       .depth = is3d ? (int)mip(d->depth, nl) : (int)layers};
+    Region g;
+    if (!region_of(&e->t, &v, &r, 0, 0, &g) || g.img * (size_t)g.nz > LWB_MAX) {
+        unlock();
+        return 0;
+    }
+    LevelWb *j = calloc(1, sizeof *j);
+    if (!j) rt_fatal("vk: out of memory for a texture level write-back");
+    VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = g.img * (size_t)g.nz,
+                             .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO,
+                                  .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT};
+    VmaAllocationInfo info;
+    if (vmaCreateBuffer(vk_ctx()->vma, &bi, &ai, &j->buf, &j->alloc, &info) != VK_SUCCESS || !info.pMappedData) {
+        free(j);
+        unlock();
+        return 0;
+    }
+    j->key = e->key, j->image = e->pub.image, j->level = nl, j->gen = e->gpu_gen, j->seq = e->lv_seq[nl];
+    j->t = e->t, j->g = g, j->r = r, j->map = info.pMappedData;
+    uint32_t il = nl - e->pub.drop;   // image level
+    VkBufferImageCopy c = {
+        .bufferRowLength = (uint32_t)(g.wb / (size_t)g.bpb) * (uint32_t)g.bw,
+        .bufferImageHeight = (uint32_t)g.hb * (uint32_t)g.bh,
+        .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, il, 0, is3d ? 1 : layers},
+        .imageExtent = {mip(e->pub.width, il), mip(e->pub.height, il), is3d ? mip(e->pub.depth, il) : 1}};
+    unlock();
+    barrier(cb, ALL_RW, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+    vkCmdCopyImageToBuffer(cb, j->image, VK_IMAGE_LAYOUT_GENERAL, j->buf, 1, &c);
+    barrier(cb, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_HOST_BIT,
+            VK_ACCESS_2_HOST_READ_BIT);
+    plat_once(&lwb_once, lwb_start, NULL);
+    vk_completion_add(fence, lwb_ready, j);
+    return 1;
+}

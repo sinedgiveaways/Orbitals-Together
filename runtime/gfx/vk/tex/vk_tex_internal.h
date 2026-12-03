@@ -66,6 +66,7 @@ typedef struct Tex {
     // 0 none. merge_cpu_writes keeps the GPU's texels when the CPU "rewrote" the level with exactly those bytes
     // (vk_tex_upload.c level_hash).
     uint64_t lv_hash[16];
+    uint64_t lv_seq[16];          // per NVN level: gpu_seq of the newest GPU write that named it (vk_texture_level_writeback)
 } Tex;
 uint64_t level_hash(const Tex *e, unsigned nvn_level);   // vk_tex_upload.c; 0 when not kept for this texture
 

@@ -362,6 +362,8 @@ static void gpu_wrote_as(const tex_t *t, uint32_t levels, uintptr_t caller, uint
             e->gpu_dirty = 1;
             storage_rewritten(e, 0, &e->gpu_gen);   // CPU writes up to here are older than this render
             e->gpu_seq = ++gpu_writes;
+            for (unsigned lv = 0; lv < 16; lv++)
+                if (levels >> lv & 1) e->lv_seq[lv] = e->gpu_seq;
             e->gpu_fence = vk_exec_recording_fence();
             if (wb_at_fence(&e->t.d, e->t.L.size)) __atomic_store_n(&small_pending, 1, __ATOMIC_RELEASE);
             own_add(e);

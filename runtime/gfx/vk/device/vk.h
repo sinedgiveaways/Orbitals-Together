@@ -491,6 +491,9 @@ void vk_texture_gpu_written_level(const tex_t *t, uint32_t level);   // a copy i
 // the same for a texture-to-texture copy, with its source image and NVN level (the dump's level history)
 void vk_texture_copy_written_level(const tex_t *t, uint32_t level, const VkTexImage *src, uint32_t src_level);
 void vk_texture_level_history(const VkTexImage *img, char *buf, size_t n);   // vk_dump: what last wrote each level
+// After a copy into NVN level `level` of t recorded in cb: the level's texels go into t's storage once fence is done,
+// as the console's copy writes memory (vk_tex_texel.c). 1 when queued (cb got a readback), 0 when not for t.
+int vk_texture_level_writeback(VkCommandBuffer cb, uint64_t fence, const tex_t *t, uint32_t level);
 int vk_texture_storage_level(const VkTexImage *img, uint32_t level, uint8_t **out, size_t *size);   // vk_dump
 // runtime/gfx/cap: of the live image of t, if any (none is made): VK_TEXCAP_GPU its content is what the GPU wrote,
 // VK_TEXCAP_RECENT a draw sampled it within the last `recent` submissions, VK_TEXCAP_SPARSE it is a Vulkan sparse image
