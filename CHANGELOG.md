@@ -5,6 +5,35 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.1] - 2026-12-04
+
+Fixes to 0.6.0's VRAM mirror checks and to the setup's shader step. Runs on 0.6.0's game files: the start screen runs
+the shader step again at the first start (the shaders are translated again, the compiled ones are kept).
+
+### Changes
+
+- The VRAM mirror no longer misses a CPU write that lands during its write-backs when two written ranges share a byte,
+  or when the CPU puts a byte back to its earlier value: the check compares guest memory with what the write-backs
+  alone left there.
+- A texture write-back over more than 64 ranges (a texture array's layers) no longer takes a CPU write between two of
+  them for its own: the ranges stay apart.
+- The setup no longer reports the game ready when no shader compiled: the shader step fails when no program gives
+  valid SPIR-V, and a program whose compile failed is compiled again at the next setup instead of staying failed.
+  0.5.0 had this too.
+
+### Tested
+
+- Played by the owner (04/12/2026) on the build before this tag (PR #3): no problem in the engine room with both
+  players.
+- The write-back checks run on a fake guest memory with the functions themselves: 22 of 22; 0.6.0's version of the
+  mirror check fails 5 of them. The shader step's exit codes and its cache, with the translation faked: 10 of 10.
+- `pytest`: 126 passed, 11 skipped.
+
+### Known issues
+
+- The rare freeze "GameThread timed out waiting for RenderThread" of 0.6.0 is still there. If it happens, wait until
+  the game closes and attach `logs/orbitals.log`.
+
 ## [0.6.0] - 2026-12-04
 
 Graphics fixes: no more stains on the asteroids, no more streaming glitches on other objects, and no more triangles

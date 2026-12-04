@@ -90,7 +90,7 @@ def shaders(exefs: Path, romfs: Path, game: Path, work: Path, glslc: str, jobs: 
     while True:
         try:
             run([sys.executable, str(ROOT / "tools/shaders/translate.py"), "--shaders", str(sh), *extra,
-                 "--out", str(game / "spirv"), "--glslc", glslc, "--no-validate", "--progress", "--jobs", str(jobs),
+                 "--out", str(game / "spirv"), "--glslc", glslc, "--no-validate", "--require-valid", "--progress", "--jobs", str(jobs),
                  "--spec", str(spec)], env=tool_env(glslc), progress_prefix="progress")  # fmt: skip
             break
         except Failed as e:

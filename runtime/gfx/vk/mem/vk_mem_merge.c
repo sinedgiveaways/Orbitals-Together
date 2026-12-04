@@ -32,6 +32,8 @@ static int cpu_wins(void) {
     return RT_KNOB_ON(m);
 }
 
+int merge_cpu_wins(void) { return cpu_wins(); }
+
 // The bytes of [lo, hi) of r's shadow, or NULL past MERGE_MAX (s_nobase counts them).
 uint8_t *merge_base(const PoolRec *r, uint64_t lo, uint64_t hi) {
     if (!r || !r->smap || lo < r->import_lo || hi > r->import_hi || hi - lo > MERGE_MAX) return NULL;

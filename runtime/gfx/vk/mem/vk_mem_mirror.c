@@ -530,32 +530,30 @@ static void wm_before(uint64_t lo, uint64_t hi, void *arg) {
 }
 
 // vk_mem_host_wb_end_check's question for a page written during the copies: did a CPU write reach it? A page the merges
-// never wrote: yes. One they wrote: any byte away from its snapshot that no merge wrote there (the GPU changed it: the
-// end bytes differ from the base).
+// never wrote: yes. One they wrote: guest memory away from what the merges alone left there, the snapshot with each
+// merge's bytes put in as merge_back wrote them (in wm_done's order, the bytes the GPU changed; with
+// ORBITALS_SHADOW_CPU_WINS only where the page still held the base). Every byte counts: one that two ranges both wrote
+// expects the later one's value, and a CPU write that puts a byte the merge wrote back to its earlier value differs from
+// what the mirror holds there (the merge's).
 static int wm_cpu_changed(uint64_t page, void *arg) {
     WmCtx *c = arg;
     WmPage *e = wm_find(c, page, 0);
     if (!e) return 1;
-    uint8_t g[0x1000];
+    uint8_t g[0x1000], x[0x1000];   // guest memory now; what the merges alone left
     mem_copy_out(g, page, sizeof g);
-    if (!memcmp(g, e->snap, sizeof g)) return 0;
-    uint8_t ours[0x1000];   // 1: a merge wrote the byte (to the end value v[x]), 2: more than one did
-    uint8_t v[0x1000];
-    memset(ours, 0, sizeof ours);
+    memcpy(x, e->snap, sizeof x);
+    int cw = merge_cpu_wins();
     for (int i = 0; i < c->f->n; i++) {
         const WmJob *j = &c->f->j[i];
         if (!j->ok || j->guest >= page + 0x1000 || j->guest + j->len <= page) continue;
         uint64_t a = j->guest > page ? j->guest : page, b = j->guest + j->len < page + 0x1000 ? j->guest + j->len : page + 0x1000;
         const uint8_t *s = j->map + wm_stage(j->len), *base = j->map;
-        for (uint64_t x = a; x < b; x++) {
-            uint64_t o = x - j->guest, k = x - page;
-            if (s[o] == base[o]) continue;
-            ours[k] = ours[k] ? 2 : 1, v[k] = s[o];
+        for (uint64_t y = a; y < b; y++) {
+            uint64_t o = y - j->guest, k = y - page;
+            if (s[o] != base[o] && (!cw || x[k] == base[o])) x[k] = s[o];
         }
     }
-    for (int k = 0; k < 0x1000; k++)
-        if (g[k] != e->snap[k] && !(ours[k] == 2 || (ours[k] == 1 && g[k] == v[k]))) return 1;
-    return 0;
+    return memcmp(g, x, sizeof g) != 0;
 }
 
 static void wm_done(void *arg) {   // completion thread: the submission's copies are in; the GPU's bytes to guest memory

@@ -65,6 +65,9 @@ def translator_hash(spec: Path = SPEC) -> str:
     return h.hexdigest()
 
 
+COMPILER_VERDICTS = ("glslc:", "spirv-val:")  # compile_check's failures, as opposed to the translator's
+
+
 def work(job: tuple[str, str, str, str, bool, str]) -> tuple[str, str]:
     """(sha1, 'ok' or the reason it failed)."""
     sha, stage, shaders, out, full, th = job
@@ -78,7 +81,11 @@ def work(job: tuple[str, str, str, str, bool, str]) -> tuple[str, str]:
     if not full and done.exists():
         # "<translator hash>\n<verdict>[\n<GLSL sha256>]": verdicts are one line; files of older passes have no sum
         prev_th, why, prev_sum = (done.read_text().split("\n") + [""])[:3]
-        if prev_th == th and (why != "ok" or Path(out, f"{key}.spv").exists()):
+        # A compiler verdict is not kept: glslc may have failed for the machine's sake (a DLL, memory), and a setup run
+        # again after that kept every program failed. The translator's own verdicts (unsupported, error) are its own.
+        if prev_th == th and (
+            (why == "ok" and Path(out, f"{key}.spv").exists()) or (why != "ok" and not why.startswith(COMPILER_VERDICTS))
+        ):
             return sha, why
     c1 = Path(shaders, f"{sha}.c1")
     why, glsl_sum = translate_one(
@@ -180,6 +187,8 @@ def main() -> None:
     ap.add_argument("--spec", type=Path, default=SPEC, help="the SM86 spec (sm86/spec/spec.py)")
     ap.add_argument("--glslc", default=GLSLC, help="the glslc to run (the player's setup ships its own)")
     ap.add_argument("--no-validate", action="store_true", help="no spirv-val: the player's setup ships none")
+    ap.add_argument("--require-valid", action="store_true",
+                    help="exit 1 when no program gives valid SPIR-V (the setup's shader step)")
     ap.add_argument("--progress", action="store_true", help="a line 'progress <done> <total>' every 100 programs")
     # Half the logical processors: the largest programs go first and glslc -O takes up to 0.75 GB on one of them with
     # the specialization constants (5.4 s); one per processor ended in the job's OOM at 6.7 GB (01/11/2026).
@@ -225,6 +234,12 @@ def main() -> None:
     print(f"{len(jobs)} programs: {ok} valid SPIR-V ({ok / max(1, len(jobs)):.1%})")
     for why, n in results.most_common(args.top):
         print(f"{n:>6}  {why}")
+    # Exit 0 with no valid program let the setup say the game was ready (a compile failure for each program, 0.5.0 too).
+    # Fails when the compiler made nothing of what it was given (any caller), and with --require-valid when nothing at
+    # all is valid; the runtime's background translation of a few dumped programs may have only unsupported ones.
+    compiled = sum(n for why, n in results.items() if why.startswith(COMPILER_VERDICTS))
+    if jobs and not ok and (compiled or args.require_valid):
+        sys.exit(f"no valid SPIR-V: {compiled} of {len(jobs)} programs failed to compile, the others to translate")
 
 
 if __name__ == "__main__":
