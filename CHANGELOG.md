@@ -5,6 +5,34 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.2] - 2026-12-04
+
+The setup's shader step no longer reports the game ready when shaders are missing. Runs on 0.6.1's game files: the
+start screen runs the shader step again at the first start (the shaders are translated again, the compiled ones are
+kept).
+
+### Changes
+
+- A compiler that fails without a message, or exits without writing a module, no longer counts as a success: a
+  compile is judged by its exit code and by the SPIR-V module it wrote.
+- An extraction that finds no shader now fails the setup instead of ending with 0 valid shaders.
+- A shader step where some programs did not compile is no longer marked done: the next start sets up again and
+  compiles only those again. When the same programs fail the same way twice in a row, the step is done, so the setup
+  does not run at every start.
+
+### Tested
+
+- Fake compilers and a faked translation (04/12/2026): a silent failure, an exit without a file, an error message and
+  a real module over an older one; an empty batch with and without the setup's option; first, repeated and fixed
+  compile failures: 15 of 15. The checks of 0.6.1's shader step still pass.
+- `pytest`: 126 passed, 11 skipped.
+- Not run in a real setup or in game before this tag.
+
+### Known issues
+
+- The rare freeze "GameThread timed out waiting for RenderThread" of 0.6.0 is still there. If it happens, wait until
+  the game closes and attach `logs/orbitals.log`.
+
 ## [0.6.1] - 2026-12-04
 
 Fixes to 0.6.0's VRAM mirror checks and to the setup's shader step. Runs on 0.6.0's game files: the start screen runs
