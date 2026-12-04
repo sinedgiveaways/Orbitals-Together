@@ -29,6 +29,7 @@ typedef struct {
     int vs_outs_all;                   // ORBITALS_VS_OUTS: 0 union of paired fragment inputs, 1 (all) all 32 output locations
     int dyn_vi, dyn_clamp, dyn_poly, dyn_blend_en, dyn_blend_eq, dyn_wmask, dyn_a2c;
     int f_logic_op, f_depth_clamp, f_fill_non_solid, f_dual_src;
+    int dyn_dbounds;                   // the depthBounds feature: DEPTH_BOUNDS and DEPTH_BOUNDS_TEST_ENABLE (core 1.3) dynamic
     int pv_last;                       // provokingVertexLast enabled: NVN's default is the last vertex
     VkShaderStageFlags sg32_stages;    // stages that accept requiredSubgroupSize = 32 (0: not available)
     VkDynamicState dyn[32];
@@ -184,8 +185,11 @@ typedef struct { char magic[8]; uint32_t version, rec_size; } KeysHeader;
 typedef struct {
     uint8_t vs[32], fs[32];            // gfx_shader_input_id of each stage; fs all zero with has_fs 0
     uint32_t has_fs, pad;
-    VkPipeState s;                     // vs, fs zero
+    // the VkPipeState it was built from, its first VK_PIPE_KEY_BYTES (the fields after them are dynamic state): vs, fs,
+    // mesh, gs zero. Bytes, not the struct, so the record keeps its size when VkPipeState grows there.
+    _Alignas(8) uint8_t s[VK_PIPE_KEY_BYTES];
 } KeyRec;
+_Static_assert(sizeof(KeyRec) == 504, "pipeline-keys.bin's record size: changing it drops every player's file");
 
 typedef struct {
     char path[PLAT_PATH_MAX * 2];

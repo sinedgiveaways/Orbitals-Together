@@ -76,9 +76,9 @@ typedef struct VkExec {
     float alpha_ref;                     // OP_ALPHA_REF: copied into the draw's VkPipeState when its alpha test is on
     int64_t copy_stride;                 // OP_COPY_STRIDE: row stride of buffer <-> texture copies (vk_exec_xfer.c)
     const dpool_t *tex_pool, *samp_pool; // OP_SET_TEX_POOL, OP_SET_SAMP_POOL
-    // Pipeline inputs. vk_exec.c writes depth_clamp (OP_DEPTH_CLAMP), raster_discard (OP_RASTER_DISCARD) and, at pass
-    // begin, color_fmt, depth_fmt and samples; vk_exec_draw.c owns every other field (shaders, prim, y_flip, state
-    // objects, vertex input).
+    // Pipeline inputs. vk_exec.c writes depth_clamp (OP_DEPTH_CLAMP), depth_bounds and depth_bounds_on
+    // (OP_DEPTH_BOUNDS), raster_discard (OP_RASTER_DISCARD) and, at pass begin, color_fmt, depth_fmt and samples;
+    // vk_exec_draw.c owns every other field (shaders, prim, y_flip, state objects, vertex input).
     VkPipeState pipe;
 
     // ---- the draw replay's slots (vk_draw_internal.h) (draws, binds, dispatch): left empty by vk_exec.c

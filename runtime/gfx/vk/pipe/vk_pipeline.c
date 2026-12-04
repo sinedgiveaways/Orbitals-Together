@@ -187,6 +187,10 @@ int ensure_init(void) {
     P.f_depth_clamp = f2.features.depthClamp;
     P.f_fill_non_solid = f2.features.fillModeNonSolid;
     P.f_dual_src = f2.features.dualSrcBlend;
+    // NVN's SetDepthBounds (Unreal's light culling, nvn_ext.c): both states dynamic, so pipelines do not depend on it.
+    // Without the feature the test cannot be on (VUID-VkPipelineDepthStencilStateCreateInfo-depthBoundsTestEnable-00598):
+    // fragments outside the range are drawn, as before, and vk_pipeline_set_dynamic says so once.
+    P.dyn_dbounds = f2.features.depthBounds;
 #define PROC(field, name) (P.field = (void *)vkGetDeviceProcAddr(c->device, name))
     PROC(push, "vkCmdPushDescriptorSetKHR");
     // Descriptor update templates (core 1.1; the push variant comes with VK_KHR_push_descriptor on 1.1): the driver
@@ -232,15 +236,19 @@ int ensure_init(void) {
     for (size_t i = 0; i < sizeof core / sizeof *core; i++) P.dyn[P.n_dyn++] = core[i];
     P.dyn[P.n_dyn++] = P.dyn_vi ? VK_DYNAMIC_STATE_VERTEX_INPUT_EXT : VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE;
     if (P.dyn_clamp) P.dyn[P.n_dyn++] = VK_DYNAMIC_STATE_DEPTH_CLAMP_ENABLE_EXT;
+    if (P.dyn_dbounds) {
+        P.dyn[P.n_dyn++] = VK_DYNAMIC_STATE_DEPTH_BOUNDS;
+        P.dyn[P.n_dyn++] = VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE;
+    }
     if (P.dyn_poly) P.dyn[P.n_dyn++] = VK_DYNAMIC_STATE_POLYGON_MODE_EXT;
     if (P.dyn_blend_en) P.dyn[P.n_dyn++] = VK_DYNAMIC_STATE_COLOR_BLEND_ENABLE_EXT;
     if (P.dyn_blend_eq) P.dyn[P.n_dyn++] = VK_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT;
     if (P.dyn_wmask) P.dyn[P.n_dyn++] = VK_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT;
     if (P.dyn_a2c) P.dyn[P.n_dyn++] = VK_DYNAMIC_STATE_ALPHA_TO_COVERAGE_ENABLE_EXT;
     cache_load(c);
-    rt_log("vk_pipeline: max push descriptors %u; dynamic vertex input %d, depth clamp %d, polygon mode %d, blend enable %d, "
-           "blend equation %d, write mask %d, alpha to coverage %d; cache %s",
-           P.max_push, P.dyn_vi, P.dyn_clamp, P.dyn_poly, P.dyn_blend_en, P.dyn_blend_eq, P.dyn_wmask, P.dyn_a2c,
+    rt_log("vk_pipeline: max push descriptors %u; dynamic vertex input %d, depth clamp %d, depth bounds %d, polygon mode %d, "
+           "blend enable %d, blend equation %d, write mask %d, alpha to coverage %d; cache %s",
+           P.max_push, P.dyn_vi, P.dyn_clamp, P.dyn_dbounds, P.dyn_poly, P.dyn_blend_en, P.dyn_blend_eq, P.dyn_wmask, P.dyn_a2c,
            P.cache_path[0] ? P.cache_path : "<memory only>");
     keys_open();
     plat_xchg32(&P.ready, 1);
@@ -439,6 +447,7 @@ static VkFormat target_format(int nvn_format, int *depth, int *stencil) {
 void vk_pipe_state_defaults(VkPipeState *s) {
     memset(s, 0, sizeof *s);
     s->samples = 1;
+    s->depth_bounds[1] = 1.0f;   // NVN's default: the test off, the range [0, 1]
     s->prim = NVN_DRAW_PRIMITIVE_TRIANGLES;
     for (int i = 0; i < 8; i++)
         s->blend[i] = (blend_st){(uint64_t)i, NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ZERO, NVN_BLEND_FUNC_ONE,
@@ -529,6 +538,12 @@ void vertex_input(const VkPipeState *s, VtxInput *v) {
 }
 
 int vk_pipeline_vertex_input_dynamic(void) { return ensure_init() && P.dyn_vi; }
+int vk_pipeline_depth_bounds_dynamic(void) { return ensure_init() && P.dyn_dbounds; }
+int vk_pipeline_dynamic_states(const VkDynamicState **dyn) {
+    if (!ensure_init()) return 0;
+    *dyn = P.dyn;
+    return (int)P.n_dyn;
+}
 
 PFN_vkCmdPushDescriptorSetKHR vk_pipeline_push_fn(void) { return ensure_init() ? P.push : NULL; }
 PFN_vkCmdPushDescriptorSetWithTemplateKHR vk_pipeline_push_tpl_fn(void) { return ensure_init() && P.tpl ? P.tpl_push : NULL; }
@@ -1152,6 +1167,16 @@ void vk_pipeline_set_dynamic(VkCommandBuffer cb, const VkPipeState *s) {
         rec_vertex_input(P.set_vi, cb, v.n_bind, v.b, v.n_attr, v.a);
     }
     if (P.dyn_clamp) rec_bool(P.set_clamp, cb, s->depth_clamp != 0);
+    // Both are set at every call: the pipelines list them dynamic, and a draw must have them set (VUID-vkCmdDraw-None-07836)
+    if (P.dyn_dbounds) {
+        vkCmdSetDepthBoundsTestEnable(cb, s->depth_bounds_on != 0);
+        vkCmdSetDepthBounds(cb, s->depth_bounds[0], s->depth_bounds[1]);
+    } else if (s->depth_bounds_on && (s->depth_bounds[0] > 0.0f || s->depth_bounds[1] < 1.0f)) {
+        static volatile int32_t said;
+        if (!__atomic_exchange_n(&said, 1, __ATOMIC_RELAXED))
+            rt_log("vk_pipeline: SetDepthBounds [%g, %g]: this GPU has no depthBounds feature: the test is not applied "
+                   "(fragments outside the range are kept)", s->depth_bounds[0], s->depth_bounds[1]);
+    }
     if (P.dyn_poly) rec_polygon_mode(P.set_poly, cb, polygon_mode(pl->mode));
     if (P.dyn_a2c) rec_bool((PFN_vkCmdSetDepthClampEnableEXT)P.set_a2c, cb, s->ms.a2c != 0);   // the same signature
     int n = target_count(s);
