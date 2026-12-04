@@ -5,6 +5,45 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.3] - 2026-12-04
+
+Two rendering fixes: the depth-bounds test the game asks for is now applied, and particle data at an unaligned address
+is read as the GPU last wrote it. Runs on 0.6.2's game files: no setup step runs again.
+
+### Changes
+
+- NVN's depth-bounds test (`SetDepthBounds`) is applied. It was logged and ignored, so fragments outside the requested
+  range were drawn. It is Vulkan dynamic state, so it builds no new pipelines and keeps `pipeline-keys.bin`. GPUs
+  without the `depthBounds` feature draw as before, and the log says so once.
+- A uniform texel buffer whose address is off the GPU's alignment (Niagara's particle data, about every other frame)
+  is now copied by the GPU at its place in the frame. Before, the CPU copied it when the frame was recorded: the copy
+  missed what the GPU had written there earlier in the frame and what the VRAM mirror held, and memory that is GPU-only
+  read zeros. `texel_gpu_copy = 0` in `orbitals.ini` restores the old copy. Every 300 frames with such reads, a log line
+  counts them, with the copies, their bytes and the zero views.
+- Views over the replay's transient copies are freed with their command buffer. Before, they could outlive the memory
+  they viewed.
+- `--probe-vkexec` no longer stops at exit with "Assertion failed: m_Pools.IsEmpty()" on a discrete GPU: the texture
+  pool is destroyed before the memory allocator. It gains a depth-bounds part and a texel-copy part.
+- `--probe-nvn` no longer crashes at start, and it now covers FenceSync. Both problems dated from 0.3.0.
+
+### Tested
+
+- RTX 4080, driver 616.92 (04/12/2026):
+  - `--probe-nvn` passed 817 checks.
+  - Every part of `--probe-vkexec` passed with 0 validation errors, including bounds [0.2, 0.3] over stored depths
+    of 0.25 and 0.75, and texel reads giving the GPU's B over the CPU's A, then C after a second GPU write, on a host
+    pool and on a physical one.
+- In game, same machine:
+  - With the GPU copy against the old CPU copy, 13,303 and 22,719 unaligned reads respectively, 0 zero views on
+    either side, and 24-30 fps on both.
+  - With the depth-bounds test, 7 minutes of play without a problem, at 23-30 fps.
+- `pytest`: 126 passed, 11 skipped.
+
+### Known issues
+
+- The rare freeze "GameThread timed out waiting for RenderThread" of 0.6.0 is still there. If it happens, wait until
+  the game closes and attach `logs/orbitals.log`.
+
 ## [0.6.2] - 2026-12-04
 
 The setup's shader step no longer reports the game ready when shaders are missing. Runs on 0.6.1's game files: the
