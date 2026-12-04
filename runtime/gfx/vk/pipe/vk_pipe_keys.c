@@ -60,9 +60,10 @@ static void rec_fill(KeyRec *r, const VkPipeState *s) {
     memset(r, 0, sizeof *r);
     memcpy(r->vs, gfx_shader_input_id(s->vs), 32);
     if (s->fs) memcpy(r->fs, gfx_shader_input_id(s->fs), 32), r->has_fs = 1;
-    r->s = *s;
-    r->s.vs = r->s.fs = r->s.mesh = r->s.gs = NULL;
-    r->s.prim_restart = 0;   // dynamic state: the same pipeline either way
+    VkPipeState t = *s;
+    t.vs = t.fs = t.mesh = t.gs = NULL;
+    t.prim_restart = 0;   // dynamic state: the same pipeline either way
+    memcpy(r->s, &t, sizeof r->s);   // the fields past VK_PIPE_KEY_BYTES (depth bounds) are dynamic state: not kept
 }
 
 // A pipeline was built for a draw: queue its record for the file. Caller holds P.lock.
@@ -728,7 +729,9 @@ void vk_pipeline_prewarm(void) {
             dropped++;
             continue;
         }
-        VkPipeState s = r[i].s;
+        VkPipeState s;
+        vk_pipe_state_defaults(&s);   // the dynamic fields past the record's bytes at NVN's defaults
+        memcpy(&s, r[i].s, sizeof r[i].s);
         // A vertex shader fed integer attributes was drawn as its integer-input variant, which the record names by
         // the base program (gfx_shader.c int_input_variant keeps the program key as its id): built from the base, the
         // pipeline paired float inputs with integer formats, the likely cause of RADV's crash in run49.

@@ -40,7 +40,7 @@ static const char *const r_names[] = {
     "CopyImage", "CopyImageToBuffer", "Dispatch", "DispatchIndirect", "Draw", "DrawIndexed", "DrawIndexedIndirect",
     "DrawIndexedIndirectCount", "DrawIndirect", "DrawIndirectCount", "EndQuery", "EndRendering", "FillBuffer",
     "PipelineBarrier2", "PushConstants", "ResetQueryPool", "ResolveImage", "SetBlendConstants", "SetCullMode",
-    "SetDepthBias", "SetDepthBiasEnable", "SetDepthCompareOp", "SetDepthTestEnable", "SetDepthWriteEnable",
+    "SetDepthBias", "SetDepthBiasEnable", "SetDepthBounds", "SetDepthBoundsTestEnable", "SetDepthCompareOp", "SetDepthTestEnable", "SetDepthWriteEnable",
     "SetFrontFace", "SetPrimitiveRestartEnable", "SetPrimitiveTopology", "SetRasterizerDiscardEnable",
     "SetScissorWithCount", "SetStencilCompareMask", "SetStencilOp", "SetStencilReference", "SetStencilTestEnable",
     "SetStencilWriteMask", "SetViewportWithCount", "WriteTimestamp", "WriteTimestamp2", "PushTpl", "Push",
@@ -284,6 +284,10 @@ FIXED(SetCullMode, (VkCommandBuffer cb, VkCullModeFlags m), (cb, m), VkCullModeF
 FIXED(SetDepthBias, (VkCommandBuffer cb, float c, float cl, float s), (cb, c, cl, s), float c, cl, s)
 #define PACK_SetDepthBiasEnable a->v = v
 FIXED(SetDepthBiasEnable, (VkCommandBuffer cb, VkBool32 v), (cb, v), VkBool32 v)
+#define PACK_SetDepthBounds *a = (A_SetDepthBounds){lo, hi}
+FIXED(SetDepthBounds, (VkCommandBuffer cb, float lo, float hi), (cb, lo, hi), float lo, hi)
+#define PACK_SetDepthBoundsTestEnable a->v = v
+FIXED(SetDepthBoundsTestEnable, (VkCommandBuffer cb, VkBool32 v), (cb, v), VkBool32 v)
 #define PACK_SetDepthCompareOp a->v = v
 FIXED(SetDepthCompareOp, (VkCommandBuffer cb, VkCompareOp v), (cb, v), VkCompareOp v)
 #define PACK_SetDepthTestEnable a->v = v
@@ -343,6 +347,8 @@ static void exec_packet(uint32_t op, void *p) {
     F(SetCullMode, a->v)
     F(SetDepthBias, a->c, a->cl, a->s)
     F(SetDepthBiasEnable, a->v)
+    F(SetDepthBounds, a->lo, a->hi)
+    F(SetDepthBoundsTestEnable, a->v)
     F(SetDepthCompareOp, a->v)
     F(SetDepthTestEnable, a->v)
     F(SetDepthWriteEnable, a->v)

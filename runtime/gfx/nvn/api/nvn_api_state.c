@@ -100,6 +100,13 @@ NVN_API(nvnCommandBufferSetDepthRanges) {
 }
 // void nvnCommandBufferSetDepthClamp / SetRenderEnable / SetRasterizerDiscard(NVNcommandBuffer *cmd, NVNboolean enable)
 NVN_API(nvnCommandBufferSetDepthClamp) { REC(cmd_of(c), OP_DEPTH_CLAMP, p_flag)->value = nvn_arg_bool(c, 1) != 0; }
+// void nvnCommandBufferSetDepthBounds(NVNcommandBuffer *cmd, NVNboolean enable, float min, float max): as on Maxwell, the
+// test is on the depth already stored in the attachment, not the fragment's. The replay carries it in VkPipeState to
+// vk_pipeline_set_dynamic (Vulkan dynamic state where the GPU has depthBounds). Unreal's light culling asks for ranges
+// like [7.14286e-05, 0.000357041]; before, the call was only logged and the range drawn without the test.
+NVN_API(nvnCommandBufferSetDepthBounds) {
+    *REC(cmd_of(c), OP_DEPTH_BOUNDS, p_depth_bounds) = (p_depth_bounds){nvn_arg_bool(c, 1) != 0, arg_s(c, 0), arg_s(c, 1)};
+}
 NVN_API(nvnCommandBufferSetRenderEnable) { REC(cmd_of(c), OP_RENDER_ENABLE, p_flag)->value = nvn_arg_bool(c, 1) != 0; }
 // Rasterizer discard runs vertex work without rasterising; with no transform feedback that equals not drawing.
 NVN_API(nvnCommandBufferSetRasterizerDiscard) { REC(cmd_of(c), OP_RASTER_DISCARD, p_flag)->value = nvn_arg_bool(c, 1) != 0; }

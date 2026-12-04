@@ -470,6 +470,13 @@ int vk_exec_state_op(VkExec *ex, uint32_t op, const void *a) {
     case OP_WAIT_EVENT: break;   // the order of the queues' work is nvn_qorder.c's, at submit
     case OP_FENCE_SYNC: break;   // nvnQueueSubmitCommands sets the sync to the submission's fence
     case OP_DEPTH_CLAMP: ex->pipe.depth_clamp = ((const p_flag *)a)->value != 0; break;
+    case OP_DEPTH_BOUNDS: {   // Vulkan wants the bounds in [0, 1] (without VK_EXT_depth_range_unrestricted), as NVN's are
+        const p_depth_bounds *b = a;
+        float lo = b->lo < 0.0f ? 0.0f : b->lo > 1.0f ? 1.0f : b->lo, hi = b->hi < 0.0f ? 0.0f : b->hi > 1.0f ? 1.0f : b->hi;
+        ex->pipe.depth_bounds_on = b->enable != 0;
+        ex->pipe.depth_bounds[0] = lo, ex->pipe.depth_bounds[1] = hi;
+        break;
+    }
     case OP_RASTER_DISCARD: ex->pipe.raster_discard = ((const p_flag *)a)->value != 0; break;
     case OP_PRIM_RESTART: ex->prim_restart = *(const p_prim_restart *)a; break;
     case OP_COPY_STRIDE: ex->copy_stride = ((const p_copy_stride *)a)->stride; break;

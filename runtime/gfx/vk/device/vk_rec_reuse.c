@@ -29,6 +29,7 @@ enum {
     SL_N_ = SL_PUSHC + 1,
 };
 _Static_assert(SL_N_ <= REC_SLOTS, "REC_SLOTS covers the slots");
+_Static_assert(R_PolygonMode < 64, "SL_OP holds a slot per single-valued dynamic state op");
 _Static_assert(R_Checkpoint < 64, "packet ops fit SL_OP");
 
 int rec_slots_on;
@@ -125,7 +126,7 @@ static void rec_slot_op(uint32_t op, const uint64_t *p, uint32_t words) {
     case R_EndRendering: set_slot(SL_RENDER, 0); break;
     case R_PushConstants: set_slot(SL_PUSHC, hpacket(op, p, words)); break;
     case R_SetBlendConstants: case R_SetCullMode: case R_SetDepthBias: case R_SetDepthBiasEnable: case R_SetDepthCompareOp:
-    case R_SetDepthTestEnable: case R_SetDepthWriteEnable: case R_SetFrontFace: case R_SetPrimitiveRestartEnable:
+    case R_SetDepthBounds: case R_SetDepthBoundsTestEnable: case R_SetDepthTestEnable: case R_SetDepthWriteEnable: case R_SetFrontFace: case R_SetPrimitiveRestartEnable:
     case R_SetPrimitiveTopology: case R_SetRasterizerDiscardEnable: case R_SetScissorWithCount:
     case R_SetStencilCompareMask: case R_SetStencilOp: case R_SetStencilReference: case R_SetStencilTestEnable:
     case R_SetStencilWriteMask: case R_SetViewportWithCount: case R_VertexInput: case R_PolygonMode:
@@ -158,7 +159,7 @@ static int allowed(uint32_t op) {
     case R_BindPipeline: case R_BindVertexBuffers2: case R_BindIndexBuffer: case R_BindDescriptorSets: case R_Bool:
     case R_BlendEnable: case R_BlendEquation: case R_WriteMask: case R_SetBlendConstants: case R_SetCullMode:
     case R_SetDepthBias: case R_SetDepthBiasEnable: case R_SetDepthCompareOp: case R_SetDepthTestEnable:
-    case R_SetDepthWriteEnable: case R_SetFrontFace: case R_SetPrimitiveRestartEnable: case R_SetPrimitiveTopology:
+    case R_SetDepthBounds: case R_SetDepthBoundsTestEnable: case R_SetDepthWriteEnable: case R_SetFrontFace: case R_SetPrimitiveRestartEnable: case R_SetPrimitiveTopology:
     case R_SetRasterizerDiscardEnable: case R_SetScissorWithCount: case R_SetStencilCompareMask: case R_SetStencilOp:
     case R_SetStencilReference: case R_SetStencilTestEnable: case R_SetStencilWriteMask: case R_SetViewportWithCount:
     case R_VertexInput: case R_PolygonMode: case R_Draw: case R_DrawIndexed: return 1;

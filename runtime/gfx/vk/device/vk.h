@@ -657,8 +657,14 @@ typedef struct VkPipeState {
                                            // otherwise (a mesh program alone sits in vs)
     const GfxShader *gs;                   // the program's geometry stage (sm86 glsl/geom.py), on triangle draws only;
                                            // NULL none (vk_exec_draw.c gs_for)
+    // Fields from here on are dynamic state only and stay out of pipeline-keys.bin: a KeyRec holds the
+    // VK_PIPE_KEY_BYTES before them, so the file of earlier versions stays valid (vk_pipe_keys.c).
+    float depth_bounds[2];                 // OP_DEPTH_BOUNDS: min, max of the stored depth the test keeps
+    uint8_t depth_bounds_on;               // OP_DEPTH_BOUNDS: the test is on (vk_pipeline_set_dynamic)
 } VkPipeState;
 _Static_assert(__builtin_offsetof(VkPipeState, blend) == 64, "alpha_ref must stay in the padding (KeyRec size)");
+#define VK_PIPE_KEY_BYTES __builtin_offsetof(VkPipeState, depth_bounds)
+_Static_assert(VK_PIPE_KEY_BYTES == 432, "KeyRec's state bytes: a change here changes pipeline-keys.bin (KEYS_VERSION)");
 void vk_pipe_state_defaults(VkPipeState *s);   // NVN defaults of every state object (shaders and formats left 0)
 enum { VK_PIPE_SUPPORT = GFX_RES_KINDS };      // VkPipeBinding.kind of the support buffer
 #define VK_PIPE_STAGE_NVN 0x80                 // VkPipeBinding.stage of a task or mesh binding: this | its NVN stage (6, 7)
@@ -719,12 +725,16 @@ int vk_mesh_cs_alloc(uint64_t fence, VkDeviceSize size, VkBuffer *buf, VkDeviceS
 VkPipeline vk_mesh_cs_compact_pipeline(VkPipelineLayout *layout);   // runtime/shaders/mesh_compact.comp
 // Records every dynamic state that VkPipeState determines, after binding a graphics pipeline: cull mode, front face,
 // topology, depth and stencil tests and ops, depth bias enable, rasterizer discard, vertex input, and, where the GPU
-// has them dynamic, depth clamp, polygon mode, blend enables, equations, write masks and alpha to coverage. The replay
+// has them dynamic, depth clamp, depth bounds (test enable and range), polygon mode, blend enables, equations, write
+// masks and alpha to coverage. The replay
 // sets the rest: vkCmdSetViewportWithCount, vkCmdSetScissorWithCount, depth bias, blend constants, stencil compare and
 // write masks and references; vertex buffers with vkCmdBindVertexBuffers2 (strides NULL when
 // vk_pipeline_vertex_input_dynamic(), else from VkPipeState.vstream).
 void vk_pipeline_set_dynamic(VkCommandBuffer cb, const VkPipeState *s);
 int vk_pipeline_vertex_input_dynamic(void);    // 1: vertex input is VK_EXT_vertex_input_dynamic_state
+int vk_pipeline_depth_bounds_dynamic(void);    // 1: the depthBounds feature: the test and its range are dynamic
+// The dynamic states every graphics pipeline of the replay lists (--probe-vkexec builds its own pipeline with them)
+int vk_pipeline_dynamic_states(const VkDynamicState **dyn);
 // What the bound state says of the shader of stage (GFX_STAGE_VS: attr_type from the vertex attribute formats;
 // GFX_STAGE_FS: out_type from the colour target formats).
 void vk_pipeline_answers(const VkPipeState *s, int stage, GfxShaderAnswers *a);

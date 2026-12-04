@@ -5,6 +5,7 @@
 // capture. Clear part: a hand-built op stream (SET_RT to an RGBA8 and a D32 texture, whole-target clears,
 // then scissored clears) through submit reads back exactly with read_texels. Rtstats part: ORBITALS_RTSTATS's rules on
 // cleared targets (test_rtstats). Target history part: which targets count as rendered recently (test_recent).
+// Depth bounds part: SetDepthBounds' test on the depth stored in a D32 attachment (test_depth_bounds).
 // Texel copy part: an unaligned uniform texel buffer read by a compute dispatch sees the GPU's writes (test_texel_gpu_copy).
 #include <math.h>
 #include <stdio.h>
@@ -13,6 +14,7 @@
 
 #include "cfg.h"
 #include "gfx.h"
+#include "hdr_fullscreen_spv.h"
 #include "host.h"
 #include "nvn_api.h"
 #include "nvn_tex.h"
@@ -22,6 +24,7 @@
 #include "vk_exec_internal.h"
 #include "platform/platform.h"
 #include "probe_texel_read_spv.h"
+#include "solid_spv.h"
 
 #define SUBMITS 100
 #define TAIL 10
@@ -728,6 +731,227 @@ static int test_rtstats(const GfxBackend *b, uint8_t *guest) {
     return 0;
 }
 
+// ---- depth bounds part: NVN's SetDepthBounds (nvn_api_state.c, OP_DEPTH_BOUNDS) as the replay applies it.
+// CPU: the op reaches the draw state (vk_exec_state_op), bounds clamped to [0, 1]. GPU: a D32 attachment holds 0.25 in
+// its left half and 0.75 in its right half (stored depth, cleared in the pass); a full-target triangle without depth test
+// writes magenta with vk_pipeline_set_dynamic's state, bounds [0.2, 0.3]: only the left half passes. With the test off
+// both halves pass. Every vkCmd* goes through the recorder thread (rec_begin, as vk_sync.c brackets the replay's parts),
+// and the sequence runs again in a second command buffer, where the state must be set anew. The pipeline lists the
+// replay's dynamic states (vk_pipeline_dynamic_states) except vertex input: the triangle has no attributes.
+#define DB_W 64
+#define DB_H 32
+#define DB_MAGENTA 0xffff00ffu   // solid.frag's (1, 0, 1, 1) in RGBA8, little-endian
+
+static int db_state_ops(void) {
+    static VkExec ex;
+    memset(&ex, 0, sizeof ex);
+    vk_pipe_state_defaults(&ex.pipe);
+    CHECK(!ex.pipe.depth_bounds_on && ex.pipe.depth_bounds[0] == 0.0f && ex.pipe.depth_bounds[1] == 1.0f,
+          "default depth bounds are {%d, %g, %g}, expected off, [0, 1]", ex.pipe.depth_bounds_on, ex.pipe.depth_bounds[0],
+          ex.pipe.depth_bounds[1]);
+    const p_depth_bounds game = {1, 7.14286e-05f, 0.000357041f}, wide = {1, -0.5f, 2.0f}, off = {0, 0.2f, 0.3f};
+    CHECK(vk_exec_state_op(&ex, OP_DEPTH_BOUNDS, &game) == 1, "OP_DEPTH_BOUNDS is not a state op of the replay");
+    CHECK(ex.pipe.depth_bounds_on && ex.pipe.depth_bounds[0] == game.lo && ex.pipe.depth_bounds[1] == game.hi,
+          "the game's range reached the draw state as {%d, %g, %g}", ex.pipe.depth_bounds_on, ex.pipe.depth_bounds[0],
+          ex.pipe.depth_bounds[1]);
+    vk_exec_state_op(&ex, OP_DEPTH_BOUNDS, &wide);
+    CHECK(ex.pipe.depth_bounds[0] == 0.0f && ex.pipe.depth_bounds[1] == 1.0f, "[-0.5, 2] was not clamped: [%g, %g]",
+          ex.pipe.depth_bounds[0], ex.pipe.depth_bounds[1]);
+    vk_exec_state_op(&ex, OP_DEPTH_BOUNDS, &off);
+    CHECK(!ex.pipe.depth_bounds_on, "the test stayed on after SetDepthBounds(false)");
+    return 0;
+}
+
+typedef struct { VkImage img; VmaAllocation a; VkImageView view; } DbImg;
+
+static int db_image(VkCtx *c, VkFormat f, VkImageUsageFlags usage, VkImageAspectFlags aspect, DbImg *o) {
+    VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = f,
+                            .extent = {DB_W, DB_H, 1}, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
+                            .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = usage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT};
+    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+    if (vmaCreateImage(c->vma, &ci, &ai, &o->img, &o->a, NULL) != VK_SUCCESS) return 0;
+    VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = o->img,
+                                .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = f, .subresourceRange = {aspect, 0, 1, 0, 1}};
+    return vkCreateImageView(c->device, &vi, NULL, &o->view) == VK_SUCCESS;
+}
+
+static VkPipeline db_pipeline(VkCtx *c, VkPipelineLayout layout, VkShaderModule vm, VkShaderModule fm) {
+    const VkDynamicState *all;
+    int n_all = vk_pipeline_dynamic_states(&all);
+    VkDynamicState dyn[64];
+    uint32_t n = 0;
+    for (int i = 0; i < n_all && n < 64; i++)
+        if (all[i] != VK_DYNAMIC_STATE_VERTEX_INPUT_EXT && all[i] != VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE) dyn[n++] = all[i];
+    const VkFormat cf = VK_FORMAT_R8G8B8A8_UNORM;
+    VkPipelineRenderingCreateInfo ri = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = 1,
+                                        .pColorAttachmentFormats = &cf, .depthAttachmentFormat = VK_FORMAT_D32_SFLOAT};
+    VkPipelineShaderStageCreateInfo st[2] = {
+        {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = vm, .pName = "main"},
+        {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = fm, .pName = "main"}};
+    VkPipelineVertexInputStateCreateInfo vin = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    VkPipelineInputAssemblyStateCreateInfo ia = {.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+                                                 .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
+    VkPipelineViewportStateCreateInfo vp = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+    VkPipelineRasterizationStateCreateInfo rs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+                                                 .polygonMode = VK_POLYGON_MODE_FILL, .lineWidth = 1.0f};
+    VkPipelineMultisampleStateCreateInfo ms = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+                                               .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
+    VkPipelineDepthStencilStateCreateInfo ds = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+                                                .maxDepthBounds = 1.0f};
+    VkPipelineColorBlendAttachmentState cba = {.colorWriteMask = 0xf};
+    VkPipelineColorBlendStateCreateInfo cb = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+                                              .attachmentCount = 1, .pAttachments = &cba};
+    VkPipelineDynamicStateCreateInfo dy = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+                                           .dynamicStateCount = n, .pDynamicStates = dyn};
+    VkGraphicsPipelineCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &ri, .stageCount = 2,
+                                       .pStages = st, .pVertexInputState = &vin, .pInputAssemblyState = &ia,
+                                       .pViewportState = &vp, .pRasterizationState = &rs, .pMultisampleState = &ms,
+                                       .pDepthStencilState = &ds, .pColorBlendState = &cb, .pDynamicState = &dy,
+                                       .layout = layout};
+    VkPipeline p = VK_NULL_HANDLE;
+    if (vkCreateGraphicsPipelines(c->device, VK_NULL_HANDLE, 1, &pi, NULL, &p) != VK_SUCCESS) return VK_NULL_HANDLE;
+    return p;
+}
+
+static void db_barrier(VkCommandBuffer cb) {   // everything before, everything after (the images stay GENERAL)
+    VkMemoryBarrier2 mb = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                           .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT, .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                           .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT};
+    VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1, .pMemoryBarriers = &mb};
+    vkCmdPipelineBarrier2(cb, &di);
+}
+
+// One command buffer: the pass with the test on, then off; the colour and depth of each copied to rb (4 slices of
+// DB_W x DB_H x 4 bytes: colour on, depth on, colour off, depth off).
+static void db_record(VkCommandBuffer cb, VkPipeline pipe, const DbImg *col, const DbImg *dep, VkBuffer rb, int fresh) {
+    rec_begin(cb);   // the replay's path: the recorder thread makes these calls in order
+    if (fresh) {
+        VkImageMemoryBarrier2 ib[2];
+        for (int i = 0; i < 2; i++)
+            ib[i] = (VkImageMemoryBarrier2){.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+                                            .srcStageMask = VK_PIPELINE_STAGE_2_NONE,
+                                            .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                            .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+                                            .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = i ? dep->img : col->img,
+                                            .subresourceRange = {i ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+        VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .imageMemoryBarrierCount = 2, .pImageMemoryBarriers = ib};
+        vkCmdPipelineBarrier2(cb, &di);
+    }
+    for (int k = 0; k < 2; k++) {   // 0: test on, 1: off
+        VkRenderingAttachmentInfo ca = {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = col->view,
+                                        .imageLayout = VK_IMAGE_LAYOUT_GENERAL, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                                        .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
+        VkRenderingAttachmentInfo da = {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = dep->view,
+                                        .imageLayout = VK_IMAGE_LAYOUT_GENERAL, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                                        .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .clearValue.depthStencil = {0.75f, 0}};
+        VkRenderingInfo ri = {.sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = {{0, 0}, {DB_W, DB_H}}, .layerCount = 1,
+                              .colorAttachmentCount = 1, .pColorAttachments = &ca, .pDepthAttachment = &da};
+        vkCmdBeginRendering(cb, &ri);
+        // the stored depth of the left half: 0.25 (the right half keeps the pass's 0.75)
+        VkClearAttachment cl = {.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT, .clearValue.depthStencil = {0.25f, 0}};
+        VkClearRect cr = {{{0, 0}, {DB_W / 2, DB_H}}, 0, 1};
+        vkCmdClearAttachments(cb, 1, &cl, 1, &cr);
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+        VkPipeState s;
+        vk_pipe_state_defaults(&s);
+        s.color_fmt[0] = NVN_FORMAT_RGBA8;
+        s.ds.dt = 0, s.ds.dw = 0;   // no depth test, no depth write: the bounds alone decide
+        s.depth_bounds_on = k == 0, s.depth_bounds[0] = 0.2f, s.depth_bounds[1] = 0.3f;
+        vk_pipeline_set_dynamic(cb, &s);
+        // what the replay sets itself (vk.h, vk_pipeline_set_dynamic)
+        VkViewport v = {0, 0, DB_W, DB_H, 0, 1};
+        VkRect2D sc = {{0, 0}, {DB_W, DB_H}};
+        vkCmdSetViewportWithCount(cb, 1, &v);
+        vkCmdSetScissorWithCount(cb, 1, &sc);
+        vkCmdSetDepthBias(cb, 0, 0, 0);
+        vkCmdSetBlendConstants(cb, (const float[4]){0, 0, 0, 0});
+        vkCmdSetStencilCompareMask(cb, VK_STENCIL_FACE_FRONT_AND_BACK, 0xff);
+        vkCmdSetStencilWriteMask(cb, VK_STENCIL_FACE_FRONT_AND_BACK, 0xff);
+        vkCmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
+        vkCmdDraw(cb, 3, 1, 0, 0);
+        vkCmdEndRendering(cb);
+        db_barrier(cb);
+        VkBufferImageCopy bc = {.bufferOffset = (VkDeviceSize)(2 * k) * DB_W * DB_H * 4,
+                                .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {DB_W, DB_H, 1}};
+        vkCmdCopyImageToBuffer(cb, col->img, VK_IMAGE_LAYOUT_GENERAL, rb, 1, &bc);
+        bc.bufferOffset += (VkDeviceSize)DB_W * DB_H * 4, bc.imageSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+        vkCmdCopyImageToBuffer(cb, dep->img, VK_IMAGE_LAYOUT_GENERAL, rb, 1, &bc);
+        db_barrier(cb);
+    }
+    rec_end();
+}
+
+static int db_check(const uint8_t *m, int run) {
+    for (int k = 0; k < 2; k++) {
+        const uint32_t *px = (const uint32_t *)(const void *)(m + (size_t)(2 * k) * DB_W * DB_H * 4);
+        const float *dp = (const float *)(const void *)(m + (size_t)(2 * k + 1) * DB_W * DB_H * 4);
+        for (int y = 0; y < DB_H; y++)
+            for (int x = 0; x < DB_W; x++) {
+                int left = x < DB_W / 2;
+                float dwant = left ? 0.25f : 0.75f;
+                uint32_t want = k == 1 || left ? DB_MAGENTA : 0;
+                CHECK(dp[y * DB_W + x] == dwant, "depth bounds, command buffer %d, test %s: stored depth (%d,%d) is %g, expected %g",
+                      run, k ? "off" : "on", x, y, dp[y * DB_W + x], dwant);
+                CHECK(px[y * DB_W + x] == want, "depth bounds, command buffer %d, test %s [0.2, 0.3]: texel (%d,%d) over stored "
+                      "depth %g is %08x, expected %08x", run, k ? "off" : "on", x, y, dwant, px[y * DB_W + x], want);
+            }
+    }
+    return 0;
+}
+
+// 1 failed, 0 passed, -1 skipped (no depthBounds feature: the CPU part still ran)
+static int test_depth_bounds(void) {
+    if (db_state_ops()) return 1;
+    if (!vk_pipeline_depth_bounds_dynamic()) return -1;
+    VkCtx *c = vk_ctx();
+    CHECK(c, "no Vulkan device for the depth bounds part");
+    DbImg col = {0}, dep = {0};
+    CHECK(db_image(c, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT, &col) &&
+              db_image(c, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, &dep),
+          "depth bounds: the RGBA8 and D32 attachments could not be made");
+    VkShaderModuleCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = sizeof hdr_fullscreen_spv,
+                                   .pCode = hdr_fullscreen_spv};
+    VkShaderModuleCreateInfo fi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = sizeof solid_spv,
+                                   .pCode = solid_spv};
+    VkShaderModule vm = VK_NULL_HANDLE, fm = VK_NULL_HANDLE;
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    CHECK(vkCreateShaderModule(c->device, &vi, NULL, &vm) == VK_SUCCESS &&
+              vkCreateShaderModule(c->device, &fi, NULL, &fm) == VK_SUCCESS &&
+              vkCreatePipelineLayout(c->device, &li, NULL, &layout) == VK_SUCCESS,
+          "depth bounds: shader modules or pipeline layout");
+    VkPipeline pipe = db_pipeline(c, layout, vm, fm);
+    CHECK(pipe, "depth bounds: the pipeline with the replay's dynamic states could not be made");
+    VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = (VkDeviceSize)4 * DB_W * DB_H * 4,
+                             .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
+                                  .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT};
+    VkBuffer rb;
+    VmaAllocation ra;
+    VmaAllocationInfo info;
+    CHECK(vmaCreateBuffer(c->vma, &bi, &ai, &rb, &ra, &info) == VK_SUCCESS, "depth bounds: readback buffer");
+    int bad = 0;
+    for (int run = 0; run < 2 && !bad; run++) {   // run 1: another command buffer, the state set again
+        memset(info.pMappedData, 0xcd, (size_t)bi.size);
+        vmaFlushAllocation(c->vma, ra, 0, VK_WHOLE_SIZE);
+        db_record(vk_upload_begin(), pipe, &col, &dep, rb, run == 0);
+        vk_upload_end();
+        vk_upload_flush(1);
+        vmaInvalidateAllocation(c->vma, ra, 0, VK_WHOLE_SIZE);
+        bad = db_check(info.pMappedData, run);
+    }
+    vkDeviceWaitIdle(c->device);
+    vmaDestroyBuffer(c->vma, rb, ra);
+    vkDestroyPipeline(c->device, pipe, NULL);
+    vkDestroyPipelineLayout(c->device, layout, NULL);
+    vkDestroyShaderModule(c->device, vm, NULL), vkDestroyShaderModule(c->device, fm, NULL);
+    vkDestroyImageView(c->device, col.view, NULL), vkDestroyImageView(c->device, dep.view, NULL);
+    vmaDestroyImage(c->vma, col.img, col.a), vmaDestroyImage(c->vma, dep.img, dep.a);
+    return bad;
+}
+
 // ---- texel copy part: a uniform texel buffer whose backing offset is off minTexelBufferOffsetAlignment (vk_exec_bind.c
 // texel_gpu_copy). A compute program of the probe's own (runtime/shaders/probe_texel_read.comp, prepared into a folder
 // that ORBITALS_SPIRV names) reads 64 R32UI texels through the replay's binding path and stores them in a storage
@@ -900,6 +1124,8 @@ int probe_vkexec(void) {
     if (!bad) bad = test_nvnx(b, guest, &nvnx_bytes);
     if (!bad) bad = test_mirror(b, guest, &mirror_bytes);
     if (!bad) bad = test_rtstats(b, guest);
+    int dbounds = 0;   // -1: skipped (no depthBounds feature)
+    if (!bad) bad = (dbounds = test_depth_bounds()) > 0;
     int texel_copy = 0;   // -1: skipped (no offset is off the alignment)
     if (!bad) bad = (texel_copy = test_texel_gpu_copy(b, guest)) > 0;
     b->finish();
@@ -936,6 +1162,13 @@ int probe_vkexec(void) {
            "only, the same target all grey the constant rule only, no inf)\n", TEX_W, TEX_H);
     printf("probe-vkexec: target history part passed (a target rendered the frame before and a layer rendered 12 frames "
            "before are recent; one last rendered 60 frames before and one never rendered are not)\n");
+    if (dbounds < 0)
+        printf("probe-vkexec: depth bounds part: OP_DEPTH_BOUNDS reaches the draw state, clamped to [0, 1]; GPU part "
+               "skipped (this GPU has no depthBounds feature: the test is not applied)\n");
+    else
+        printf("probe-vkexec: depth bounds part passed (OP_DEPTH_BOUNDS reaches the draw state, clamped to [0, 1]; a %dx%d "
+               "D32 attachment storing 0.25 | 0.75: bounds [0.2, 0.3] kept the 0.25 half only, the test off kept both, "
+               "stored depth unchanged; through the recorder thread, in two command buffers)\n", DB_W, DB_H);
     if (texel_copy < 0)
         printf("probe-vkexec: texel copy part skipped (minTexelBufferOffsetAlignment 1: every offset is aligned)\n");
     else

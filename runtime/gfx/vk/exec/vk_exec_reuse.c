@@ -219,6 +219,11 @@ static VkPipeState pipe_norm(const VkPipeState *p) {
         s.blend[i].target = b->target, s.blend[i].src_rgb = b->src_rgb, s.blend[i].dst_rgb = b->dst_rgb;
         s.blend[i].src_a = b->src_a, s.blend[i].dst_a = b->dst_a, s.blend[i].eq_rgb = b->eq_rgb, s.blend[i].eq_a = b->eq_a;
     }
+    // OP_DEPTH_BOUNDS: dynamic state, but recorded in the reused commands, so two ranges are two keys. The fields
+    // only, without the struct's tail padding
+    memset((char *)&s + VK_PIPE_KEY_BYTES, 0, sizeof s - VK_PIPE_KEY_BYTES);
+    s.depth_bounds[0] = p->depth_bounds[0], s.depth_bounds[1] = p->depth_bounds[1];
+    s.depth_bounds_on = p->depth_bounds_on;
     return s;
 }
 
@@ -272,6 +277,7 @@ static void key_parts(const VkExec *ex, uint64_t p[WHY_N]) {
     p[5] = hbytes(0, ps.color_fmt, offsetof(VkPipeState, blend) - offsetof(VkPipeState, color_fmt));
     p[6] = hbytes(0, ps.blend, sizeof ps.blend);
     p[7] = hbytes(0, &ps.color, offsetof(VkPipeState, vattr) - offsetof(VkPipeState, color));
+    p[7] = hbytes(p[7], ps.depth_bounds, sizeof ps.depth_bounds + sizeof ps.depth_bounds_on);   // contiguous (vk.h)
     p[8] = hbytes(0, ex->pipe.vattr, sizeof ex->pipe.vattr + sizeof ex->pipe.vstream);
     p[9] = (uint64_t)ex->in_pass | (uint64_t)ex->fbl_mask << 8 | (uint64_t)fb_key(ex) << 32 | (uint64_t)ex->nfbl << 48;
     p[10] = (uint64_t)vk_exec_oq_state();
