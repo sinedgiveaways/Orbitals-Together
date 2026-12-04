@@ -138,6 +138,20 @@ def code_key(files: list[Path]) -> str:
     return h.hexdigest()[:16]
 
 
+def shaders_complete(state: dict, failed: str) -> bool:
+    """Whether the shader step may be marked done, failed being compile_failures' digest of the run (shaderstep.py).
+    Programs that did not compile, not the same ones as at the last run: the compiler may have failed for the machine's
+    sake (one shader in two, 04/12/2026), and the step marked done kept the missing ones ("skip shaders" once the
+    compiler was back). Then not done: the next setup runs it again and translate.py compiles only those again. The same
+    ones twice in a row failed the same way, the translator's doing: done. The digest stays in the state for that."""
+    if not failed:
+        state.pop("shaders_failed", None)
+        return True
+    same = state.get("shaders_failed") == failed
+    state["shaders_failed"] = failed
+    return same
+
+
 def migrate_keys(state: dict, keys: dict[str, str], before: dict[str, str]) -> None:
     """A step done under its key from before 0.1.10 (with the source folders, `before`) is taken as done under the new
     one: else the first update after the change would set up everything again."""
@@ -299,13 +313,18 @@ def main() -> None:
             "warm": f"{build.game_id()} {romfs_src}",
         })  # fmt: skip
         regenerate_if_cleaned(state, keys, work)
+        shaders_failed = ""   # compile_failures' digest of this run's shader step ("" none, or the step did not run)
         for step in STEPS[1:]:
             # The start screen sets up again when its version differs (launcher.cpp): an update by hand (a new
             # AppImage or zip over the old) kept the old steps (#50: 0.1.8 played with 0.1.7's shaders). Kept once the
             # game is built, before the optional warm-up: a warm-up that keeps failing (#50's hang) must not repeat
             # the setup at every start.
             if step == "warm" and args.port:
-                state["port"] = args.port
+                # Not while the shader step is to run again (below): the next start sets up again, as after an update
+                if shaders_failed and state["done"].get("shaders") != keys["shaders"]:
+                    state.pop("port", None)
+                else:
+                    state["port"] = args.port
                 save_state(game, state)
             key = keys.get(step, "")
             if step in version.skip_steps:
@@ -359,12 +378,12 @@ def main() -> None:
             elif step == "shaders" and version.shader_source == "iostore":
                 # Unreal's containers: read from a folder, so a package read in place gives its Paks/ folder first
                 src_romfs = loose_romfs(runtime, romfs, work, UNREAL_PAKS) if romfs.is_file() else romfs
-                shaders(game / "exefs", src_romfs, game, work, glslc, args.jobs or shader_jobs(), cc,
-                        source="iostore", exe=runtime_exe(runtime))  # fmt: skip
+                shaders_failed = shaders(game / "exefs", src_romfs, game, work, glslc, args.jobs or shader_jobs(), cc,
+                                         source="iostore", exe=runtime_exe(runtime))  # fmt: skip
             elif step == "shaders":
                 # extract.py reads a .nup itself; a .nx's shader archives are unpacked first
                 src_romfs = loose_romfs(runtime, romfs, work, "Shader", *SHADER_DIRS) if is_nx(romfs) else romfs
-                shaders(game / "exefs", src_romfs, game, work, glslc, args.jobs or shader_jobs(), cc)
+                shaders_failed = shaders(game / "exefs", src_romfs, game, work, glslc, args.jobs or shader_jobs(), cc)
             elif step == "warm":
                 warm(game, work, runtime)
             elif step == "cleanup":
@@ -372,6 +391,12 @@ def main() -> None:
                     if p.is_dir() and p.name != "obj":
                         shutil.rmtree(p, ignore_errors=True)
                 shutil.rmtree(work / "pack", ignore_errors=True)
+            if step == "shaders" and not shaders_complete(state, shaders_failed):
+                save_state(game, state)
+                print(f"setup: shaders: programs did not compile ({shaders_failed.split()[-1]}, spirv/failed-setup.tsv):"
+                      " the shader step runs again at the next setup", file=sys.stderr)
+                print(f"time: {step} {time.monotonic() - t_step:.1f} s", file=sys.stderr)
+                continue
             state["done"][step] = key
             save_state(game, state)
             print(f"time: {step} {time.monotonic() - t_step:.1f} s", file=sys.stderr)

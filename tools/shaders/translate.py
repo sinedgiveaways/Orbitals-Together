@@ -130,8 +130,21 @@ def translate_one(
     return why, glsl_sum
 
 
+def spirv_written(spv: Path) -> bool:
+    """A SPIR-V module is there: the magic number, little endian, and at least its 5-word header."""
+    try:
+        with spv.open("rb") as f:
+            head = f.read(20)
+    except OSError:
+        return False
+    return len(head) == 20 and head[:4] == b"\x03\x02\x23\x07"
+
+
 def compile_check(gl: Path, spv: Path, stage: str) -> str:
-    """'ok' or why glslc or spirv-val refused the GLSL."""
+    """'ok' or why glslc or spirv-val refused the GLSL. A compile counts by its exit code and by the module it wrote, not
+    by its messages: a glslc that exits in error without a word on stderr (simulated under Wine, 04/12/2026) passed as
+    valid with no .spv, and the setup said the game was ready."""
+    spv.unlink(missing_ok=True)   # an older pass's file must not stand for this one
     if _shaderc:
         code, err = _shaderc.compile(gl.read_text(), stage, str(gl))
         if code:
@@ -139,10 +152,14 @@ def compile_check(gl: Path, spv: Path, stage: str) -> str:
     else:
         r = subprocess.run([GLSLC, "--target-env=vulkan1.3", f"-fshader-stage={GLSLC_STAGE[stage]}", "-O", str(gl),
                             "-o", str(spv)], capture_output=True, text=True, check=False)  # fmt: skip
-        err = r.stderr if r.returncode else ""
+        err = (r.stderr.strip() or f"exited with code {r.returncode} and no message") if r.returncode else ""
     if err:
+        spv.unlink(missing_ok=True)
         first = next((ln for ln in err.splitlines() if "error" in ln), err.strip()[:120])
         return f"glslc: {first.split(': ', 2)[-1][:100]}"
+    if not spirv_written(spv):
+        spv.unlink(missing_ok=True)
+        return "glslc: no SPIR-V module written"
     if not VALIDATE:
         return "ok"
     v = subprocess.run(
@@ -236,8 +253,11 @@ def main() -> None:
         print(f"{n:>6}  {why}")
     # Exit 0 with no valid program let the setup say the game was ready (a compile failure for each program, 0.5.0 too).
     # Fails when the compiler made nothing of what it was given (any caller), and with --require-valid when nothing at
-    # all is valid; the runtime's background translation of a few dumped programs may have only unsupported ones.
+    # all is valid, an empty batch included (an extraction that found no shader); the runtime's background translation
+    # of a few dumped programs may have only unsupported ones.
     compiled = sum(n for why, n in results.items() if why.startswith(COMPILER_VERDICTS))
+    if not jobs and args.require_valid:
+        sys.exit("no valid SPIR-V: no program to translate (the extraction found no shader)")
     if jobs and not ok and (compiled or args.require_valid):
         sys.exit(f"no valid SPIR-V: {compiled} of {len(jobs)} programs failed to compile, the others to translate")
 
