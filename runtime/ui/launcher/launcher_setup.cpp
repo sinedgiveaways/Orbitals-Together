@@ -20,6 +20,7 @@ static const char *const kSteps[SETUP_STEPS] = {"check", "exefs", "romfs", "gene
 static SDL_Mutex *g_lock;
 static SetupState g_state = {0, -1, {}, 0, 0, 0, {}, {}};
 static SDL_Process *g_proc;
+static bool g_saw_done;   // prepare.py's "done" event came (g_lock): the only sign of a finished setup
 
 // The Python and prepare.py: the package's (setup/python, setup/src) beside the executable, else a source checkout's
 // (the executable in build/: the repository's .venv and tools/). rel names the tool under tools/ ("prepare/prepare.py").
@@ -75,6 +76,7 @@ static void on_line(char *line) {
     } else if (!strcmp(line, "progress") && arg) {
         sscanf(arg, "%ld %ld", &g_state.progress, &g_state.total);
     } else if (!strcmp(line, "done")) {
+        g_saw_done = true;
         for (int i = 0; i < SETUP_STEPS; i++)
             if (!g_state.done[i]) g_state.done[i] = 1;
     } else if (!strcmp(line, "error") && arg) {
@@ -111,8 +113,13 @@ static int SDLCALL reader(void *) {
     SDL_DestroyProcess(g_proc);
     g_proc = nullptr;
     SetupState s = setup_state();
-    bool told = code == 0 || s.code[0];
-    set_finished(code == 0 ? 1 : -1, told ? nullptr : "stopped", told ? nullptr : "");
+    // Done only when prepare.py said so and reported no error. On Windows the child runs in the background
+    // (launcher_process), and SDL then gives no exit code, always 0 (SDL_process.h): a setup whose shader step failed
+    // (translate.py, KeyError in the SM86 spec, 03/12/2026) showed "Setup done" over a step list that stopped there.
+    SDL_LockMutex(g_lock);
+    bool ok = g_saw_done && !s.code[0] && code == 0;
+    SDL_UnlockMutex(g_lock);
+    set_finished(ok ? 1 : -1, ok || s.code[0] ? nullptr : "stopped", ok || s.code[0] ? nullptr : "");
     rt_log("setup: ended with code %d", code);
     return 0;
 }
@@ -123,6 +130,7 @@ void setup_start(const char *exe_dir, const char *game_dir, const char *source, 
     char python[1200], script[1200];
     SDL_LockMutex(g_lock);
     g_state = SetupState{1, -1, {}, 0, 0, 0, {}, {}};
+    g_saw_done = false;
     SDL_UnlockMutex(g_lock);
     if (!find_tool(exe_dir, "prepare/prepare.py", python, script, sizeof python)) {
         set_finished(-1, "no_setup", "");

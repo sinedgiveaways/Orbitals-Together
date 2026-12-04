@@ -206,7 +206,37 @@ static void mirror_create(PoolRec *r) {
     plat_add64(&m_live_bytes, (int64_t)n);
 }
 
+// ---- uploads held back for a merged write-back (ORBITALS_WB_ORDER, vk_mem_wback.c)
+// A page the CPU wrote that an earlier submission's merged write-back still has to reach is not uploaded at this sync:
+// guest memory does not hold the GPU's bytes yet, and the upload would put the old ones over them (the Niagara hang).
+// It waits here with that submission's fence and goes up at the first sync of its pool once the write-back has run,
+// guest memory then holding both the GPU's bytes and the CPU's. The CPU's bytes in it reach the GPU a submission or so
+// later; nothing waits. ORBITALS_WB_MIRROR=wait makes the part wait for the write-back instead (e8c5d9b: 44 and 33 fps
+// at EnteredDMC without the submit catchup, a wait of 7-14 ms a frame). mdef_lock is a leaf: mirror_forget may run with
+// pool_lock held.
+typedef struct { PoolRec *r; uint64_t off, fence; } MDefer;
+static MDefer *mdef;
+static int nmdef, cmdef;
+static PlatMutex mdef_lock = PLAT_MUTEX_INIT;
+static int64_t mdef_held, mdef_sent;   // mdef_lock: pages held back and sent since the last summary
+
+static int wb_mirror_wait(void) {
+    static int m = -1;
+    if (m < 0) {
+        const char *e = cfg_get("ORBITALS_WB_MIRROR");
+        m = e && !strcmp(e, "wait");
+        rt_log("mem: a mirror page with a merged write-back to come %s (ORBITALS_WB_MIRROR)",
+               m ? "makes its part wait for it" : "is uploaded after it");
+    }
+    return m;
+}
+
 void mirror_forget(PoolRec *r) {
+    plat_mutex_lock(&mdef_lock);
+    for (int i = 0; i < nmdef;)
+        if (mdef[i].r == r) mdef[i] = mdef[--nmdef];
+        else i++;
+    plat_mutex_unlock(&mdef_lock);
     __atomic_add_fetch(&mirror_gen, 1, __ATOMIC_RELEASE);
     for (int i = 0; i < nm; i++)
         if (mlist[i] == r) {
@@ -249,6 +279,9 @@ void mirror_retire(void *arg) {
 // callback never ran go now.
 void mirror_reset(VkCtx *c) {
     nm = npend = nwbl = 0;
+    plat_mutex_lock(&mdef_lock);
+    nmdef = 0;
+    plat_mutex_unlock(&mdef_lock);
     for (int i = 0; i < nretiring; i++) destroy_rec(c, retiring[i]);
     nretiring = 0;
 }
@@ -269,6 +302,23 @@ static void mirror_sync(PoolRec *r) {
         mrep.sync_queries += snap_regions(r0, r1, mepoch);
     }
     uint32_t since = r->mgen;
+    uint64_t fence = vk_exec_recording_fence();
+    int wait = wb_mirror_wait();
+    if (__atomic_load_n(&nmdef, __ATOMIC_RELAXED)) {   // pages held back whose write-back has run since
+        uint64_t done = vk_sync_fence_done();
+        plat_mutex_lock(&mdef_lock);
+        for (int i = 0; i < nmdef;) {
+            if (mdef[i].r != r || mdef[i].fence > done) { i++; continue; }
+            // A later submission may have written the page in the mirror since it was held back: its write-back is
+            // then the one to wait for, or the page goes up with guest bytes older than the mirror's (run 46714574915:
+            // the hang again, in a block with the order on).
+            uint64_t later = vk_mem_wb_mirror_pending(r->import_lo + mdef[i].off, fence);
+            if (later) { mdef[i].fence = later, i++; continue; }
+            range_add(&pend, &npend, &cpend, r, mdef[i].off, 1ull << GEN_PAGE_SHIFT);
+            mdef[i] = mdef[--nmdef], mdef_sent++;
+        }
+        plat_mutex_unlock(&mdef_lock);
+    }
     for (uint64_t k = r0; k <= r1; k++) {
         if (reg_max[k] <= since) continue;
         uint64_t a = k << SNAP_SHIFT, b = a + (1ull << SNAP_SHIFT);
@@ -285,7 +335,20 @@ static void mirror_sync(PoolRec *r) {
                     mrep.gpu_kept_bytes += 1ull << GEN_PAGE_SHIFT;
                     continue;
                 }
+                uint64_t wf = wait ? 0 : vk_mem_wb_mirror_pending(x, fence);
+                if (wf) {   // its merged write-back first: held back until it has run
+                    plat_mutex_lock(&mdef_lock);
+                    int i = 0;
+                    while (i < nmdef && !(mdef[i].r == r && mdef[i].off == x - lo)) i++;
+                    if (i == nmdef) {
+                        if (nmdef == cmdef) vk_mem_grow((void **)&mdef, &cmdef, sizeof *mdef);
+                        mdef[nmdef++] = (MDefer){r, x - lo, wf}, mdef_held++;
+                    } else if (mdef[i].fence < wf) mdef[i].fence = wf;
+                    plat_mutex_unlock(&mdef_lock);
+                    continue;
+                }
                 range_add(&pend, &npend, &cpend, r, x - lo, 1ull << GEN_PAGE_SHIFT);
+                if (wait) vk_mem_wb_mirror_upload(x, 1ull << GEN_PAGE_SHIFT, fence);   // the part waits for it
                 if (reup_diag > 0)
                     for (int i = 0; i < nwbprev; i++)
                         if (wbprev[i].r == r && wbprev[i].off < x - lo + (1ull << GEN_PAGE_SHIFT) &&
@@ -305,7 +368,7 @@ static void mirror_sync(PoolRec *r) {
         plat_mutex_unlock(&flush_lock);
         a = a > lo ? a & ~0xfffull : lo;
         b = b < hi ? (b + 0xfff) & ~0xfffull : hi;
-        if (a < b) range_add(&pend, &npend, &cpend, r, a - lo, b - a);
+        if (a < b) range_add(&pend, &npend, &cpend, r, a - lo, b - a), vk_mem_wb_mirror_upload(a, b - a, vk_exec_recording_fence());
     }
     mrep.syncs++;
     mrep.sync_t += qpc() - t0;
@@ -415,31 +478,111 @@ void vk_mem_gpu_wrote_merged(const VkMemSpan *sp, uint64_t size) {
     wbm[nwbm++] = (WbMerge){r, lo, hi, buf, alloc, 0, r->import_lo + lo, info.pMappedData};
     nunbased++;
     plat_mutex_unlock(&use_lock);
+    vk_mem_wb_mirror_mark(r->import_lo + lo, hi - lo, vk_exec_recording_fence());   // ORBITALS_WB_ORDER
 }
 
 typedef struct { uint64_t guest, len; VkBuffer b; VmaAllocation a; const uint8_t *map; uint8_t ok; } WmJob;
 typedef struct { int n; WmJob *j; } WmFree;
 
+// The guest pages the merges write, each with its bytes from just before the first write (vk_mem_host_wb_end_check):
+// a hash of page addresses into snapshots.
+typedef struct { uint64_t page; uint8_t *snap; } WmPage;
+typedef struct { WmFree *f; WmPage *pg; uint32_t cap, n; } WmCtx;
+static volatile int64_t wm_cpu_pages;   // pages a CPU write reached during the copies, since the last summary
+
+static WmPage *wm_find(WmCtx *c, uint64_t page, int add) {
+    if (add && (c->n + 1) * 2 > c->cap) {   // grow: load at most one half
+        uint32_t ncap = c->cap ? c->cap * 2 : 256;
+        WmPage *np = calloc(ncap, sizeof *np);
+        if (!np) rt_fatal("vk: out of memory for the write-back pages");
+        for (uint32_t i = 0; i < c->cap; i++)
+            if (c->pg[i].snap)
+                for (uint32_t h = (uint32_t)((c->pg[i].page >> 12) * 0x9E3779B97F4A7C15ull >> 40) & (ncap - 1);;
+                     h = (h + 1) & (ncap - 1))
+                    if (!np[h].snap) { np[h] = c->pg[i]; break; }
+        free(c->pg);
+        c->pg = np, c->cap = ncap;
+    }
+    if (!c->cap) return NULL;
+    for (uint32_t h = (uint32_t)((page >> 12) * 0x9E3779B97F4A7C15ull >> 40) & (c->cap - 1);; h = (h + 1) & (c->cap - 1)) {
+        if (c->pg[h].snap && c->pg[h].page == page) return &c->pg[h];
+        if (!c->pg[h].snap) {
+            if (!add) return NULL;
+            c->pg[h].page = page, c->n++;
+            return &c->pg[h];
+        }
+    }
+}
+
+// merge_back's hook, before the first write into the pages of [lo, hi): their bytes now, then the write watch over them
+// read in as the CPU's, so a CPU write between the copies' start and this is uploaded; ours come after.
+static void wm_before(uint64_t lo, uint64_t hi, void *arg) {
+    WmCtx *c = arg;
+    for (uint64_t p = lo & ~0xfffull; p < hi; p += 0x1000) {
+        WmPage *e = wm_find(c, p, 1);
+        if (e->snap) continue;   // already taken: the copies since are ours
+        if (!(e->snap = malloc(0x1000))) rt_fatal("vk: out of memory for the write-back pages");
+        mem_copy_out(e->snap, p, 0x1000);
+        gen_lock_x();
+        query_stamp(p, p + 0x1000, ++gen_now);
+        plat_mutex_unlock(&gen_lock);
+    }
+}
+
+// vk_mem_host_wb_end_check's question for a page written during the copies: did a CPU write reach it? A page the merges
+// never wrote: yes. One they wrote: any byte away from its snapshot that no merge wrote there (the GPU changed it: the
+// end bytes differ from the base).
+static int wm_cpu_changed(uint64_t page, void *arg) {
+    WmCtx *c = arg;
+    WmPage *e = wm_find(c, page, 0);
+    if (!e) return 1;
+    uint8_t g[0x1000];
+    mem_copy_out(g, page, sizeof g);
+    if (!memcmp(g, e->snap, sizeof g)) return 0;
+    uint8_t ours[0x1000];   // 1: a merge wrote the byte (to the end value v[x]), 2: more than one did
+    uint8_t v[0x1000];
+    memset(ours, 0, sizeof ours);
+    for (int i = 0; i < c->f->n; i++) {
+        const WmJob *j = &c->f->j[i];
+        if (!j->ok || j->guest >= page + 0x1000 || j->guest + j->len <= page) continue;
+        uint64_t a = j->guest > page ? j->guest : page, b = j->guest + j->len < page + 0x1000 ? j->guest + j->len : page + 0x1000;
+        const uint8_t *s = j->map + wm_stage(j->len), *base = j->map;
+        for (uint64_t x = a; x < b; x++) {
+            uint64_t o = x - j->guest, k = x - page;
+            if (s[o] == base[o]) continue;
+            ours[k] = ours[k] ? 2 : 1, v[k] = s[o];
+        }
+    }
+    for (int k = 0; k < 0x1000; k++)
+        if (g[k] != e->snap[k] && !(ours[k] == 2 || (ours[k] == 1 && g[k] == v[k]))) return 1;
+    return 0;
+}
+
 static void wm_done(void *arg) {   // completion thread: the submission's copies are in; the GPU's bytes to guest memory
     WmFree *f = arg;
     VmaAllocator vma = vk_ctx()->vma;
     uint64_t copied = 0;
-    // the copies below are GPU writes for the mirror's sync, not the CPU's (vk_mem_gen.c vk_mem_host_wb_begin)
+    // the copies below are GPU writes for the mirror's sync, not the CPU's (vk_mem_gen.c vk_mem_host_wb_begin); a CPU
+    // write that comes during them is told apart page by page (wm_before, wm_cpu_changed)
     uint64_t *lo = malloc(sizeof *lo * (size_t)(f->n ? f->n : 1)), *hi = malloc(sizeof *hi * (size_t)(f->n ? f->n : 1));
     int nr = 0;
     if (lo && hi)
         for (int i = 0; i < f->n; i++)
             if (f->j[i].ok) lo[nr] = f->j[i].guest, hi[nr++] = f->j[i].guest + f->j[i].len;
+    WmCtx ctx = {f, NULL, 0, 0};
     vk_mem_host_wb_begin(lo, hi, nr);
     for (int i = 0; i < f->n; i++) {
         WmJob *j = &f->j[i];
         if (j->ok) {
             vmaInvalidateAllocation(vma, j->a, 0, VK_WHOLE_SIZE);
-            copied += merge_back(j->guest, j->len, j->map + wm_stage(j->len), j->map, NULL);
+            copied += merge_back(j->guest, j->len, j->map + wm_stage(j->len), j->map, NULL, wm_before, &ctx);
         }
-        vmaDestroyBuffer(vma, j->b, j->a);
     }
-    vk_mem_host_wb_end(lo, hi, nr);
+    uint64_t cpu = vk_mem_host_wb_end_check(lo, hi, nr, wm_cpu_changed, &ctx);
+    if (cpu) plat_add64(&wm_cpu_pages, (int64_t)cpu);
+    for (int i = 0; i < f->n; i++) vmaDestroyBuffer(vma, f->j[i].b, f->j[i].a);
+    for (uint32_t i = 0; i < ctx.cap; i++) free(ctx.pg[i].snap);
+    free(ctx.pg);
     free(lo), free(hi);
     plat_add64(&wm_copied, (int64_t)copied);
     free(f->j), free(f);
@@ -766,10 +909,19 @@ void mirror_log(uint64_t frame) {
            a.presnap_queries / f, a.presnap_bytes / f / M, a.sync_queries / f, a.prologues / f, qpc_ms(a.presnap_t + a.sync_t) / f,
            qpc_ms(a.presnap_t) / f, qpc_ms(a.sync_t) / f, ver, a.gpu_kept_bytes / f / M, reup_diag > 0 ? "; " : "",
            a.reup_bytes / f / M);
+    plat_mutex_lock(&mdef_lock);
+    int64_t dh = mdef_held, ds = mdef_sent;
+    int dn = nmdef;
+    mdef_held = mdef_sent = 0;
+    plat_mutex_unlock(&mdef_lock);
+    if (dh || ds || dn)
+        rt_log("mem: mirror pages held back for a merged write-back to come since the last line: %lld, sent after it "
+               "%lld, waiting now %d (ORBITALS_WB_MIRROR)", (long long)dh, (long long)ds, dn);
     int64_t wr = plat_xchg64(&wm_ranges, 0), wbb = plat_xchg64(&wm_bytes, 0), wf = plat_xchg64(&wm_fallback, 0);
-    int64_t wc = plat_xchg64(&wm_copied, 0);
+    int64_t wc = plat_xchg64(&wm_copied, 0), wp = plat_xchg64(&wm_cpu_pages, 0);
     if (wr || wf)
         rt_log("mem: write-backs merged by bytes since the last line: %lld ranges (%.3f MiB compared, %.3f MiB the GPU "
-               "changed written to guest memory), %lld copied whole", (long long)wr, wbb / M, wc / M, (long long)wf);
+               "changed written to guest memory), %lld copied whole; %lld pages a CPU write reached during the copies, "
+               "uploaded", (long long)wr, wbb / M, wc / M, (long long)wf, (long long)wp);
 }
 

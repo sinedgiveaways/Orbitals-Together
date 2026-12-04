@@ -488,6 +488,22 @@ uint64_t vk_texture_slot_token(int id);
 uint32_t vk_sampler_gen(void);                      // changes whenever a sampler slot is registered
 void vk_texture_gpu_written(const tex_t *t);        // rendered or copied into by the GPU: no re-upload from storage
 void vk_texture_gpu_written_level(const tex_t *t, uint32_t level);   // a copy into one NVN level: the others stay the storage's
+// the same for a texture-to-texture copy, with its source image and NVN level (the dump's level history)
+void vk_texture_copy_written_level(const tex_t *t, uint32_t level, const VkTexImage *src, uint32_t src_level);
+void vk_texture_level_history(const VkTexImage *img, char *buf, size_t n);   // vk_dump: what last wrote each level
+// After a copy into NVN level `level` of t recorded in cb: the level's texels go into t's storage once fence is done,
+// as the console's copy writes memory (vk_tex_texel.c). 1 when queued (cb got a readback), 0 when not for t.
+int vk_texture_level_writeback(VkCommandBuffer cb, uint64_t fence, const tex_t *t, uint32_t level);
+// vk_mem_gen.c: around a host memcpy of GPU bytes into guest memory, so that the OS write watch does not count it as the
+// CPU's and the VRAM mirror's next sync does not send those pages back over newer GPU writes (pmocer fd6c046)
+void vk_mem_host_wb_begin(const uint64_t *lo, const uint64_t *hi, int n);
+void vk_mem_host_wb_end(const uint64_t *lo, const uint64_t *hi, int n);
+// the end that asks cpu_changed for each page written meanwhile; those it says a CPU write reached stay the CPU's
+uint64_t vk_mem_host_wb_end_check(const uint64_t *lo, const uint64_t *hi, int n, int (*cpu_changed)(uint64_t page, void *ctx),
+                                  void *ctx);
+// Wait for storage writes whose completion callbacks have already run. Call without the texture lock.
+void vk_texture_wait_level_writebacks(uint64_t fence);
+int vk_texture_storage_level(const VkTexImage *img, uint32_t level, uint8_t **out, size_t *size);   // vk_dump
 // runtime/gfx/cap: of the live image of t, if any (none is made): VK_TEXCAP_GPU its content is what the GPU wrote,
 // VK_TEXCAP_RECENT a draw sampled it within the last `recent` submissions, VK_TEXCAP_SPARSE it is a Vulkan sparse image
 // (a sparse NVN texture may be a whole image: depth formats in RADV).
@@ -543,6 +559,9 @@ int vk_sync_fence_wait(uint64_t value, uint64_t timeout_ns);   // 1 when done; 0
 uint64_t vk_sync_fence_done(void);         // highest done value
 uint64_t vk_sync_fence_queued(void);       // newest value with a part on the GPU queue
 uint64_t vk_mem_wb_need_take(uint64_t fence);   // ORBITALS_WB_ORDER: the earlier value whose write-back the part waits for
+void vk_mem_wb_mirror_mark(uint64_t addr, uint64_t size, uint64_t fence);   // ORBITALS_WB_ORDER, mirror: a merged write-back to come
+void vk_mem_wb_mirror_upload(uint64_t addr, uint64_t size, uint64_t fence);   // a sync uploads them: the part waits
+uint64_t vk_mem_wb_mirror_pending(uint64_t addr, uint64_t fence);   // that page's write-back still to run, else 0
 // vk_timeline.c (ORBITALS_TRACE_TL=1, a measurement): each frame's submissions on one clock, a line every 600 frames.
 int vk_tl_on(void);
 void vk_tl_sub(uint64_t f);                              // the game submitted value f (under the replay queue lock)

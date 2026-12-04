@@ -29,14 +29,38 @@ def translator_key() -> str:
     return h.hexdigest()[:16]
 
 
+def spec_error(spec: Path) -> str | None:
+    """Why the decoder cannot load spec, None when it can (0.25 s). A player's <game>/sm86/instructions.json held a
+    slot name with a byte too many ('BuITS_2_75_74_bop' for BITS_2_75_74_bop, 03/12/2026) and every later shader step
+    stopped in translate.py with a KeyError; a fresh build of the spec does not have it."""
+    sys.path.insert(0, str(ROOT / "sm86/decode"))
+    import sass_spec
+
+    try:
+        sass_spec.Spec(str(spec))
+    except Exception as e:  # noqa: BLE001  a damaged file fails anywhere in the parse (JSON, a missing name...)
+        return f"{type(e).__name__}: {e}"
+    return None
+
+
 def sm86_spec(game: Path, work: Path, cc: list[str]) -> Path:
-    """The spec translate.py decodes with: a source checkout's own build/sm86, else built once into <game>/sm86."""
-    for spec in (ROOT / "build/sm86/instructions.json", game / "sm86/instructions.json"):
-        if spec.is_file():
+    """The spec translate.py decodes with: a source checkout's own build/sm86, else built once into <game>/sm86, and
+    built again when the decoder cannot load the one there."""
+    if (ROOT / "build/sm86/instructions.json").is_file():
+        return ROOT / "build/sm86/instructions.json"
+    spec = game / "sm86/instructions.json"
+    if spec.is_file():
+        why = spec_error(spec)
+        if why is None:
             return spec
+        print(f"setup: {spec} cannot be read ({why}): built again", file=sys.stderr)
+        shutil.rmtree(game / "sm86", ignore_errors=True)
     crt = crt_spec(game, cc)  # spec.py links a DLL too on Windows: without it, zig builds its libc there (issue #2)
     run(spec_command(game, work, cc, crt))
-    return game / "sm86/instructions.json"
+    why = spec_error(spec)
+    if why is not None:
+        raise Failed(f"the SM86 spec built in {game / 'sm86'} cannot be read: {why}")
+    return spec
 
 
 def spec_command(game: Path, work: Path, cc: list[str], crt: Path | None) -> list[str]:

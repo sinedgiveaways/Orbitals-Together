@@ -53,7 +53,36 @@ typedef struct Tex {
     uint8_t gpu_src;              // that content came from the GPU (alias_wrote), not from the storage's bytes (upload)
     uint8_t stale_noted;          // ORBITALS_TRACE_STALE lines about it (vk_tex_upload.c stale_note)
     uintptr_t gpu_caller;         // the replay function of its newest GPU write, an offset in the executable
+    // What last wrote each NVN level of the image, for the frame dump (vk_texture_level_history): the striped asteroid's
+    // base colour had levels 2 and 3 of 11 in BC5-like blocks, the others clean (dump-asteroid8, 03/12/2026), and the
+    // log's 16-line limits never named that texture. lv_how: TEX_LV_*; lv_src/lv_srclv/lv_srchow: a texture copy's
+    // source address, level and how that source level had been written.
+    uint8_t lv_how[16], lv_srclv[16], lv_srchow[16];
+    uint32_t lv_frame[16];
+    uint64_t lv_src[16];
+    uint16_t n_revived;           // times taken back at its address (vk_tex_alias.c revived)
+    // Per NVN level (all layers): XXH3 of the storage bytes when a one-level GPU write last named the level, or when a
+    // write-back put the image's level there (vk_tex_texel.c write_back_levels),
+    // 0 none. merge_cpu_writes keeps the GPU's texels when the CPU "rewrote" the level with exactly those bytes
+    // (vk_tex_upload.c level_hash).
+    uint64_t lv_hash[16];
+    uint64_t lv_seq[16];          // per NVN level: GPU write eligible for deferred write-back, 0 once superseded
+    uint32_t lv_published;       // GPU-written levels already visible in guest storage
 } Tex;
+uint64_t level_hash(const Tex *e, unsigned nvn_level);   // vk_tex_upload.c; 0 when not kept for this texture
+
+// lv_how values: what wrote a level last
+enum {
+    TEX_LV_NONE = 0,
+    TEX_LV_UPLOAD = 'U',      // whole upload from the storage
+    TEX_LV_MERGE_STORE = 'S', // merge_cpu_writes, a level the GPU never wrote: some CPU page since the last read
+    TEX_LV_MERGE_WHOLE = 'W', // merge_cpu_writes, a GPU-written level whose every page the CPU rewrote since
+    TEX_LV_COPY = 'C',        // texture-to-texture copy (lv_src)
+    TEX_LV_LEVEL = 'L',       // another one-level GPU write: buffer copy, ASTC decode into a sparse array
+    TEX_LV_GPU = 'G',         // render, clear, storage image (all levels)
+    TEX_LV_ALIAS = 'A',       // another entry's content at the same address
+};
+void lv_note(Tex *e, unsigned nvn_level, uint8_t how);   // vk_tex_alias.c; nvn_level >= 16: every level
 
 // A slot keeps what vk_texture_by_id resolved for it, so a draw binding skips the key lookup and the address chain: the
 // entry (ce), valid while the generation of its address (agen) is still cgen, the view and has_view handed out with it,

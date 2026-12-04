@@ -3,8 +3,9 @@
 
 Every encoding is decoded here at lift time and turned into C over the Cpu struct, calling the static
 inline helpers in runtime/simd.h with constant fields (sizes, lanes, ops), so clang folds the helpers'
-switches. Covers ARMv8.0-A + Crypto + CRC32 (the Switch's Cortex-A57); unallocated or later-architecture
-encodings (FP16 arithmetic, RDM, dot product, FCMA, JSCVT, ...) raise Unsupported.
+switches. Covers ARMv8.0-A + Crypto + CRC32 (the Switch's Cortex-A57), plus the vector UDOT of ARMv8.2 dot product (Orbitals'
+main has 9, NUP 327680); unallocated or other later-architecture encodings (FP16 arithmetic, RDM, SDOT and by-element
+dot product, FCMA, JSCVT, ...) raise Unsupported.
 """
 from lifter import COND_NAMES, Unsupported, W, X, XS, bits, extend_expr, hx, set_reg, sext
 
@@ -136,6 +137,19 @@ class SimdC:
         x = VQ('vu16', Q, n)
         return VWr('vu16', Q, d, f'{x} ^ (uint16_t)0x8000' if U else f'{x} & (uint16_t)0x7fff')
 
+    def udot(self, w):
+        """UDOT Vd.{2S,4S}, Vn.{8B,16B}, Vm.{8B,16B} (ARMv8.2 dot product, vector form): each 32-bit lane of Vd gains the
+        four products of the unsigned bytes of the same lane of Vn and Vm, modulo 2^32. The generator found 9 in
+        Orbitals' main (NUP 327680), lifted as rt_udf traps before. Both sources and the accumulator are read into
+        locals first, so Vd may also be Vn or Vm; Q=0 does two lanes and clears the upper half (VW)."""
+        Q, m, n, d = bits(w, 30, 1), bits(w, 16, 5), bits(w, 5, 5), bits(w, 0, 5)
+        lanes_ = 4 if Q else 2
+        sums = ' '.join(
+            f'_r[{i}] = _a[{i}] + ' + ' + '.join(f'(uint32_t)_n[{4 * i + k}] * _m[{4 * i + k}]' for k in range(4)) + ';'
+            for i in range(lanes_))
+        return (f'{{ vu8 _n = {VR("vu8", n)}, _m = {VR("vu8", m)}; vu32 _a = {VR("vu32", d)}, _r = (vu32){{}}; '
+                f'{sums} {VWr("vu32", Q, d, "_r")} }}')
+
     def dp(self, w, pc):
         op0, op1, op2, op3 = bits(w, 28, 4), bits(w, 23, 2), bits(w, 19, 4), bits(w, 10, 9)
         if op0 == 0b0100 and not (op1 & 2) and (op2 & 7) == 5 and (op3 & 0b110000011) == 0b10:
@@ -167,6 +181,8 @@ class SimdC:
         if (op0 & 0b1011) == 0b0010 and not (op1 & 2) and not (op2 & 4) and (op3 & 0b000100001) == 0:
             return self.ext(w)
         if (op0 & 0b1001) == 0:  # AdvSIMD vector
+            if (w & 0xbfe0fc00) == 0x2e809400:  # UDOT (vector), three-register extension: before the generic decoders
+                return self.udot(w)
             if op1 == 0 and not (op2 & 0b1100) and (op3 & 0b000100001) == 1:
                 return self.copy(w)
             if not (op1 & 2) and (op2 & 4) and (op3 & 1):

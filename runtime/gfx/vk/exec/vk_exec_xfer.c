@@ -618,7 +618,11 @@ static void copy_buffer_image(VkExec *ex, const p_copy_b2t *p, int to_image) {
     vk_crumb_end(ex->cb, VK_CRUMB_OP, crumb);
     ex->recorded++;
     // one level: Unreal's mip streaming copies the old mips on the GPU while the CPU writes the new one (merge_cpu_writes)
-    if (to_image) vk_texture_gpu_written_level(p->tex, s.level + s.img->drop), vk_sparse_written(s.img->image, s.level, s.layer0 + (uint32_t)s.z, s.nz, s.x, s.y, s.w, s.h);
+    if (to_image) {
+        vk_texture_gpu_written_level(p->tex, s.level + s.img->drop);
+        vk_sparse_written(s.img->image, s.level, s.layer0 + (uint32_t)s.z, s.nz, s.x, s.y, s.w, s.h);
+        if (vk_texture_level_writeback(ex->cb, ex->fence, p->tex, s.level + s.img->drop)) ex->recorded += 3;
+    }
     else vk_mem_gpu_wrote(&m, size), note_gpu_write(ex, p->src, size);
 }
 
@@ -739,7 +743,8 @@ static void copy_t2t(VkExec *ex, const p_copy_t2t *p) {
     }
     vk_crumb_end(ex->cb, VK_CRUMB_OP, crumb);
     ex->recorded++;
-    vk_texture_gpu_written_level(p->dst, d.level + d.img->drop);
+    vk_texture_copy_written_level(p->dst, d.level + d.img->drop, s.img, s.level + s.img->drop);
+    if (vk_texture_level_writeback(ex->cb, ex->fence, p->dst, d.level + d.img->drop)) ex->recorded += 3;
     vk_sparse_written(d.img->image, d.level, d.layer0 + (d3d ? 0 : (uint32_t)d.z), d3d ? 1 : d.nz, d.x, d.y, d.w, d.h);
 }
 
