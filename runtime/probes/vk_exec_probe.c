@@ -738,6 +738,7 @@ static int test_rtstats(const GfxBackend *b, uint8_t *guest) {
 #define TX_N 64
 #define TX_TEX_ID 0x777
 static char tx_dir[1024];
+static uint64_t tx_align;   // minTexelBufferOffsetAlignment, kept for the summary (printed after the device is gone)
 
 // Writes the program's prepared shader (<key>.spv, <key>.res.json) into tx_dir; 0 when it cannot.
 static int tx_prepare(const uint8_t *ctl, const uint32_t *code) {
@@ -828,7 +829,7 @@ static int tx_run(const GfxBackend *b, const char *what, pool_t *pool, uint64_t 
 
 // 1 failed, 0 passed, -1 skipped (minTexelBufferOffsetAlignment 1: no offset is off it)
 static int test_texel_gpu_copy(const GfxBackend *b, uint8_t *guest) {
-    uint64_t align = vk_ctx()->props.limits.minTexelBufferOffsetAlignment;
+    uint64_t align = tx_align = vk_ctx()->props.limits.minTexelBufferOffsetAlignment;
     if (align <= 1) return -1;
     uint64_t uoff = align / 2;   // not a multiple of the alignment
     static _Alignas(256) uint8_t ctl[0xd8];
@@ -941,8 +942,7 @@ int probe_vkexec(void) {
         printf("probe-vkexec: texel copy part passed (%d R32UI texels of a uniform texel buffer %llu bytes off "
                "minTexelBufferOffsetAlignment %llu, read by a compute dispatch: the GPU's B over the CPU's A, B again, then "
                "C written between two reads of the same handle; the same on a physical pool)\n", TX_N,
-               (unsigned long long)(vk_ctx()->props.limits.minTexelBufferOffsetAlignment / 2),
-               (unsigned long long)vk_ctx()->props.limits.minTexelBufferOffsetAlignment);
+               (unsigned long long)(tx_align / 2), (unsigned long long)tx_align);
     if (vk_mirror_on)
         printf("probe-vkexec: mirror part passed (B2B and fill in a VRAM mirror written back by the fence, a CPU write "
                "between submissions mirrored, CPU bytes beside a fill kept, %d bytes compared)\n", mirror_bytes);
