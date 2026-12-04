@@ -557,6 +557,99 @@ static VkFormat uint_twin(VkFormat f) {
     }
 }
 
+// ---- uniform texel buffers off minTexelBufferOffsetAlignment. Niagara's CPU particle data (dump_feu20, 26/11/2026) sits
+// 4- or 8-byte aligned in about every other frame. bind_range copied such ranges on the CPU when the dispatch or draw was
+// recorded: the copy missed what the GPU wrote there earlier in the submission, and what a VRAM mirror held and had not
+// written back yet; on device memory (physical pools) the view was the zero view. texel_gpu_copy copies the range with
+// vkCmdCopyBuffer at the replay's position instead, from the buffer the binding uses (the mirror when the pool has one),
+// into a transient chunk whose offset is aligned, and views the copy.
+// ORBITALS_TEXEL_GPU_COPY: 1 (default), 0 bind_range's copy as before, ab switched with the A/B blocks (ORBITALS_AB).
+enum { TXS_UNALIGNED, TXS_CPU_COPY, TXS_GPU_COPY, TXS_REUSED, TXS_ZERO_CPU, TXS_ZERO_GPU, TXS_N };
+static volatile uint64_t txs_n[TXS_N], txs_bytes[TXS_N];
+static volatile uint64_t txs_window = UINT64_MAX;
+
+// Counted on every recording thread; logged per 300 frames that had one: reads, copies and their bytes, zero views.
+static void texel_stat(int k, uint64_t bytes) {
+    __atomic_add_fetch(&txs_n[k], 1, __ATOMIC_RELAXED);
+    if (bytes) __atomic_add_fetch(&txs_bytes[k], bytes, __ATOMIC_RELAXED);
+    uint64_t w = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) / 300, was = __atomic_load_n(&txs_window, __ATOMIC_RELAXED);
+    if (was == UINT64_MAX) {
+        __atomic_compare_exchange_n(&txs_window, &was, w, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+        return;
+    }
+    if (w == was || !__atomic_compare_exchange_n(&txs_window, &was, w, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return;
+    uint64_t c[TXS_N], b[TXS_N];
+    for (int i = 0; i < TXS_N; i++)
+        c[i] = __atomic_exchange_n(&txs_n[i], 0, __ATOMIC_RELAXED), b[i] = __atomic_exchange_n(&txs_bytes[i], 0, __ATOMIC_RELAXED);
+    rt_log("vk: unaligned uniform texel buffers, frames %llu-%llu: %llu reads; CPU copies %llu (%.1f KiB); GPU copies %llu "
+           "(%.1f KiB), %llu reused; zero views %llu (CPU path) %llu (GPU path)",
+           (unsigned long long)(was * 300), (unsigned long long)(w * 300 - 1), (unsigned long long)c[TXS_UNALIGNED],
+           (unsigned long long)c[TXS_CPU_COPY], b[TXS_CPU_COPY] / 1024.0, (unsigned long long)c[TXS_GPU_COPY],
+           b[TXS_GPU_COPY] / 1024.0, (unsigned long long)c[TXS_REUSED], (unsigned long long)c[TXS_ZERO_CPU],
+           (unsigned long long)c[TXS_ZERO_GPU]);
+}
+
+static int texel_gpu_mode(void) {
+    static int mode = -1;
+    if (mode < 0) {
+        int m = rt_knob("TEXEL_GPU_COPY", "1");
+        if (m != 1) rt_log("vk: ORBITALS_TEXEL_GPU_COPY=%s: unaligned uniform texel buffers are copied on the CPU%s",
+                           m ? "ab" : "0", m ? " in the A blocks" : "");
+        __atomic_store_n(&mode, m, __ATOMIC_RELEASE);
+    }
+    return RT_KNOB_ON(mode);
+}
+
+// The last copies per recording thread: a binding of the same bytes again reads the same copy while no full barrier was
+// recorded since. A GPU write the copy did not see is only made visible by one (NVN needs a barrier between a write and
+// a read of it too; the replay records one before each copy, fill and dispatch and at each OP_BARRIER), so a new
+// barrier, another command buffer or another submission makes a new copy.
+#define TXM_N 8
+typedef struct { VkCommandBuffer cb; uint64_t fence; int barrier_at; VkBuffer src; VkDeviceSize off, n; VkFormat fmt;
+                 VkBufferView view; } TexelMemo;
+static _Thread_local TexelMemo txm[TXM_N];
+static _Thread_local unsigned txm_next;
+
+static VkBufferView texel_gpu_copy(VkExec *ex, VkMemSpan *sp, uint64_t want, uint64_t bpb, uint64_t align, VkFormat fmt) {
+    // The copy and its view: what the backing holds of the texels, at most maxTexelBufferElements (want), whole texels
+    uint64_t n = want < sp->avail ? want : sp->avail;
+    n -= n % bpb;
+    if (!n) return texel_stat(TXS_ZERO_GPU, 0), Z.zview;
+    VK_MEM_USE(*sp);   // the pool's VRAM mirror once it has one: its first-use copy is in the part's prologue (vk_sync.c)
+    // Draw reuse and the skipped rebuild of a binding (RS) must not keep a view of an earlier copy: a rebuild differs
+    RS.volatile_ = 1;
+    if (ru_cap) ru_note_bad(RUB_VOLATILE);
+    for (int i = 0; i < TXM_N; i++) {
+        const TexelMemo *m = &txm[i];
+        if (m->view && m->cb == ex->cb && m->fence == ex->fence && m->barrier_at == ex->barrier_at && m->src == sp->buffer &&
+            m->off == sp->offset && m->n == n && m->fmt == fmt)
+            return texel_stat(TXS_REUSED, 0), m->view;
+    }
+    VkBuffer dst;
+    VkDeviceSize doff;
+    scratch(ex, n, &dst, &doff);   // freed with the command buffer's resources at its fence
+    if (doff % align) return texel_stat(TXS_ZERO_GPU, 0), Z.zview;   // (chunks hand out multiples of 256, the limit's maximum)
+    int reopen;
+    VkCommandBuffer cb = vk_exec_inline_begin(&reopen);   // ends an open pass after a full barrier: the GPU's earlier writes
+    if (cb != ex->cb) {   // not this replay's recording (none, or another thread's): nothing recorded but the barrier
+        if (cb) vk_exec_inline_end(reopen);
+        return texel_stat(TXS_ZERO_GPU, 0), Z.zview;
+    }
+    VkBufferCopy c = {sp->offset, doff, n};
+    vkCmdCopyBuffer(cb, sp->buffer, dst, 1, &c);
+    ex->recorded++;
+    vk_exec_barrier(ex);   // the copy's writes before the shader's reads (a full barrier: any stage may read the view)
+    vk_exec_inline_end(reopen);
+    VkBufferView v = cb_texel_view(ex, dst, doff, n, fmt);
+    if (!v) return texel_stat(TXS_ZERO_GPU, 0), Z.zview;
+    count_use(sp->cls, VK_MUSE_COPY_SRC, n);
+    vk_mem_count(VK_MCLS_SCRATCH, VK_MUSE_GPU_WRITE, n);
+    VK_MEM_BOUND(*sp);
+    txm[txm_next++ % TXM_N] = (TexelMemo){ex->cb, ex->fence, ex->barrier_at, sp->buffer, sp->offset, n, fmt, v};
+    texel_stat(TXS_GPU_COPY, n);
+    return v;
+}
+
 static VkBufferView texel_view(VkExec *ex, uint64_t h, int storage, int uint_img) {
     uint64_t addr;
     int fmt;
@@ -604,9 +697,21 @@ static VkBufferView texel_view(VkExec *ex, uint64_t h, int storage, int uint_img
     uint64_t n = (uint64_t)texels < max_texels ? texels : max_texels;
     VkDescriptorBufferInfo bi;
     uint64_t align = l->minTexelBufferOffsetAlignment ? l->minTexelBufferOffsetAlignment : 1;
+    // Where the backing's offset is off the alignment, a view cannot sit on it: a uniform one reads a copy the GPU makes
+    // at this point of the replay (texel_gpu_copy); before, bind_range's copy (CPU, at record time) or the zero view.
+    VkMemSpan sp0;
+    int off_align = vk_mem_resolve(addr, 1, &sp0) && sp0.offset % align;
+    if (off_align && !storage) {
+        texel_stat(TXS_UNALIGNED, 0);
+        if (texel_gpu_mode()) {
+            if (watch_cs_match(texel_stage)) vk_cswatch_note(addr, n * (uint64_t)bpb);   // read: copied around the dispatch
+            return texel_gpu_copy(ex, &sp0, n * (uint64_t)bpb, (uint64_t)bpb, align, vf);
+        }
+    }
     // A storage view spans the whole buffer texture and the shader stores some of its texels: copied back whole, the view
     // reverted the CPU's writes made meanwhile and Orbitals' render graph freed a corrupted pointer (17/11/2026).
     if (!bind_range(ex, addr, n * (uint64_t)bpb, align, n * (uint64_t)bpb, VK_MUSE_SSBO, storage ? 2 : 0, &bi) || !bi.buffer) {
+        if (off_align && !storage) texel_stat(TXS_ZERO_CPU, 0);
         warn_once(W_TEXEL_ADDR, "buffer texture %#llx is not backed or not aligned: the zero view is bound",
                   (unsigned long long)addr);
         return Z.zview;
@@ -623,7 +728,9 @@ static VkBufferView texel_view(VkExec *ex, uint64_t h, int storage, int uint_img
     }
     VkDeviceSize range = bi.range - bi.range % (VkDeviceSize)bpb;
     if (!range) return Z.zview;
-    VkBufferView v = texel_view_make(bi.buffer, bi.offset, range, vf);
+    // bind_range's copy in a transient chunk: a view of the command buffer's own, gone with the chunk (cb_texel_view)
+    VkBufferView v = off_align ? cb_texel_view(ex, bi.buffer, bi.offset, range, vf) : texel_view_make(bi.buffer, bi.offset, range, vf);
+    if (off_align && !storage) texel_stat(v ? TXS_CPU_COPY : TXS_ZERO_CPU, v ? range : 0);
     return v ? v : Z.zview;
 }
 
