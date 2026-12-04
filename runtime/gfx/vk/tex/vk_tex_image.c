@@ -298,6 +298,7 @@ static int astc_alpha_one(const uint8_t *p, uint64_t size, int bw, int bh) {
 #define TEX_POOL_BLOCK (256ull << 20)
 static VmaPool tex_pool;              // set once its blocks exist (tex_pool_main)
 static uint32_t tex_pool_type;
+static int tex_pool_stopped;          // vk_tex_pool_stop ran: a pool made after it is destroyed at once
 
 static void tex_pool_main(void *arg) {
     int blocks = (int)(intptr_t)arg;
@@ -318,8 +319,21 @@ static void tex_pool_main(void *arg) {
     rt_log("vk: texture pool: %s (%d blocks of %llu MiB, memory type %u, %.0f ms; ORBITALS_VK_TEX_POOL_MIN)",
            pool ? "made" : "failed", blocks, (unsigned long long)(TEX_POOL_BLOCK >> 20), type, (plat_now_ns() - t0) / 1e6);
     if (!pool) return;
+    if (__atomic_load_n(&tex_pool_stopped, __ATOMIC_ACQUIRE)) {   // the device is going away (vk_tex_pool_stop)
+        vmaDestroyPool(c->vma, pool);
+        return;
+    }
     __atomic_store_n(&tex_pool_type, type, __ATOMIC_RELAXED);
     __atomic_store_n(&tex_pool, pool, __ATOMIC_RELEASE);
+}
+
+// vk_mem_shutdown, every image freed: the pool goes before the allocator. Left there, vmaDestroyAllocator stopped
+// every probe that shuts the device down on a discrete GPU with VMA's assertion m_Pools.IsEmpty() (--probe-vkexec,
+// 02/12/2026; --probe-framegen and --probe-astc skip the teardown for it).
+void vk_tex_pool_stop(void) {
+    __atomic_store_n(&tex_pool_stopped, 1, __ATOMIC_RELEASE);
+    VmaPool pool = __atomic_exchange_n(&tex_pool, NULL, __ATOMIC_ACQ_REL);
+    if (pool) vmaDestroyPool(vk_ctx()->vma, pool);
 }
 
 void vk_tex_pool_start(void) {
