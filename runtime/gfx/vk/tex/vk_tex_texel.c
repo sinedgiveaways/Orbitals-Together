@@ -269,63 +269,103 @@ static int level_cpu_written(const Tex *e, unsigned nl) {
 // first and last page of a range may hold other data, and a CPU write to it meanwhile would be stamped the GPU's too and
 // left out of the mirror (the torn bone matrices of the merged write-backs, vk_mem_mirror.c wm_cpu_changed). So those
 // pages' bytes outside the ranges are kept from before the window and compared at its end.
-#define HWB_MAX 64
-typedef struct { uint64_t lo[HWB_MAX], hi[HWB_MAX]; int n; uint64_t page[2 * HWB_MAX]; uint8_t *snap; int np; } HostWb;
+// The ranges stay apart, however many (a texture array's layers can be thousands): a CPU write in a gap between two of
+// them is the CPU's like one beside them. Before, past 64 ranges they became one interval over the gaps, and a CPU write
+// there was taken for the copies'. Sorted at begin, overlapping ones joined (their union), so they are disjoint.
+typedef struct { uint64_t lo, hi; } HwbRange;
+typedef struct {
+    HwbRange *r;
+    int n, cap;
+    uint64_t *lo, *hi;   // the ranges again, for vk_mem_host_wb_begin / _end_check
+    uint64_t *page;      // the ranges' first and last pages, sorted, each once
+    uint8_t *snap;       // their bytes before the window, 0x1000 each, in page order
+    int np;
+} HostWb;
 
 static void hostwb_add(HostWb *w, uint64_t lo, uint64_t hi) {
     if (hi <= lo) return;
-    if (w->n && w->hi[w->n - 1] == lo) { w->hi[w->n - 1] = hi; return; }   // contiguous: one range
-    if (w->n == HWB_MAX) {   // too many: one range over all of them
-        for (int i = 1; i < w->n; i++) {
-            if (w->lo[i] < w->lo[0]) w->lo[0] = w->lo[i];
-            if (w->hi[i] > w->hi[0]) w->hi[0] = w->hi[i];
-        }
-        w->n = 1;
-        if (lo < w->lo[0]) w->lo[0] = lo;
-        if (hi > w->hi[0]) w->hi[0] = hi;
-        return;
+    if (w->n && w->r[w->n - 1].hi == lo) { w->r[w->n - 1].hi = hi; return; }   // contiguous: one range
+    if (w->n == w->cap) {
+        w->cap = w->cap ? w->cap * 2 : 16;
+        HwbRange *nr = realloc(w->r, sizeof *nr * (size_t)w->cap);
+        if (!nr) rt_fatal("vk: out of memory for a texture write-back");
+        w->r = nr;
     }
-    w->lo[w->n] = lo, w->hi[w->n++] = hi;
+    w->r[w->n++] = (HwbRange){lo, hi};
+}
+
+static int hwb_range_cmp(const void *x, const void *y) {
+    const HwbRange *a = x, *b = y;
+    return a->lo < b->lo ? -1 : a->lo > b->lo;
+}
+
+static int hwb_u64_cmp(const void *x, const void *y) {
+    uint64_t a = *(const uint64_t *)x, b = *(const uint64_t *)y;
+    return a < b ? -1 : a > b;
 }
 
 static void hostwb_begin(HostWb *w) {
-    w->np = 0;
-    for (int i = 0; i < w->n; i++) {
-        uint64_t e[2] = {w->lo[i] & ~0xfffull, (w->hi[i] - 1) & ~0xfffull};
-        for (int k = 0; k < 2; k++) {
-            int seen = 0;
-            for (int j = 0; j < w->np && !seen; j++) seen = w->page[j] == e[k];
-            if (!seen) w->page[w->np++] = e[k];
+    w->np = 0, w->snap = NULL, w->lo = w->hi = w->page = NULL;
+    if (!w->n) return;
+    qsort(w->r, (size_t)w->n, sizeof *w->r, hwb_range_cmp);
+    int u = 0;   // overlapping or touching ranges (level_span's whole-storage fallback) as their union: no gap is added
+    for (int i = 0; i < w->n; i++)
+        if (u && w->r[i].lo <= w->r[u - 1].hi) {
+            if (w->r[i].hi > w->r[u - 1].hi) w->r[u - 1].hi = w->r[i].hi;
+        } else {
+            w->r[u++] = w->r[i];
         }
+    w->n = u;
+    w->lo = malloc(sizeof *w->lo * (size_t)w->n), w->hi = malloc(sizeof *w->hi * (size_t)w->n);
+    w->page = malloc(sizeof *w->page * 2 * (size_t)w->n);
+    if (!w->lo || !w->hi || !w->page) rt_fatal("vk: out of memory for a texture write-back");
+    for (int i = 0; i < w->n; i++) {
+        w->lo[i] = w->r[i].lo, w->hi[i] = w->r[i].hi;
+        w->page[w->np++] = w->r[i].lo & ~0xfffull;
+        w->page[w->np++] = (w->r[i].hi - 1) & ~0xfffull;
     }
-    if (!w->np) { w->snap = NULL; return; }
+    qsort(w->page, (size_t)w->np, sizeof *w->page, hwb_u64_cmp);
+    int k = 0;
+    for (int j = 0; j < w->np; j++)
+        if (!k || w->page[k - 1] != w->page[j]) w->page[k++] = w->page[j];
+    w->np = k;
     w->snap = malloc((size_t)w->np * 0x1000);
     if (!w->snap) rt_fatal("vk: out of memory for a texture write-back");
     for (int j = 0; j < w->np; j++) mem_copy_out(w->snap + (size_t)j * 0x1000, w->page[j], 0x1000);   // before begin
     vk_mem_host_wb_begin(w->lo, w->hi, w->n);
 }
 
+// A page of the ranges written during the window: one wholly inside a range holds the copies' bytes; on a first or last
+// page, a byte that no range covers and that moved since the snapshot is a CPU write.
 static int hostwb_cpu_changed(uint64_t page, void *arg) {
     HostWb *w = arg;
-    int j = 0;
-    while (j < w->np && w->page[j] != page) j++;
-    if (j == w->np) return 0;   // inside a range: the copies' bytes
-    uint8_t g[0x1000];
+    const uint64_t *f = bsearch(&page, w->page, (size_t)w->np, sizeof *w->page, hwb_u64_cmp);
+    if (!f) return 0;
+    uint8_t g[0x1000], ours[0x1000];
     mem_copy_out(g, page, sizeof g);
-    const uint8_t *s = w->snap + (size_t)j * 0x1000;
-    for (uint64_t k = 0; k < 0x1000; k++) {
-        if (g[k] == s[k]) continue;
-        int ours = 0;
-        for (int i = 0; i < w->n && !ours; i++) ours = page + k >= w->lo[i] && page + k < w->hi[i];
-        if (!ours) return 1;
+    const uint8_t *s = w->snap + (size_t)(f - w->page) * 0x1000;
+    if (!memcmp(g, s, sizeof g)) return 0;
+    memset(ours, 0, sizeof ours);
+    int lo = 0, hi = w->n;   // the first range ending past the page's start (disjoint and sorted: ends sorted too)
+    while (lo < hi) {
+        int m = (lo + hi) / 2;
+        if (w->r[m].hi <= page) lo = m + 1;
+        else hi = m;
     }
+    for (int i = lo; i < w->n && w->r[i].lo < page + 0x1000; i++) {
+        uint64_t a = w->r[i].lo > page ? w->r[i].lo - page : 0;
+        uint64_t b = w->r[i].hi < page + 0x1000 ? w->r[i].hi - page : 0x1000;
+        memset(ours + a, 1, b - a);
+    }
+    for (int k = 0; k < 0x1000; k++)
+        if (g[k] != s[k] && !ours[k]) return 1;
     return 0;
 }
 
 static void hostwb_end(HostWb *w) {
-    vk_mem_host_wb_end_check(w->lo, w->hi, w->n, hostwb_cpu_changed, w);
-    free(w->snap);
-    w->snap = NULL;
+    if (w->n) vk_mem_host_wb_end_check(w->lo, w->hi, w->n, hostwb_cpu_changed, w);
+    free(w->snap), free(w->lo), free(w->hi), free(w->page), free(w->r);
+    *w = (HostWb){0};
 }
 
 // The bytes NVN level nl of layer ly takes in e's storage, as guest addresses (the whole storage when unknown)
