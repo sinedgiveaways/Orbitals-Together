@@ -147,6 +147,7 @@ typedef struct LazyBase LazyBase;   // vk_mem_lazy.c: a base standing on read-on
 typedef void (*MergeHook)(uint64_t lo, uint64_t hi, void *ctx);
 uint64_t merge_back(uint64_t addr, uint64_t size, const uint8_t *s, const uint8_t *base, LazyBase *lazy, MergeHook before,
                     void *ctx);
+int merge_cpu_wins(void);   // ORBITALS_SHADOW_CPU_WINS: merge_back keeps a byte the CPU changed since the base
 // vk_mem_host_wb_end for wm_done: each page the write watch says was written during the copies goes to cpu_changed, and
 // those it reports a CPU write reached are stamped the CPU's, after the ranges' GPU stamp. Returns their count.
 uint64_t vk_mem_host_wb_end_check(const uint64_t *lo, const uint64_t *hi, int n, int (*cpu_changed)(uint64_t page, void *ctx),
