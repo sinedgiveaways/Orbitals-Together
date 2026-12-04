@@ -199,6 +199,7 @@ static inline void bind_pipeline(VkExec *ex, VkPipelineBindPoint bp, VkPipeline 
 }
 
 uint8_t *scratch(VkExec *ex, uint64_t size, VkBuffer *buf, VkDeviceSize *off);
+VkBufferView cb_texel_view(VkExec *ex, VkBuffer buf, VkDeviceSize off, VkDeviceSize range, VkFormat fmt);
 void note_written(VkExec *ex, uint64_t addr, uint64_t size);
 VkDescriptorSet alloc_set(VkExec *ex, VkDescriptorSetLayout layout);
 void record_fixed(VkExec *ex);

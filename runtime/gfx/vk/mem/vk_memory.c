@@ -449,7 +449,8 @@ void vk_mem_shutdown(void) {
     vkDeviceWaitIdle(c->device);
     vk_queue_unlock();
     vk_texture_shutdown();
-    upload_shutdown(c);
+    upload_shutdown(c);   // runs the deferred image frees too
+    vk_tex_pool_stop();
     plat_mutex_lock(&pool_lock);
     for (int i = 0; i < pool_index.n; i++) destroy_rec(c, pool_index.e[i].buf);
     pool_index.n = 0;
