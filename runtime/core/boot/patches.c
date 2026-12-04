@@ -256,7 +256,10 @@ void rt_patches_init(void) {
 // main+0x17505b8/+0x17505e0 uses slot +0x108; the readback probe at main+0x1583df0 slot +0x110.
 void rt_patch_hosts(void) {
     const RtGame *g = rt_game();
-    if (!g->npatch_sets || !g->patch_page) return;
+    // The page is in main's data, mapped once ldr_load placed the modules. Probes that seal the host functions without
+    // the game (--probe-nvn) wrote to an unmapped address and stopped (access violation writing main's page +0x100,
+    // 04/12/2026; since 0.3.0): with no module there is no guest code to call these probes either.
+    if (!g->npatch_sets || !g->patch_page || !ldr_count()) return;
     uint64_t probe = hostfn_register("orbitals_vcall_probe", orbitals_vcall_probe);
     ST64(g->patch_page + ORBITALS_VCALL_PROBE_PAGE_SLOT, probe);
     uint64_t record_probe = hostfn_register("orbitals_record_source_probe", orbitals_record_source_probe);
