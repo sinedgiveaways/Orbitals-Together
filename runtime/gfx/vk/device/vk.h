@@ -494,6 +494,10 @@ void vk_texture_level_history(const VkTexImage *img, char *buf, size_t n);   // 
 // After a copy into NVN level `level` of t recorded in cb: the level's texels go into t's storage once fence is done,
 // as the console's copy writes memory (vk_tex_texel.c). 1 when queued (cb got a readback), 0 when not for t.
 int vk_texture_level_writeback(VkCommandBuffer cb, uint64_t fence, const tex_t *t, uint32_t level);
+// vk_mem_gen.c: around a host memcpy of GPU bytes into guest memory, so that the OS write watch does not count it as the
+// CPU's and the VRAM mirror's next sync does not send those pages back over newer GPU writes (pmocer fd6c046)
+void vk_mem_host_wb_begin(const uint64_t *lo, const uint64_t *hi, int n);
+void vk_mem_host_wb_end(const uint64_t *lo, const uint64_t *hi, int n);
 // Wait for storage writes whose completion callbacks have already run. Call without the texture lock.
 void vk_texture_wait_level_writebacks(uint64_t fence);
 int vk_texture_storage_level(const VkTexImage *img, uint32_t level, uint8_t **out, size_t *size);   // vk_dump

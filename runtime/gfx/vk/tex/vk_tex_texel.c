@@ -276,6 +276,11 @@ static void write_back_levels(Tex *e, uint32_t levels_to_write) {
     int per_level = levels_to_write != ~0u;
     uint32_t levels = linear ? 1 : e->pub.levels, layers = linear || is3d ? 1 : e->pub.layers;
     uint32_t back = 0;   // NVN levels written back (per_level)
+    // The memcpy below is GPU bytes, not the CPU's: the write watch would count it as the CPU's, and the VRAM mirror's
+    // next sync would send these pages back, the bytes of other data sharing their first and last pages included, over
+    // what the GPU wrote there since (vk_mem_host_wb_begin, pmocer fd6c046: Niagara buffers torn the same way)
+    uint64_t wlo = e->pub.addr, whi = e->pub.addr + e->t.L.size;
+    vk_mem_host_wb_begin(&wlo, &whi, 1);
     for (uint32_t lv = 0; lv < levels; lv++) {
         uint32_t nl = lv + e->pub.drop;   // the NVN level of image level lv
         // a level the GPU never wrote is the storage's (merge_cpu_writes): the image may not have its newest bytes
@@ -296,6 +301,7 @@ static void write_back_levels(Tex *e, uint32_t levels_to_write) {
         }
         if (per_level && copied) back |= 1u << nl;
     }
+    vk_mem_host_wb_end(&wlo, &whi, 1);
     e->gpu_dirty = 0;
     if (per_level) {
         // gpu_gen stays: the levels the CPU rewrote are still newer than the image for merge_cpu_writes
@@ -576,8 +582,25 @@ static void lwb_apply(LevelWb *j) {
     else if (ok && level_hash(e, j->level) != j->storage_hash) ok = 0, plat_inc64(&lwb_skip_cpu);
     int64_t n = 0;
     VmaAllocator vma = vk_ctx()->vma;
-    if (ok && vmaInvalidateAllocation(vma, j->alloc, 0, VK_WHOLE_SIZE) == VK_SUCCESS &&
-        storage_texels(&e->t, &j->g, &j->r, j->map, 1)) {
+    // the level's ranges (each layer's), written as the GPU's (write_back_levels says why)
+    uint64_t wlo[16], whi[16];
+    int nw = 0;
+    if (ok) {
+        const nvn_texdesc *d = &e->t.d;
+        unsigned total = e->pub.levels + e->pub.drop, layers = d->target == NVN_TEXTURE_TARGET_3D ? 1 : e->pub.layers;
+        uint64_t lsz = layers > 1 && e->t.L.layer_size ? e->t.L.layer_size : e->t.L.size;
+        uint64_t a = nvn_tex_level_offset(d, j->level);
+        uint64_t b = j->level + 1 < total ? nvn_tex_level_offset(d, j->level + 1) : lsz;
+        if (b <= a || layers > 16) wlo[0] = e->pub.addr, whi[0] = e->pub.addr + e->t.L.size, nw = 1;
+        else
+            for (unsigned ly = 0; ly < layers; ly++)
+                wlo[nw] = e->pub.addr + ly * lsz + a, whi[nw] = e->pub.addr + ly * lsz + b, nw++;
+    }
+    if (ok) vk_mem_host_wb_begin(wlo, whi, nw);
+    int stored = ok && vmaInvalidateAllocation(vma, j->alloc, 0, VK_WHOLE_SIZE) == VK_SUCCESS &&
+                 storage_texels(&e->t, &j->g, &j->r, j->map, 1);
+    if (ok) vk_mem_host_wb_end(wlo, whi, nw);
+    if (stored) {
         e->lv_hash[j->level] = level_hash(e, j->level);
         e->lv_published |= 1u << j->level;
         if (!(e->gpu_lv & ~e->lv_published)) __atomic_store_n(&e->gpu_dirty, 0, __ATOMIC_RELAXED);
