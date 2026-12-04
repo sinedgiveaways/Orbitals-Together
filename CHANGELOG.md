@@ -5,6 +5,49 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.0] - 2026-12-04
+
+Graphics fixes: no more stains on the asteroids, no more streaming glitches on other objects, and no more triangles
+sticking out of the characters for one frame. Needs a new setup of the game files (the game code and the shaders are
+translated again); the start screen runs it by itself after the update.
+
+### Changes
+
+- The asteroids no longer show coloured or black stains: a mip level the GPU copied keeps the GPU's texels when the
+  game writes the same bytes back while streaming a new top level.
+- No more streaming glitches on other textures: a GPU copy into a texture's mip chain now reaches the texture's memory,
+  as on the console, before a CPU wait for that work returns. Each level's bytes are compared with those recorded at the
+  copy, so a newer CPU write is kept even when two mips share a memory page.
+- No more triangles stretched out of the players for one frame: a CPU write that lands while the VRAM mirror's
+  write-backs are copied (the characters' bone matrices) is now told apart and uploaded. The same check covers the
+  texture write-backs. 0.5.0 had this too.
+- The VRAM mirror orders its uploads after the merged write-backs over the same pages.
+- The CPU translation lifts the vector UDOT (ARMv8.2 dot product) instead of stopping the game there; the shader
+  translation handles ULDC.U8 (a compute program stopped on it).
+- Setup: an SM86 spec the decoder cannot read is built again (a damaged one stopped every shader step with a
+  KeyError); the start screen reports the setup done only when it finished.
+- Diagnostics: draw dumps can copy any colour target (`dump_draws_target`), write a BC texture's raw blocks and its
+  smaller levels, with what last wrote each level and its memory's bytes; at an abort the thread dump adds the stuck
+  threads' frames and the objects they point at; `frame_report` gained `--addr`, `--word`, `--refs` and `--freeze`;
+  `--probe-vkexec` gained a mip-copy part.
+
+### Tested
+
+- Played by the owner (03-04/12/2026) on the builds before this tag: after a new setup, the asteroid stays clean,
+  also after going back to the menu and choosing Continue; no graphics glitch left; with the last executable, no
+  triangles out of the characters in the engine room with both players, at 25.7 to 29.9 fps (30 fps cap). The same
+  triangles appeared with 0.5.0's executable and went away with `memory = import`.
+- The 9 UDOT of the game's main lifted on the owner's dump, none left as a trap; the setup completes; ULDC.U8's
+  program translates and validates.
+- `pytest`: 126 passed, 11 skipped. The page checks of the write-back fix run on a fake guest memory (12 of 12).
+  The new `--probe-vkexec` part needs the game files and was not run.
+
+### Known issues
+
+- A rare freeze, "GameThread timed out waiting for RenderThread" after about 2 minutes, is not fixed: Unreal waits on
+  a shader pipeline compile that no thread runs. If it happens, wait until the game closes and attach
+  `logs/orbitals.log`: it now records the stuck threads' state.
+
 ## [0.5.0] - 2026-11-29
 
 Fixes for the mission "Fouiller le vaisseau abandonné" and a crash. Needs a new setup of the game files (the game
