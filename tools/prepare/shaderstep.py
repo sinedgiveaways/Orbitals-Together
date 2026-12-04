@@ -69,9 +69,27 @@ def spec_command(game: Path, work: Path, cc: list[str], crt: Path | None) -> lis
             str(work / "nvidia"), "--cc", json.dumps(cc), *(["--crt", str(crt)] if crt else [])]  # fmt: skip
 
 
+# translate.py's verdicts of a compile that failed (COMPILER_VERDICTS there), as opposed to the translator's own
+COMPILER_VERDICTS = ("glslc:", "spirv-val:")
+
+
+def compile_failures(failed: Path) -> str:
+    """The programs translate.py's last pass could not compile, from its failed.tsv (reason, programs), as one digest;
+    "" when none. Same digest twice in a row: the same programs failed the same way, the translator's doing."""
+    if not failed.is_file():
+        return ""
+    rows = []
+    for line in failed.read_text(encoding="utf-8", errors="replace").splitlines():
+        why, _, shas = line.partition("\t")
+        if why.startswith(COMPILER_VERDICTS):
+            rows += [f"{sha}\t{why}" for sha in shas.split()]
+    return hashlib.sha256("\n".join(sorted(rows)).encode()).hexdigest()[:16] + f" {len(rows)}" if rows else ""
+
+
 def shaders(exefs: Path, romfs: Path, game: Path, work: Path, glslc: str, jobs: int, cc: list[str],
-            source: str = "agl", exe: Path | None = None) -> None:  # fmt: skip
-    """source "iostore": romfs is a folder holding the game's .utoc/.ucas and exe the runtime (its --oodle-batch)."""
+            source: str = "agl", exe: Path | None = None) -> str:  # fmt: skip
+    """source "iostore": romfs is a folder holding the game's .utoc/.ucas and exe the runtime (its --oodle-batch).
+    Returns compile_failures' digest of the programs that did not compile ("" when every translated one did)."""
     spec = sm86_spec(game, work, cc)
     sh = work / "shaders"
     extra: list[str] = []
@@ -107,3 +125,4 @@ def shaders(exefs: Path, romfs: Path, game: Path, work: Path, glslc: str, jobs: 
     failed = game / "spirv" / "failed.tsv"
     if failed.is_file():
         shutil.copyfile(failed, game / "spirv" / "failed-setup.tsv")
+    return compile_failures(failed)
