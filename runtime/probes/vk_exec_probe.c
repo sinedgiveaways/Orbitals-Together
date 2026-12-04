@@ -6,6 +6,7 @@
 // then scissored clears) through submit reads back exactly with read_texels. Rtstats part: ORBITALS_RTSTATS's rules on
 // cleared targets (test_rtstats). Target history part: which targets count as rendered recently (test_recent).
 // Depth bounds part: SetDepthBounds' test on the depth stored in a D32 attachment (test_depth_bounds).
+// Texel copy part: an unaligned uniform texel buffer read by a compute dispatch sees the GPU's writes (test_texel_gpu_copy).
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +23,7 @@
 #include "vk_exec.h"
 #include "vk_exec_internal.h"
 #include "platform/platform.h"
+#include "probe_texel_read_spv.h"
 #include "solid_spv.h"
 
 #define SUBMITS 100
@@ -950,8 +952,153 @@ static int test_depth_bounds(void) {
     return bad;
 }
 
+// ---- texel copy part: a uniform texel buffer whose backing offset is off minTexelBufferOffsetAlignment (vk_exec_bind.c
+// texel_gpu_copy). A compute program of the probe's own (runtime/shaders/probe_texel_read.comp, prepared into a folder
+// that ORBITALS_SPIRV names) reads 64 R32UI texels through the replay's binding path and stores them in a storage
+// buffer. In one submission: the CPU leaves A in the source, a GPU copy writes B there, a dispatch reads it, a second
+// dispatch reads the same handle again, a GPU copy writes C, a third dispatch reads it. Reads must give B, B, C: a copy
+// made by the CPU at record time gives A, a copy kept too long gives B for the third. Then the same on device memory (a
+// physical pool), where such a binding used to get the zero view.
+#define TX_N 64
+#define TX_TEX_ID 0x777
+static char tx_dir[1024];
+static uint64_t tx_align;   // minTexelBufferOffsetAlignment, kept for the summary (printed after the device is gone)
+
+// Writes the program's prepared shader (<key>.spv, <key>.res.json) into tx_dir; 0 when it cannot.
+static int tx_prepare(const uint8_t *ctl, const uint32_t *code) {
+    uint8_t key[32];
+    nvn2_program_key(ctl, (const uint8_t *)code, key);
+    char hex[65], path[1200];
+    for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", key[i]);
+    plat_file_mkdir_p(tx_dir);
+    // the texture at handle word 8 (byte 0x20: texture slot 0), the storage buffer at c0 0x310 (storage slot 0), written
+    static const char res[] = "{\"stage\":\"cs\",\"cbufs\":[],"
+                              "\"sbufs\":[{\"binding\":2,\"slot\":0,\"cb_slot\":0,\"cb_offset\":196,\"flags\":1}],"
+                              "\"textures\":[{\"binding\":1,\"type\":2,\"cbuf_slot\":2,\"handle\":8}],\"images\":[]}";
+    snprintf(path, sizeof path, "%s/%s.res.json", tx_dir, hex);
+    if (!plat_file_write(path, res, sizeof res - 1)) return 0;
+    snprintf(path, sizeof path, "%s/%s.spv", tx_dir, hex);
+    return plat_file_write(path, probe_texel_read_spv, sizeof probe_texel_read_spv);
+}
+
+// One submission over the source at src (a GPU address of tex's pool); B and C at bsrc, csrc; outputs at out + 0x100 * k.
+static int tx_run(const GfxBackend *b, const char *what, pool_t *pool, uint64_t src, uint64_t bsrc, uint64_t csrc,
+                  uint64_t out, const prog_t *prog, int cpu_a) {
+    static tex_t t;
+    memset(&t, 0, sizeof t);
+    t.magic = NVN_TEX_MAGIC;
+    t.d.target = NVN_TEXTURE_TARGET_BUFFER, t.d.format = NVN_FORMAT_R32UI, t.d.width = TX_N;
+    t.d.height = t.d.depth = t.d.levels = 1;
+    t.pool = pool, t.mem = (uint8_t *)(uintptr_t)src, t.off = (int64_t)(src - (uint64_t)(uintptr_t)pool->mem);
+    t.serial = 0x7770 + (uint64_t)cpu_a;
+    b->texture_register(TX_TEX_ID, &t, NULL);
+    // A first submission uses the pools as buffers, as the game's are from its first frames: a CPU-visible pool gets its
+    // VRAM mirror there (discrete GPUs). Made in the test's own submission instead, the mirror was filled by the part's
+    // prologue, before the copy that writes B ran into the imported buffer (VK_MEM_PICK makes no mirror), and the read
+    // saw A (RTX 4080, 02/12/2026): the mirror's first use, not the texel copy.
+    static _Alignas(8) uint8_t warm[2048];
+    uint8_t *w = put(warm, OP_BEGIN, NULL, 0);
+    const p_bind_program wp = {prog, NVN_SHADER_STAGE_COMPUTE_BIT};
+    w = put(w, OP_BIND_PROGRAM, &wp, sizeof wp);
+    static p_bind_handles wt;
+    memset(&wt, 0, sizeof wt);
+    wt.stage = 5, wt.first = 0, wt.n = 1, wt.h[0] = TX_TEX_ID;
+    w = put(w, OP_BIND_TEX, &wt, sizeof wt);
+    const p_bind_buf wo = {5, 0, out, 0x100};
+    w = put(w, OP_BIND_SSBO, &wo, sizeof wo);
+    const p_dispatch wd = {1, 1, 1};
+    w = put(w, OP_DISPATCH, &wd, sizeof wd);
+    CHECK(xf_submit(b, warm, w), "texel copy (%s): the warm-up submission timed out", what);
+    if (cpu_a)
+        for (int i = 0; i < TX_N; i++) {   // A: what a copy at record time would see
+            uint32_t a = 0xA0000000u + (uint32_t)i;
+            memcpy((uint8_t *)(uintptr_t)src + 4 * i, &a, 4);
+        }
+    uint8_t *om = (uint8_t *)(uintptr_t)out;
+    memset(om, 0xee, 3 * 0x100);
+    static _Alignas(8) uint8_t stream[8192];
+    uint8_t *p = put(stream, OP_BEGIN, NULL, 0);
+    const p_bind_program bp = {prog, NVN_SHADER_STAGE_COMPUTE_BIT};
+    p = put(p, OP_BIND_PROGRAM, &bp, sizeof bp);
+    static p_bind_handles bt;
+    memset(&bt, 0, sizeof bt);
+    bt.stage = 5, bt.first = 0, bt.n = 1, bt.h[0] = TX_TEX_ID;   // NVN stage 5: compute
+    p = put(p, OP_BIND_TEX, &bt, sizeof bt);
+    const p_copy_b2b wb = {bsrc, src, 4 * TX_N}, wc = {csrc, src, 4 * TX_N};
+    const p_dispatch d = {1, 1, 1};
+    p = put(p, OP_COPY_B2B, &wb, sizeof wb);   // the GPU writes B over A
+    for (int k = 0; k < 3; k++) {
+        if (k == 2) p = put(p, OP_COPY_B2B, &wc, sizeof wc);   // C between two reads of the same handle
+        const p_bind_buf o = {5, 0, out + 0x100 * (uint64_t)k, 0x100};
+        p = put(p, OP_BIND_SSBO, &o, sizeof o);
+        p = put(p, OP_DISPATCH, &d, sizeof d);
+    }
+    CHECK(p + 8 <= stream + sizeof stream, "texel copy: op stream overflow");
+    uint64_t handle = (uint64_t)(uintptr_t)stream;
+    put(p, OP_END, NULL, 0);
+    uint64_t f = b->submit(&handle, 1);
+    CHECK(b->fence_wait(f, 5000000000ull), "texel copy (%s): fence_wait timed out", what);
+    b->cpu_synced(f);
+    for (int k = 0; k < 3; k++)
+        for (int i = 0; i < TX_N; i++) {
+            uint32_t got, want = (k == 2 ? 0xC0000000u : 0xB0000000u) + (uint32_t)i;
+            memcpy(&got, om + 0x100 * k + 4 * i, 4);
+            CHECK(got == want, "texel copy (%s), read %d texel %d: %08x, expected %08x (%s)", what, k + 1, i, got, want,
+                  got == 0xA0000000u + (uint32_t)i ? "the CPU's bytes: copied at record time"
+                  : !got ? "zero: the zero view" : k == 2 && got == 0xB0000000u + (uint32_t)i ? "B: a copy kept past the write"
+                  : got == 0xeeeeeeeeu ? "not written: the dispatch did not run" : "other");
+        }
+    return 0;
+}
+
+// 1 failed, 0 passed, -1 skipped (minTexelBufferOffsetAlignment 1: no offset is off it)
+static int test_texel_gpu_copy(const GfxBackend *b, uint8_t *guest) {
+    uint64_t align = tx_align = vk_ctx()->props.limits.minTexelBufferOffsetAlignment;
+    if (align <= 1) return -1;
+    uint64_t uoff = align / 2;   // not a multiple of the alignment
+    static _Alignas(256) uint8_t ctl[0xd8];
+    static const uint32_t code[12] = {0x11111110, 0x22222220, 0x33333330, 0x44444440, 0x55555550, 0x66666660,
+                                      0x77777770, 0x88888880};   // not a shader header; a zero block ends the program
+    memset(ctl, 0, sizeof ctl);
+    uint16_t stage = 5;
+    uint32_t size = sizeof code;
+    memcpy(ctl + 0x56, &stage, 2), memcpy(ctl + 0x44, &size, 4);   // compute; code size (nvn2_program_length)
+    CHECK(tx_prepare(ctl, code), "texel copy: the prepared shader could not be written to %s", tx_dir);
+    static prog_t prog;
+    memset(&prog, 0, sizeof prog);
+    prog.magic = NVN_PROG_MAGIC, prog.nstage = 1, prog.serial = 0x7770;
+    prog.sd[0].data = (uint64_t)(uintptr_t)code, prog.sd[0].control = ctl;
+
+    pool_t cpu = {.magic = NVN_POOL_MAGIC, .flags = 0x22, .mem = guest + 0xF00000, .size = 0x100000, .game_mem = guest + 0xF00000};
+    CHECK(b->pool_init(&cpu), "pool_init of a CPU-visible pool for the texel copy part");
+    uint64_t base = (uint64_t)(uintptr_t)cpu.mem;
+    for (int i = 0; i < TX_N; i++) {
+        uint32_t bv = 0xB0000000u + (uint32_t)i, cv = 0xC0000000u + (uint32_t)i;
+        memcpy(cpu.mem + 4 * i, &bv, 4), memcpy(cpu.mem + 0x1000 + 4 * i, &cv, 4);
+    }
+    int bad = tx_run(b, "host pool", &cpu, base + 0x2000 + uoff, base, base + 0x1000, base + 0x3000, &prog, 1);
+    if (!bad) {
+        pool_t phys = {.magic = NVN_POOL_MAGIC, .flags = 0x189, .mem = (uint8_t *)(uintptr_t)RT_GPU_VA_BASE,
+                       .size = 0x100000, .game_mem = guest + 0xA00000};
+        CHECK(b->pool_init(&phys), "pool_init of a physical pool for the texel copy part");
+        bad = tx_run(b, "physical pool", &phys, (uint64_t)(uintptr_t)phys.mem + 0x2000 + uoff, base, base + 0x1000,
+                     base + 0x3000, &prog, 0);
+        b->finish();
+        b->pool_fini(&phys);
+    }
+    b->finish();
+    b->pool_fini(&cpu);
+    return bad;
+}
+
 int probe_vkexec(void) {
     main_tid = plat_thread_id();
+    // The texel copy part's program is prepared into a folder of its own: set before any shader lookup reads the setting
+    // (gfx_shader.c prepared_paths, once); a missing program is not dumped or queued for translation
+    if (!plat_temp_dir(tx_dir, sizeof tx_dir - 32)) snprintf(tx_dir, sizeof tx_dir, ".");
+    snprintf(tx_dir + strlen(tx_dir), sizeof tx_dir - strlen(tx_dir), "/orbitals-probe-spirv");
+    plat_setenv("ORBITALS_SPIRV", tx_dir);
+    plat_setenv("ORBITALS_SPIRV_DUMP", "0");
     // The exact colour checks need the plain picture, whatever orbitals.ini says: the SDR swapchain (HDR10, ORBITALS_HDR auto on an
     // HDR screen, encodes them in PQ) and no performance overlay (it draws over the top right corner)
     plat_setenv("ORBITALS_HDR", "off");
@@ -979,6 +1126,8 @@ int probe_vkexec(void) {
     if (!bad) bad = test_rtstats(b, guest);
     int dbounds = 0;   // -1: skipped (no depthBounds feature)
     if (!bad) bad = (dbounds = test_depth_bounds()) > 0;
+    int texel_copy = 0;   // -1: skipped (no offset is off the alignment)
+    if (!bad) bad = (texel_copy = test_texel_gpu_copy(b, guest)) > 0;
     b->finish();
     vk_pipeline_shutdown();   // the pipelines and the replay's stand-ins go before the device
     vk_exec_draw_shutdown();
@@ -1020,6 +1169,13 @@ int probe_vkexec(void) {
         printf("probe-vkexec: depth bounds part passed (OP_DEPTH_BOUNDS reaches the draw state, clamped to [0, 1]; a %dx%d "
                "D32 attachment storing 0.25 | 0.75: bounds [0.2, 0.3] kept the 0.25 half only, the test off kept both, "
                "stored depth unchanged; through the recorder thread, in two command buffers)\n", DB_W, DB_H);
+    if (texel_copy < 0)
+        printf("probe-vkexec: texel copy part skipped (minTexelBufferOffsetAlignment 1: every offset is aligned)\n");
+    else
+        printf("probe-vkexec: texel copy part passed (%d R32UI texels of a uniform texel buffer %llu bytes off "
+               "minTexelBufferOffsetAlignment %llu, read by a compute dispatch: the GPU's B over the CPU's A, B again, then "
+               "C written between two reads of the same handle; the same on a physical pool)\n", TX_N,
+               (unsigned long long)(tx_align / 2), (unsigned long long)tx_align);
     if (vk_mirror_on)
         printf("probe-vkexec: mirror part passed (B2B and fill in a VRAM mirror written back by the fence, a CPU write "
                "between submissions mirrored, CPU bytes beside a fill kept, %d bytes compared)\n", mirror_bytes);

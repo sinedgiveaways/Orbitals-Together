@@ -1,0 +1,11 @@
+// --probe-vkexec (runtime/probes/vk_exec_probe.c test_texel_gpu_copy): reads a uniform texel buffer the way a game
+// compute shader does and stores each texel in a storage buffer the probe reads back. Bindings as the replay lays them
+// out from the probe's reflection: 0 the support buffer (unused here), 1 the buffer texture, 2 the storage buffer.
+#version 460
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 1) uniform usamplerBuffer src;
+layout(set = 0, binding = 2, std430) writeonly buffer Out { uint v[]; };
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    v[i] = texelFetch(src, int(i)).x;
+}

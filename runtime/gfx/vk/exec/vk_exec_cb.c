@@ -40,6 +40,8 @@ struct CbRes {
     Range *written;
     int nwritten, cwritten;
     int32_t *wslot;    // open-addressing index of written (-1 empty), 2 * cwritten slots: note_written's lookup
+    VkBufferView *views;   // texel buffer views over this command buffer's transient chunks (cb_texel_view)
+    int nviews, cviews;
 };
 
 _Thread_local CbRes *cur;
@@ -59,6 +61,7 @@ static void cb_done(void *arg) {   // completion thread
     CbRes *r = arg;
     VkCtx *c = vk_ctx();
     for (int i = 0; i < r->nwritten; i++) vk_gpu_written(r->written[i].addr, r->written[i].size);
+    for (int i = 0; i < r->nviews; i++) vkDestroyBufferView(c->device, r->views[i], NULL);   // before their chunks go
     for (int i = 0; i < r->npools; i++) {
         vkResetDescriptorPool(c->device, r->pools[i], 0);
         plat_mutex_lock(&spare_lock);
@@ -74,7 +77,7 @@ static void cb_done(void *arg) {   // completion thread
         plat_mutex_unlock(&spare_lock);
         if (!kept) vmaDestroyBuffer(c->vma, r->chunks[i].buf, r->chunks[i].alloc);
     }
-    free(r->written), free(r->wslot), free(r->pools), free(r->chunks), free(r);
+    free(r->written), free(r->wslot), free(r->pools), free(r->chunks), free(r->views), free(r);
 }
 
 CbRes *cb_res_new(VkExec *ex) {
@@ -110,7 +113,8 @@ uint8_t *scratch(VkExec *ex, uint64_t size, VkBuffer *buf, VkDeviceSize *off) {
         }
         VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = n,
                                  // Texel buffer usage: a buffer texture at an address off minTexelBufferOffsetAlignment
-                                 // is copied here (vk_exec_bind.c bind_range) and gets its view over the copy. Without
+                                 // is copied here (vk_exec_bind.c: by the GPU, texel_gpu_copy; by the CPU,
+                                 // bind_range) and gets its view over the copy. Without
                                  // the bits the view was invalid and the sprites read nothing: Niagara's CPU particle
                                  // data sits 4- or 8-byte aligned in about every other frame, and the ship's smoke and
                                  // flames vanished on those frames (dump_feu20, 26/11/2026).
@@ -135,6 +139,21 @@ uint8_t *scratch(VkExec *ex, uint64_t size, VkBuffer *buf, VkDeviceSize *off) {
     uint8_t *p = c->map + c->used;
     c->used += size;
     return p;
+}
+
+// A texel buffer view of [off, off + range) of a transient chunk scratch() returned, destroyed with the command buffer's
+// resources once its fence completes (cb_done, before the chunk is reused or destroyed). Not in vk_exec_bind.c's view
+// table: that table keeps a view until vk_texel_views_drop, which nothing calls for chunks, so a destroyed chunk's
+// views stayed there and a chunk made later under the same handle could have found one. VK_NULL_HANDLE on failure.
+VkBufferView cb_texel_view(VkExec *ex, VkBuffer buf, VkDeviceSize off, VkDeviceSize range, VkFormat fmt) {
+    CbRes *r = cb_res(ex);
+    VkBufferViewCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO, .buffer = buf, .format = fmt,
+                                 .offset = off, .range = range};
+    VkBufferView v = VK_NULL_HANDLE;
+    if (vkCreateBufferView(vk_ctx()->device, &ci, NULL, &v) != VK_SUCCESS) return VK_NULL_HANDLE;
+    if (r->nviews == r->cviews) r->views = grow(r->views, &r->cviews, sizeof *r->views);
+    r->views[r->nviews++] = v;
+    return v;
 }
 
 // A submission writes ~330 distinct ranges (rt-z5) and a race frame binds a written storage buffer on most of its
