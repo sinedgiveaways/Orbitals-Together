@@ -767,6 +767,23 @@ static int tx_run(const GfxBackend *b, const char *what, pool_t *pool, uint64_t 
     t.pool = pool, t.mem = (uint8_t *)(uintptr_t)src, t.off = (int64_t)(src - (uint64_t)(uintptr_t)pool->mem);
     t.serial = 0x7770 + (uint64_t)cpu_a;
     b->texture_register(TX_TEX_ID, &t, NULL);
+    // A first submission uses the pools as buffers, as the game's are from its first frames: a CPU-visible pool gets its
+    // VRAM mirror there (discrete GPUs). Made in the test's own submission instead, the mirror was filled by the part's
+    // prologue, before the copy that writes B ran into the imported buffer (VK_MEM_PICK makes no mirror), and the read
+    // saw A (RTX 4080, 02/12/2026): the mirror's first use, not the texel copy.
+    static _Alignas(8) uint8_t warm[2048];
+    uint8_t *w = put(warm, OP_BEGIN, NULL, 0);
+    const p_bind_program wp = {prog, NVN_SHADER_STAGE_COMPUTE_BIT};
+    w = put(w, OP_BIND_PROGRAM, &wp, sizeof wp);
+    static p_bind_handles wt;
+    memset(&wt, 0, sizeof wt);
+    wt.stage = 5, wt.first = 0, wt.n = 1, wt.h[0] = TX_TEX_ID;
+    w = put(w, OP_BIND_TEX, &wt, sizeof wt);
+    const p_bind_buf wo = {5, 0, out, 0x100};
+    w = put(w, OP_BIND_SSBO, &wo, sizeof wo);
+    const p_dispatch wd = {1, 1, 1};
+    w = put(w, OP_DISPATCH, &wd, sizeof wd);
+    CHECK(xf_submit(b, warm, w), "texel copy (%s): the warm-up submission timed out", what);
     if (cpu_a)
         for (int i = 0; i < TX_N; i++) {   // A: what a copy at record time would see
             uint32_t a = 0xA0000000u + (uint32_t)i;
