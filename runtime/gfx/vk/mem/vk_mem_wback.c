@@ -287,7 +287,7 @@ void vk_gpu_written(uint64_t addr, uint64_t size) {
             int copied = 0;
             if (mbase) {   // merged: the GPU's bytes now, the CPU's stay
                 mem_early_wb_check(addr, size, wf);   // ORBITALS_EARLY_READ_DRY: a later writer running meanwhile
-                wb = merge_back(addr, size, r->smap + (addr - r->import_lo), mbase, lazy);
+                wb = merge_back(addr, size, r->smap + (addr - r->import_lo), mbase, lazy, NULL, NULL);
                 if (lazy) lazy_free(lazy);
                 else free(mbase);
                 if (watch_hi) watch_event("write-back merged", addr, addr + size, 0, wb);

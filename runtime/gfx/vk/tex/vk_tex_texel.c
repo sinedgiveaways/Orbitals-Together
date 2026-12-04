@@ -263,6 +263,85 @@ static int level_cpu_written(const Tex *e, unsigned nl) {
     return 0;
 }
 
+// ---- texture bytes put into guest memory by the host (write_back_levels, lwb_apply)
+// Between vk_mem_host_wb_begin and its checked end the copies are stamped the GPU's, so that the VRAM mirror does not
+// send the pages back and merge_cpu_writes does not take them for the CPU's. The copies write their ranges whole; the
+// first and last page of a range may hold other data, and a CPU write to it meanwhile would be stamped the GPU's too and
+// left out of the mirror (the torn bone matrices of the merged write-backs, vk_mem_mirror.c wm_cpu_changed). So those
+// pages' bytes outside the ranges are kept from before the window and compared at its end.
+#define HWB_MAX 64
+typedef struct { uint64_t lo[HWB_MAX], hi[HWB_MAX]; int n; uint64_t page[2 * HWB_MAX]; uint8_t *snap; int np; } HostWb;
+
+static void hostwb_add(HostWb *w, uint64_t lo, uint64_t hi) {
+    if (hi <= lo) return;
+    if (w->n && w->hi[w->n - 1] == lo) { w->hi[w->n - 1] = hi; return; }   // contiguous: one range
+    if (w->n == HWB_MAX) {   // too many: one range over all of them
+        for (int i = 1; i < w->n; i++) {
+            if (w->lo[i] < w->lo[0]) w->lo[0] = w->lo[i];
+            if (w->hi[i] > w->hi[0]) w->hi[0] = w->hi[i];
+        }
+        w->n = 1;
+        if (lo < w->lo[0]) w->lo[0] = lo;
+        if (hi > w->hi[0]) w->hi[0] = hi;
+        return;
+    }
+    w->lo[w->n] = lo, w->hi[w->n++] = hi;
+}
+
+static void hostwb_begin(HostWb *w) {
+    w->np = 0;
+    for (int i = 0; i < w->n; i++) {
+        uint64_t e[2] = {w->lo[i] & ~0xfffull, (w->hi[i] - 1) & ~0xfffull};
+        for (int k = 0; k < 2; k++) {
+            int seen = 0;
+            for (int j = 0; j < w->np && !seen; j++) seen = w->page[j] == e[k];
+            if (!seen) w->page[w->np++] = e[k];
+        }
+    }
+    if (!w->np) { w->snap = NULL; return; }
+    w->snap = malloc((size_t)w->np * 0x1000);
+    if (!w->snap) rt_fatal("vk: out of memory for a texture write-back");
+    for (int j = 0; j < w->np; j++) mem_copy_out(w->snap + (size_t)j * 0x1000, w->page[j], 0x1000);   // before begin
+    vk_mem_host_wb_begin(w->lo, w->hi, w->n);
+}
+
+static int hostwb_cpu_changed(uint64_t page, void *arg) {
+    HostWb *w = arg;
+    int j = 0;
+    while (j < w->np && w->page[j] != page) j++;
+    if (j == w->np) return 0;   // inside a range: the copies' bytes
+    uint8_t g[0x1000];
+    mem_copy_out(g, page, sizeof g);
+    const uint8_t *s = w->snap + (size_t)j * 0x1000;
+    for (uint64_t k = 0; k < 0x1000; k++) {
+        if (g[k] == s[k]) continue;
+        int ours = 0;
+        for (int i = 0; i < w->n && !ours; i++) ours = page + k >= w->lo[i] && page + k < w->hi[i];
+        if (!ours) return 1;
+    }
+    return 0;
+}
+
+static void hostwb_end(HostWb *w) {
+    vk_mem_host_wb_end_check(w->lo, w->hi, w->n, hostwb_cpu_changed, w);
+    free(w->snap);
+    w->snap = NULL;
+}
+
+// The bytes NVN level nl of layer ly takes in e's storage, as guest addresses (the whole storage when unknown)
+static void level_span(const Tex *e, unsigned nl, unsigned ly, uint64_t *lo, uint64_t *hi) {
+    const nvn_texdesc *d = &e->t.d;
+    unsigned total = e->pub.levels + e->pub.drop, layers = d->target == NVN_TEXTURE_TARGET_3D ? 1 : e->pub.layers;
+    uint64_t lsz = layers > 1 && e->t.L.layer_size ? e->t.L.layer_size : e->t.L.size;
+    uint64_t a = nvn_tex_is_linear(d) ? 0 : nvn_tex_level_offset(d, nl);
+    uint64_t b = nvn_tex_is_linear(d) || nl + 1 >= total ? lsz : nvn_tex_level_offset(d, nl + 1);
+    if (b <= a || (uint64_t)ly * lsz + b > e->t.L.size) {
+        *lo = e->pub.addr, *hi = e->pub.addr + e->t.L.size;
+        return;
+    }
+    *lo = e->pub.addr + ly * lsz + a, *hi = e->pub.addr + ly * lsz + b;
+}
+
 // For copy-written mip chains, `levels_to_write` selects the levels the CPU left alone. All ones keeps the original
 // write-back for textures without per-level ownership.
 // Unreal streams a mip in that way: the CPU writes the new top level, then reads the levels below it, which the GPU
@@ -279,8 +358,19 @@ static void write_back_levels(Tex *e, uint32_t levels_to_write) {
     // The memcpy below is GPU bytes, not the CPU's: the write watch would count it as the CPU's, and the VRAM mirror's
     // next sync would send these pages back, the bytes of other data sharing their first and last pages included, over
     // what the GPU wrote there since (vk_mem_host_wb_begin, pmocer fd6c046: Niagara buffers torn the same way)
-    uint64_t wlo = e->pub.addr, whi = e->pub.addr + e->t.L.size;
-    vk_mem_host_wb_begin(&wlo, &whi, 1);
+    // the ranges are the levels written back (HostWb: other data on their edge pages keeps its CPU writes)
+    HostWb w = {.n = 0};
+    for (uint32_t lv = 0; lv < levels; lv++) {
+        uint32_t nl = lv + e->pub.drop;
+        if (!linear && levels > 1 && nl < 32 && !(e->gpu_lv >> nl & 1)) continue;
+        if (per_level && !(levels_to_write >> nl & 1)) continue;
+        for (uint32_t ly = 0; ly < layers; ly++) {
+            uint64_t a, b;
+            level_span(e, nl, ly, &a, &b);
+            hostwb_add(&w, a, b);
+        }
+    }
+    hostwb_begin(&w);
     for (uint32_t lv = 0; lv < levels; lv++) {
         uint32_t nl = lv + e->pub.drop;   // the NVN level of image level lv
         // a level the GPU never wrote is the storage's (merge_cpu_writes): the image may not have its newest bytes
@@ -301,7 +391,7 @@ static void write_back_levels(Tex *e, uint32_t levels_to_write) {
         }
         if (per_level && copied) back |= 1u << nl;
     }
-    vk_mem_host_wb_end(&wlo, &whi, 1);
+    hostwb_end(&w);
     e->gpu_dirty = 0;
     if (per_level) {
         // gpu_gen stays: the levels the CPU rewrote are still newer than the image for merge_cpu_writes
@@ -582,24 +672,20 @@ static void lwb_apply(LevelWb *j) {
     else if (ok && level_hash(e, j->level) != j->storage_hash) ok = 0, plat_inc64(&lwb_skip_cpu);
     int64_t n = 0;
     VmaAllocator vma = vk_ctx()->vma;
-    // the level's ranges (each layer's), written as the GPU's (write_back_levels says why)
-    uint64_t wlo[16], whi[16];
-    int nw = 0;
+    // the level's ranges (each layer's), written as the GPU's, their edge pages checked (HostWb)
+    HostWb w = {.n = 0};
     if (ok) {
-        const nvn_texdesc *d = &e->t.d;
-        unsigned total = e->pub.levels + e->pub.drop, layers = d->target == NVN_TEXTURE_TARGET_3D ? 1 : e->pub.layers;
-        uint64_t lsz = layers > 1 && e->t.L.layer_size ? e->t.L.layer_size : e->t.L.size;
-        uint64_t a = nvn_tex_level_offset(d, j->level);
-        uint64_t b = j->level + 1 < total ? nvn_tex_level_offset(d, j->level + 1) : lsz;
-        if (b <= a || layers > 16) wlo[0] = e->pub.addr, whi[0] = e->pub.addr + e->t.L.size, nw = 1;
-        else
-            for (unsigned ly = 0; ly < layers; ly++)
-                wlo[nw] = e->pub.addr + ly * lsz + a, whi[nw] = e->pub.addr + ly * lsz + b, nw++;
+        unsigned layers = e->t.d.target == NVN_TEXTURE_TARGET_3D ? 1 : e->pub.layers;
+        for (unsigned ly = 0; ly < layers; ly++) {
+            uint64_t a, b;
+            level_span(e, j->level, ly, &a, &b);
+            hostwb_add(&w, a, b);
+        }
+        hostwb_begin(&w);
     }
-    if (ok) vk_mem_host_wb_begin(wlo, whi, nw);
     int stored = ok && vmaInvalidateAllocation(vma, j->alloc, 0, VK_WHOLE_SIZE) == VK_SUCCESS &&
                  storage_texels(&e->t, &j->g, &j->r, j->map, 1);
-    if (ok) vk_mem_host_wb_end(wlo, whi, nw);
+    if (ok) hostwb_end(&w);
     if (stored) {
         e->lv_hash[j->level] = level_hash(e, j->level);
         e->lv_published |= 1u << j->level;

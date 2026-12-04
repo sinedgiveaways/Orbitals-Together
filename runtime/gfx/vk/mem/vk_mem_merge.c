@@ -146,7 +146,8 @@ static void conflict_log(uint64_t addr, uint64_t size, uint64_t bytes, uint64_t 
 // waiters on the race frame's critical path (tl-cb1: ~1 ms a value in cb_done).
 // With a lazy base (vk_mem_lazy.c) each guest page takes its base from lazy_page_base: a page still trapped has none
 // copied, and when the shadow equals guest memory there the GPU changed nothing in it.
-uint64_t merge_back(uint64_t addr, uint64_t size, const uint8_t *s, const uint8_t *base, LazyBase *lazy) {
+uint64_t merge_back(uint64_t addr, uint64_t size, const uint8_t *s, const uint8_t *base, LazyBase *lazy, MergeHook before,
+                    void *ctx) {
     if (wbc_on < 0) wbc_on = rt_knob("WB_CENSUS", "0");
     uint64_t copied = 0, t0 = wbc_on > 0 ? qpc() : 0, lo = ~0ull, hi = 0, gpu = 0;
     uint64_t thawed = addr;   // guest memory below it is thawed already
@@ -193,6 +194,7 @@ uint64_t merge_back(uint64_t addr, uint64_t size, const uint8_t *s, const uint8_
                 if (y > thawed) {
                     uint64_t from = x > thawed ? x & ~0xfffull : thawed;
                     thawed = (y + 0xfff) & ~0xfffull;
+                    if (before) before(from, thawed, ctx);
                     mem_thaw(from, thawed - from);
                 }
                 memcpy((void *)(uintptr_t)x, s + k + a, b - a);

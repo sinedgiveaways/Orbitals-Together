@@ -498,6 +498,9 @@ int vk_texture_level_writeback(VkCommandBuffer cb, uint64_t fence, const tex_t *
 // CPU's and the VRAM mirror's next sync does not send those pages back over newer GPU writes (pmocer fd6c046)
 void vk_mem_host_wb_begin(const uint64_t *lo, const uint64_t *hi, int n);
 void vk_mem_host_wb_end(const uint64_t *lo, const uint64_t *hi, int n);
+// the end that asks cpu_changed for each page written meanwhile; those it says a CPU write reached stay the CPU's
+uint64_t vk_mem_host_wb_end_check(const uint64_t *lo, const uint64_t *hi, int n, int (*cpu_changed)(uint64_t page, void *ctx),
+                                  void *ctx);
 // Wait for storage writes whose completion callbacks have already run. Call without the texture lock.
 void vk_texture_wait_level_writebacks(uint64_t fence);
 int vk_texture_storage_level(const VkTexImage *img, uint32_t level, uint8_t **out, size_t *size);   // vk_dump

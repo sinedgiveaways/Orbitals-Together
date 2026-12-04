@@ -325,6 +325,49 @@ void vk_mem_host_wb_end(const uint64_t *lo, const uint64_t *hi, int n) {
     plat_mutex_unlock(&gen_lock);
 }
 
+// The window vk_mem_host_wb_end leaves open: a CPU write into one of those pages during the copies was stamped the GPU's
+// and the mirror kept the page's old bytes. The game's render thread writes the characters' bone matrices while the
+// completion thread merges the shader stores of the submission before: a torn skeleton, triangles stretched out of both
+// players for one frame (videos of 04/12/2026, 0.5.0 too; gone with ORBITALS_MEMORY=import). Here the pages the write
+// watch reports go to cpu_changed (wm_done compares them with what the copies alone would have left), and those a CPU
+// write reached are stamped the CPU's after the ranges' GPU stamp, so the next sync uploads them. The write watch is read
+// and reset before the comparison: a write after it is in the next query.
+uint64_t vk_mem_host_wb_end_check(const uint64_t *lo, const uint64_t *hi, int n, int (*cpu_changed)(uint64_t page, void *ctx),
+                                  void *ctx) {
+    if (n <= 0) return 0;
+    uint64_t *seen = NULL, nseen = 0, cseen = 0, found = 0;
+    gen_lock_x();
+    uint32_t g = ++gen_now;
+    for (int i = 0; i < n; i++) {
+        if (hi[i] <= lo[i]) continue;
+        uint64_t a = lo[i] & ~0xfffull, b = (hi[i] + 0xfff) & ~0xfffull;
+        for (;;) {   // read and reset, keeping the pages; the reset ones do not come again
+            uint64_t k = mem_written_pages(a, b - a, gen_pages, sizeof gen_pages / sizeof *gen_pages);
+            if (k == UINT64_MAX) break;
+            if (nseen + k > cseen) {
+                cseen = (nseen + k) * 2 + 64;
+                uint64_t *p = realloc(seen, sizeof *seen * cseen);
+                if (!p) rt_fatal("vk: out of memory for the write-back pages");
+                seen = p;
+            }
+            memcpy(seen + nseen, gen_pages, sizeof *seen * k);
+            nseen += k;
+            if (k < sizeof gen_pages / sizeof *gen_pages) break;
+        }
+        stamp_range(a, b, g, 0);
+    }
+    uint32_t gc = 0;
+    for (uint64_t k = 0; k < nseen; k++)
+        if (cpu_changed(seen[k], ctx)) {
+            if (!gc) gc = ++gen_now;
+            stamp_page(seen[k], gc, 1);
+            found++;
+        }
+    plat_mutex_unlock(&gen_lock);
+    free(seen);
+    return found;
+}
+
 // gen_lock exclusive: freezes up to FREEZE_PER_SUB candidate regions still idle. The query after the
 // protection collects the writes made before it took effect.
 void freeze_pass(void) {

@@ -143,7 +143,14 @@ extern uint64_t merge_over;   // shadow_lock: bytes merge_in gave to the CPU ove
 uint64_t merge_in(PoolRec *r, uint64_t a, uint64_t b, uint8_t *const *bases, const uint64_t *blo, int n,
                   const uint8_t *src);
 typedef struct LazyBase LazyBase;   // vk_mem_lazy.c: a base standing on read-only guest pages
-uint64_t merge_back(uint64_t addr, uint64_t size, const uint8_t *s, const uint8_t *base, LazyBase *lazy);
+// before (optional): called with [lo, hi) before the first byte of those guest pages is written (vk_mem_mirror.c wm_done)
+typedef void (*MergeHook)(uint64_t lo, uint64_t hi, void *ctx);
+uint64_t merge_back(uint64_t addr, uint64_t size, const uint8_t *s, const uint8_t *base, LazyBase *lazy, MergeHook before,
+                    void *ctx);
+// vk_mem_host_wb_end for wm_done: each page the write watch says was written during the copies goes to cpu_changed, and
+// those it reports a CPU write reached are stamped the CPU's, after the ranges' GPU stamp. Returns their count.
+uint64_t vk_mem_host_wb_end_check(const uint64_t *lo, const uint64_t *hi, int n, int (*cpu_changed)(uint64_t page, void *ctx),
+                                  void *ctx);
 int lazy_base_on(void);                                                 // ORBITALS_LAZY_BASE for a base taken now
 LazyBase *lazy_take(PoolRec *r, uint64_t lo, uint64_t hi);         // shadow_lock; NULL: copy it as before
 void lazy_materialize(LazyBase *b, uint64_t a, uint64_t e);        // [a, e) into its buffer before writing the base
