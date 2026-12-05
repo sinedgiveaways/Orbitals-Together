@@ -239,8 +239,16 @@ static void make_shortcut(void) {
 }
 
 // The update offered (launcher_update.h): its button, then the download's progress; once downloaded, installed and
-// the program started again. A failed check shows nothing, a failed download says why.
+// the program started again. A failed check shows nothing, a failed download says why. Under RecompLauncher, which
+// updates the game itself, a line saying so instead.
 static void update_row(float bw) {
+    if (update_by_recomplauncher()) {
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + bw);
+        ImGui::TextDisabled("%s", menu_text(UI_LAUNCH_UPDATE_RECOMPLAUNCHER));
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy(ImVec2(0, 10 * L.scale));
+        return;
+    }
     UpdateState u = update_state();
     char text[700];
     if (u.phase == UPDATE_OFFER) {
