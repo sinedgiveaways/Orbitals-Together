@@ -8,7 +8,7 @@ Orbitals Together est une recompilation statique d'Orbitals Deluxe Edition (Nint
 du jeu est recompilé pour PC à partir de **votre propre copie du jeu**, et le rendu passe par Vulkan. Il n'y a ni
 émulateur, ni fichier du jeu dans ce dépôt.
 
-- Version actuelle : **0.6.3**
+- Version actuelle : **0.6.4**
 - Jeu pris en charge : **Orbitals Deluxe Edition 1.0.5**
 - Système : Windows 10 ou 11, 64 bits
 
@@ -49,7 +49,7 @@ peut le forker pour l'améliorer (voir la partie 8). Le développement quotidien
 ## 2. Télécharger le build
 
 1. Ouvrez la page des versions : **[Releases](https://github.com/sinedgiveaways/Orbitals-Together/releases/latest)**.
-2. Téléchargez le fichier **`orbitals-together-0.6.3-windows-x64.zip`**.
+2. Téléchargez le fichier **`orbitals-together-0.6.4-windows-x64.zip`**.
 3. Décompressez-le, par exemple dans `C:\Users\<vous>\Downloads\`. Le zip crée un dossier
    **`orbitals-together`**, qui sera le dossier du jeu. Évitez `C:\Program Files` : le programme écrit ses fichiers
    dans son propre dossier.
@@ -184,7 +184,7 @@ version, dans le respect de la licence GPL-3.0.
   workflow compile `orbitals-together.exe` (compilation croisée depuis Linux avec llvm-mingw) et fournit le paquet
   complet en artefact. En local, sous Linux : `uv run tools/build/windeps.py`, puis
   `uv run tools/build/build.py --target windows --dist --runtime-only`, `uv run tools/build/dist.py --target windows`
-  et `uv run tools/build/release.py --target windows --version 0.6.3`.
+  et `uv run tools/build/release.py --target windows --version 0.6.4`.
 - **Avant de modifier**, lisez [AGENTS.md](AGENTS.md) et [CONTRIBUTING.md](CONTRIBUTING.md) : pas d'émulation (ni
   interpréteur CPU ni émulation GPU), **aucun fichier du jeu dans git**, licences compatibles GPL-3.0 uniquement,
   comportement de la console par défaut. [DEVELOPMENT.md](DEVELOPMENT.md) décrit l'organisation du code et
@@ -199,7 +199,7 @@ version, dans le respect de la licence GPL-3.0.
 ## Licence
 
 Orbitals Together est un logiciel libre sous licence **GNU GPL version 3 ou ultérieure** (voir [LICENSE](LICENSE)).
-Le code source de chaque version est dans ce dépôt, au tag du même nom (par exemple `v0.6.3`) ; les versions
+Le code source de chaque version est dans ce dépôt, au tag du même nom (par exemple `v0.6.4`) ; les versions
 jusqu'à 0.5.0 sont aussi sur [sinedgiveaways/pmocer-latibro](https://github.com/sinedgiveaways/pmocer-latibro/tree/v0.5.0).
 
 Orbitals est la propriété de ses ayants droit. Ce projet n'est ni affilié ni approuvé par eux, ni par Nintendo, Valve
