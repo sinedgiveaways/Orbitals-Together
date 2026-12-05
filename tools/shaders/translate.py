@@ -80,11 +80,12 @@ def work(job: tuple[str, str, str, str, bool, str]) -> tuple[str, str]:
     prev_sum = ""
     if not full and done.exists():
         # "<translator hash>\n<verdict>[\n<GLSL sha256>]": verdicts are one line; files of older passes have no sum
-        prev_th, why, prev_sum = (done.read_text().split("\n") + [""])[:3]
+        prev_th, why, prev_sum = (done.read_text().split("\n") + ["", "", ""])[:3]  # an empty file: nothing kept
         # A compiler verdict is not kept: glslc may have failed for the machine's sake (a DLL, memory), and a setup run
         # again after that kept every program failed. The translator's own verdicts (unsupported, error) are its own.
         if prev_th == th and (
-            (why == "ok" and Path(out, f"{key}.spv").exists()) or (why != "ok" and not why.startswith(COMPILER_VERDICTS))
+            (why == "ok" and spirv_written(Path(out, f"{key}.spv")))
+            or (why != "ok" and not why.startswith(COMPILER_VERDICTS))
         ):
             return sha, why
     c1 = Path(shaders, f"{sha}.c1")
@@ -110,7 +111,7 @@ def translate_one(
     gl, spv, res = Path(out, f"{key}.glsl"), Path(out, f"{key}.spv"), Path(out, f"{key}.result")
     if cs_src is not None:   # task/mesh as compute, for devices without mesh shaders
         cs_gl, cs_spv = Path(out, f"{key}.cs.glsl"), Path(out, f"{key}.cs.spv")
-        if full or not cs_spv.exists() or not cs_gl.exists() or cs_gl.read_text() != cs_src:
+        if full or not spirv_written(cs_spv) or not cs_gl.exists() or cs_gl.read_text() != cs_src:
             cs_gl.write_text(cs_src)
             cs_why = compile_check(cs_gl, cs_spv, "cs")
             if cs_why != "ok":
@@ -121,7 +122,7 @@ def translate_one(
     Path(out, f"{key}.res.json").write_text(json.dumps(refl, indent=1))
     glsl_sum = hashlib.sha256(src.encode()).hexdigest()
     same = prev_sum == glsl_sum or (gl.exists() and gl.read_text() == src)
-    if not full and res.exists() and spv.exists() and same:
+    if not full and res.exists() and spirv_written(spv) and same:
         return res.read_text(), glsl_sum  # same GLSL as the last pass: same SPIR-V and verdict
     res.unlink(missing_ok=True)  # until this pass has a verdict
     gl.write_text(src)
@@ -173,7 +174,7 @@ def write_mesh_cs_vs(out: Path) -> None:
     from glsl.head import MESH_CS_VS, MESH_CS_VS_KEY
 
     gl, spv = Path(out, f"{MESH_CS_VS_KEY}.glsl"), Path(out, f"{MESH_CS_VS_KEY}.spv")
-    if spv.exists() and gl.exists() and gl.read_text() == MESH_CS_VS:
+    if spirv_written(spv) and gl.exists() and gl.read_text() == MESH_CS_VS:
         return
     gl.write_text(MESH_CS_VS)
     refl = {"stage": "vs", "cbufs": [], "sbufs": [], "textures": [], "images": [], "spec": []}
