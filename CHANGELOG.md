@@ -5,6 +5,35 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.4] - 2026-12-04
+
+A shutdown fix: closing Vulkan right after the start no longer risks a crash while the texture pool is still being
+made. Runs on 0.6.3's game files: no setup step runs again.
+
+### Changes
+
+- The texture pool is still made on a background thread at the start, so the start does not wait for it. The shutdown
+  now waits for that thread to finish, then frees the pool, before the memory allocator is destroyed. Before, a
+  shutdown during the 10-35 ms the pool takes could destroy the allocator while the thread was still using it. Both
+  shutdown paths wait: the back end's (after the textures are freed) and `vk_shutdown` alone (`--probe-vkdevice`). A
+  second shutdown does nothing, and a thread that could not start leaves nothing to wait for. The log says when the
+  shutdown joined the thread and whether it was still running.
+
+### Tested
+
+- RTX 4080, driver 616.92 (04/12/2026):
+  - `--probe-vkdevice` 10 times with a 1-block pool: the thread had already finished, the pool was destroyed before
+    the allocator, 0 validation errors.
+  - `--probe-vkdevice` 5 times with 32 blocks: the shutdown came while the thread was still making the pool and waited
+    18.6-34.7 ms for it each time, then passed with 0 validation errors.
+  - The game closed 5 times right after its window opened: no crash and no VMA assertion.
+- `pytest`: 126 passed, 11 skipped.
+
+### Known issues
+
+- The rare freeze "GameThread timed out waiting for RenderThread" of 0.6.0 is still there. If it happens, wait until
+  the game closes and attach `logs/orbitals.log`.
+
 ## [0.6.3] - 2026-12-04
 
 Two rendering fixes: the depth-bounds test the game asks for is now applied, and particle data at an unaligned address
