@@ -169,6 +169,15 @@ extern "C" int launcher_prepare_main(int argc, char **argv) {
     // As the start screen: done only on prepare.py's "done" with no error (on Windows SDL gives no exit code for a
     // background child, launcher_setup.cpp reader)
     if (r.done && !r.code[0]) {
+        // prepare.py writes this last, only when every step is done: not when some shaders did not compile (they are
+        // tried again at the next setup), and a launcher that lists it in "done" would not take the folder for ready
+        char complete[PLAT_PATH_MAX * 2 + 32];
+        snprintf(complete, sizeof complete, "%s/setup-complete", cfg_game_dir());
+        if (!plat_file_exists(complete)) {
+            line("The setup's log: %s/logs/setup.log", cfg_game_dir());
+            line("%s", "The setup did not finish: some of the game's shaders did not compile. Press Set Up again to try them again.");
+            return 1;
+        }
         if (!r.ran) line("progress 1 Already built");
         else line("progress 1 %s", menu_text(UI_LAUNCH_STEP_CLEANUP));
         return 0;
