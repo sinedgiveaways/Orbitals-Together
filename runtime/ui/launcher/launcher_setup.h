@@ -28,3 +28,5 @@ SDL_Process *launcher_process(const char *const *args, bool pipe);
 void setup_start(const char *exe_dir, const char *game_dir, const char *source, int link_romfs);
 void setup_cancel(void);
 SetupState setup_state(void);                // a copy, any time
+// Why a setup failed, in the menu language (launcher.cpp): its code's text with the detail in it
+void setup_error_text(const SetupState &st, char *out, size_t cap);

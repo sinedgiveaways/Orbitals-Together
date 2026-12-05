@@ -76,7 +76,13 @@ void gfx_window_closed(void) {
 
 // ORBITALS_FULLSCREEN=1: borderless window over the monitor. ORBITALS_WINDOW_SIZE=<w>x<h>: client area of the window (the
 // swapchain follows the window; the game image is scaled to it).
-int gfx_cfg_fullscreen(void) { return cfg_bool("ORBITALS_FULLSCREEN"); }
+// Started from RecompLauncher's Big Picture mode (RECOMPLAUNCHER_MODE=bigpicture, a controller on the couch) without a
+// fullscreen setting of the player's: full screen, as that launcher's guide asks ("Controllers and Big Picture mode").
+int gfx_cfg_fullscreen(void) {
+    const char *mode = getenv("RECOMPLAUNCHER_MODE"), *set = cfg_get("ORBITALS_FULLSCREEN");
+    if ((!set || !*set) && mode && !strcmp(mode, "bigpicture")) return 1;
+    return cfg_bool("ORBITALS_FULLSCREEN");
+}
 
 void gfx_cfg_window_size(int *w, int *h) {
     int x = 0, y = 0;

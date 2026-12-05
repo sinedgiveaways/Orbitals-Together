@@ -43,6 +43,11 @@ def spec_error(spec: Path) -> str | None:
     return None
 
 
+# prepare.py --nvidia-license: "ask" (orbitals-together --prepare without the launcher's licence tick) stops before
+# spec.py downloads NVIDIA's CUDA tools, "accepted" or "" (the start screen's setup, as before) fetches them.
+NVIDIA_LICENSE = ""
+
+
 def sm86_spec(game: Path, work: Path, cc: list[str]) -> Path:
     """The spec translate.py decodes with: a source checkout's own build/sm86, else built once into <game>/sm86, and
     built again when the decoder cannot load the one there."""
@@ -55,6 +60,9 @@ def sm86_spec(game: Path, work: Path, cc: list[str]) -> Path:
             return spec
         print(f"setup: {spec} cannot be read ({why}): built again", file=sys.stderr)
         shutil.rmtree(game / "sm86", ignore_errors=True)
+    if NVIDIA_LICENSE == "ask":  # nothing fetched from NVIDIA until the player agreed (prepare.py --nvidia-license)
+        raise Failed("the shader step needs NVIDIA's CUDA tools (nvdisasm, ptxas), downloaded under NVIDIA's licence, "
+                     "which was not accepted", code="license")
     crt = crt_spec(game, cc)  # spec.py links a DLL too on Windows: without it, zig builds its libc there (issue #2)
     run(spec_command(game, work, cc, crt))
     why = spec_error(spec)

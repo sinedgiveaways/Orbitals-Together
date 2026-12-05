@@ -478,7 +478,7 @@ static void SDLCALL picked(void *kind, const char *const *files, int) {
 
 // Why the setup failed, in the menu language: prepare.py's error code picks the text, its detail (a folder, a build
 // id, a tool's English message) goes in as is. An unknown code (a newer prepare.py) shows the detail alone.
-static void setup_error_text(const SetupState &st, char *out, size_t cap) {
+void setup_error_text(const SetupState &st, char *out, size_t cap) {
     static const struct {
         const char *code;
         UiTextId text;
