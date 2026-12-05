@@ -174,7 +174,8 @@ own version, under the terms of the GPL-3.0.
 
 - **The source code** of the published version is in this repository: `runtime/` (the runtime that replaces the
   console), `recomp/` (the recompilation of the AArch64 code to C), `sm86/` (the shader translation to SPIR-V),
-  `tools/` (build, setup, diagnostics), `i18n/` (the menu's translations), `docs/` (documentation and roadmap).
+  `tools/` (build, setup, diagnostics), `i18n/` (the menu's translations), `docs/` (documentation and roadmap),
+  `recomplauncher.json` (how [RecompLauncher](https://recomplauncher.com) starts the game; every release zip has it).
 - **Build the Windows package in your fork**: **Actions** tab > **Build Windows** > **Run workflow**. The workflow
   compiles `orbitals-together.exe` (cross-compiled from Linux with llvm-mingw) and gives the full package as an
   artifact. Locally, on Linux: `uv run tools/build/windeps.py`, then
