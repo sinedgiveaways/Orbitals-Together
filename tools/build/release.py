@@ -171,6 +171,9 @@ def windows(dist: Path, version: str) -> Path:
         for p in files:
             if p.is_file():
                 z.write(p, top / p.relative_to(dist))
+        # RecompLauncher reads it beside the program (its docs/DEVELOPERS.md, "Where the file goes"); only the copy in the
+        # release reaches players
+        z.write(ROOT / "recomplauncher.json", top / "recomplauncher.json")
         z.write(ROOT / "LICENSE", top / "licenses/orbitals-together-LICENSE")
         z.write(ROOT / "LICENSE-MIT", top / "licenses/orbitals-together-LICENSE-MIT")
         # the libraries in orbitals-together.exe and beside it (tools/build/windeps.py keeps each package's licence files)
