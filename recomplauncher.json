@@ -3,9 +3,103 @@
   "format": 1,
   "name": "Orbitals Together",
   "repo": "sinedgiveaways/Orbitals-Together",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Orbitals Deluxe Edition 1.0.5 (.nup, or a folder with exefs and romfs)",
+      "help": "Dumped from your own Switch 2. A .nup with the update and DLC is set up in one go.",
+      "formats": [
+        { "type": "file", "extensions": ["nup"] },
+        { "type": "folder" }
+      ],
+      "check": { "nup_build_id": "d6efcc0a51c1c792" }
+    }
+  ],
   "start": {
-    "program": ["orbitals-together.exe"]
+    "program": ["orbitals-together.exe"],
+    "args": ["--play"]
   },
+  "prepare": {
+    "program": ["orbitals-together.exe"],
+    "args": ["--prepare", "--source={input:game}"],
+    "label": "The game code and its shaders, built from your copy (20 minutes to over an hour)",
+    "done": ["{install}/orbitalgame.dll", "{install}/orbitalgame.id"],
+    "options": [
+      {
+        "id": "nvidia_cuda",
+        "label": "NVIDIA's CUDA tools for the shader step",
+        "note": "Downloads nvdisasm and ptxas (about 130 MB) from NVIDIA during the setup, to translate the game's shaders. Needed on every GPU.",
+        "os": ["windows"],
+        "required": true,
+        "args": ["--accept-nvidia-license"],
+        "license": { "name": "NVIDIA CUDA Toolkit End User License Agreement", "url": "https://docs.nvidia.com/cuda/eula/index.html" }
+      }
+    ]
+  },
+  "config": [
+    { "id": "main", "format": "ini", "file": [{ "path": "{install}/orbitals.ini" }] }
+  ],
+  "settings": [
+    {
+      "id": "fullscreen",
+      "label": "Window Mode",
+      "help": "Full screen covers the monitor; the game's own image keeps its shape.",
+      "group": "Display",
+      "choices": [
+        { "label": "Windowed", "set": { "display/fullscreen": "0" } },
+        { "label": "Full Screen", "set": { "display/fullscreen": "1" } }
+      ],
+      "defaults": { "display/fullscreen": "0" }
+    },
+    {
+      "id": "present",
+      "label": "V-Sync",
+      "help": "Mailbox shows no tearing with the lowest latency; Off can tear.",
+      "group": "Display",
+      "choices": [
+        { "label": "Mailbox", "set": { "display/vk_present": "mailbox" } },
+        { "label": "On", "set": { "display/vk_present": "fifo" } },
+        { "label": "Off", "set": { "display/vk_present": "immediate" } }
+      ],
+      "defaults": { "display/vk_present": "mailbox" }
+    },
+    {
+      "id": "upscaler",
+      "label": "Upscaling",
+      "help": "How the game's image is scaled to your screen.",
+      "group": "Display",
+      "choices": [
+        { "label": "AMD FSR 1", "set": { "display/upscaler": "fsr" } },
+        { "label": "Bilinear", "set": { "display/upscaler": "bilinear" } }
+      ],
+      "defaults": { "display/upscaler": "fsr" }
+    },
+    {
+      "id": "framegen",
+      "label": "Frame Generation",
+      "help": "Frames made between the game's own for smoother motion, with a little more latency. Off is the console's.",
+      "group": "Display",
+      "choices": [
+        { "label": "Off", "set": { "display/framegen": "off" } },
+        { "label": "Auto", "set": { "display/framegen": "auto" } },
+        { "label": "2x", "set": { "display/framegen": "2" } },
+        { "label": "3x", "set": { "display/framegen": "3" } },
+        { "label": "4x", "set": { "display/framegen": "4" } }
+      ],
+      "defaults": { "display/framegen": "off" }
+    },
+    {
+      "id": "hdr",
+      "label": "HDR",
+      "help": "Auto uses HDR when the display is in HDR mode.",
+      "group": "Display",
+      "choices": [
+        { "label": "Auto", "set": { "display/hdr": "auto" } },
+        { "label": "Off", "set": { "display/hdr": "off" } }
+      ],
+      "defaults": { "display/hdr": "auto" }
+    }
+  ],
   "saves": ["{install}/profile"],
   "folders": {
     "logs": [{ "path": "{install}/logs" }]
