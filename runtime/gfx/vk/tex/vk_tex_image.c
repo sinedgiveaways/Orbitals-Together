@@ -298,7 +298,8 @@ static int astc_alpha_one(const uint8_t *p, uint64_t size, int bw, int bh) {
 #define TEX_POOL_BLOCK (256ull << 20)
 static VmaPool tex_pool;              // set once its blocks exist (tex_pool_main)
 static uint32_t tex_pool_type;
-static int tex_pool_stopped;          // vk_tex_pool_stop ran: a pool made after it is destroyed at once
+static PlatThread *tex_pool_thread;   // the thread making it, until vk_tex_pool_stop joins it (NULL: none running)
+static int tex_pool_done;             // tex_pool_main returned (read by vk_tex_pool_stop's log only)
 
 static void tex_pool_main(void *arg) {
     int blocks = (int)(intptr_t)arg;
@@ -318,22 +319,33 @@ static void tex_pool_main(void *arg) {
     }
     rt_log("vk: texture pool: %s (%d blocks of %llu MiB, memory type %u, %.0f ms; ORBITALS_VK_TEX_POOL_MIN)",
            pool ? "made" : "failed", blocks, (unsigned long long)(TEX_POOL_BLOCK >> 20), type, (plat_now_ns() - t0) / 1e6);
-    if (!pool) return;
-    if (__atomic_load_n(&tex_pool_stopped, __ATOMIC_ACQUIRE)) {   // the device is going away (vk_tex_pool_stop)
-        vmaDestroyPool(c->vma, pool);
-        return;
+    if (pool) {
+        __atomic_store_n(&tex_pool_type, type, __ATOMIC_RELAXED);
+        __atomic_store_n(&tex_pool, pool, __ATOMIC_RELEASE);
     }
-    __atomic_store_n(&tex_pool_type, type, __ATOMIC_RELAXED);
-    __atomic_store_n(&tex_pool, pool, __ATOMIC_RELEASE);
+    __atomic_store_n(&tex_pool_done, 1, __ATOMIC_RELEASE);
 }
 
-// vk_mem_shutdown, every image freed: the pool goes before the allocator. Left there, vmaDestroyAllocator stopped
-// every probe that shuts the device down on a discrete GPU with VMA's assertion m_Pools.IsEmpty() (--probe-vkexec,
-// 02/12/2026; --probe-framegen and --probe-astc skip the teardown for it).
+// Before vmaDestroyAllocator, every image in the pool freed: vk_mem_shutdown after the textures (the game's exit and
+// the probes that shut the back end down), and vk_device.c destroy_all for vk_shutdown called alone (--probe-vkdevice).
+// The thread is joined first: a flag alone let it go on in vmaCreatePool while destroy_all destroyed the allocator
+// under it, when the device went away right after the start. Then the pool goes; left there, vmaDestroyAllocator
+// stopped on VMA's assertion m_Pools.IsEmpty() (--probe-vkexec on a discrete GPU, 02/12/2026). A second call finds
+// neither the thread nor the pool: nothing.
 void vk_tex_pool_stop(void) {
-    __atomic_store_n(&tex_pool_stopped, 1, __ATOMIC_RELEASE);
+    PlatThread *t = tex_pool_thread;
+    tex_pool_thread = NULL;
+    if (t) {   // up to ~10-30 ms after the start (the pool's blocks); later, long done
+        int running = !__atomic_load_n(&tex_pool_done, __ATOMIC_ACQUIRE);
+        uint64_t t0 = plat_now_ns();
+        plat_thread_join(t);
+        VmaPool p = __atomic_load_n(&tex_pool, __ATOMIC_ACQUIRE);
+        rt_log("vk: texture pool: its thread joined at shutdown (%s, waited %.1f ms); pool %s before the allocator",
+               running ? "still making the pool" : "done", (plat_now_ns() - t0) / 1e6, p ? "destroyed" : "absent");
+    }
     VmaPool pool = __atomic_exchange_n(&tex_pool, NULL, __ATOMIC_ACQ_REL);
-    if (pool) vmaDestroyPool(vk_ctx()->vma, pool);
+    VkCtx *c = vk_ctx();
+    if (pool && c) vmaDestroyPool(c->vma, pool);
 }
 
 void vk_tex_pool_start(void) {
@@ -350,7 +362,11 @@ void vk_tex_pool_start(void) {
                          : (int)vk_default_tex_pool_blocks(
                                c->props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, vram >> 20);
     if (blocks <= 0) return;
-    if (!plat_thread_spawn(tex_pool_main, (void *)(intptr_t)blocks, "vk tex pool", 0)) rt_log("vk: texture pool: no thread");
+    // In the background: 8 blocks of 256 MiB take 10-25 ms (RTX 4080, 02/12/2026), which the start does not wait for.
+    // Kept to be joined at shutdown (vk_tex_pool_stop); without a thread there is no pool and the shutdown has nothing
+    // to wait for.
+    tex_pool_thread = plat_thread_new_ex(tex_pool_main, (void *)(intptr_t)blocks, "vk tex pool", 0);
+    if (!tex_pool_thread) rt_log("vk: texture pool: no thread");
 }
 
 VkResult vma_image(VkCtx *c, const VkImageCreateInfo *ci, const VmaAllocationCreateInfo *ai, VkImage *img,
