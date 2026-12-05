@@ -103,7 +103,7 @@
   ],
   "saves": ["{install}/profile"],
   "folders": {
-    "game": [{ "path": "{install}" }],
+    "game": [{ "path": "{install}/romfs" }],
     "logs": [{ "path": "{install}/logs" }]
   },
   "actions": [
