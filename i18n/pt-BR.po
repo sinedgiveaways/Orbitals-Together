@@ -1761,6 +1761,10 @@ msgctxt "UI_LAUNCH_UPDATED"
 msgid "Updated to %s: setting up again what it changed"
 msgstr "Atualizado para %s: preparando de novo o que mudou"
 
+msgctxt "UI_LAUNCH_UPDATE_RECOMPLAUNCHER"
+msgid "RecompLauncher keeps Orbitals Together up to date."
+msgstr "O RecompLauncher mantém o Orbitals Together atualizado."
+
 #. printf format: keep every %... conversion, in the same order.
 msgctxt "UI_LAUNCH_LASTRUN_KNOWN"
 msgid ""

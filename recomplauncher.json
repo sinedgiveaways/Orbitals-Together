@@ -1,0 +1,19 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Orbitals Together",
+  "repo": "sinedgiveaways/Orbitals-Together",
+  "start": {
+    "program": ["orbitals-together.exe"]
+  },
+  "saves": ["{install}/profile"],
+  "folders": {
+    "logs": [{ "path": "{install}/logs" }]
+  },
+  "actions": [
+    { "id": "logs", "label": "Open Logs Folder", "open": "logs" }
+  ],
+  "system": {
+    "windows": { "version": "10", "graphics": { "vulkan": "1.3" } }
+  }
+}

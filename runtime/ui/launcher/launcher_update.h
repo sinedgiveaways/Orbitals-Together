@@ -14,6 +14,10 @@ typedef struct {
     char error[512];          // UPDATE_FAILED: why
 } UpdateState;
 
+// RECOMPLAUNCHER=1: started by RecompLauncher, which installs and updates our releases itself. Nothing here checks,
+// downloads or replaces files then: a self-update would replace files under it and break its version tracking (its
+// docs/DEVELOPERS.md, "Not allowed").
+int update_by_recomplauncher(void);
 void update_check_start(const char *exe_dir);   // at start: nothing unless ORBITALS_UPDATE_CHECK and a packaged install
 void update_fetch_start(const char *exe_dir);   // the offered release, once UPDATE_OFFER
 UpdateState update_state(void);                 // a copy, any time

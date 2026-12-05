@@ -141,10 +141,15 @@ static bool spawn(const char *const *args) {
     return true;
 }
 
+int update_by_recomplauncher(void) {
+    const char *e = getenv("RECOMPLAUNCHER");
+    return e && !strcmp(e, "1");
+}
+
 void update_check_start(const char *exe_dir) {
     if (!g_lock) g_lock = SDL_CreateMutex();
     char python[1200], script[1200];
-    if (!cfg_bool("ORBITALS_UPDATE_CHECK") || !installable(exe_dir, g_dest, sizeof g_dest) ||
+    if (update_by_recomplauncher() || !cfg_bool("ORBITALS_UPDATE_CHECK") || !installable(exe_dir, g_dest, sizeof g_dest) ||
         !find_tools(exe_dir, python, script, sizeof python))
         return;
     g_state = UpdateState{};
@@ -156,7 +161,9 @@ void update_check_start(const char *exe_dir) {
 void update_fetch_start(const char *exe_dir) {
     UpdateState s = update_state();
     char python[1200], script[1200];
-    if (s.phase != UPDATE_OFFER || g_proc || !find_tools(exe_dir, python, script, sizeof python)) return;
+    if (update_by_recomplauncher() || s.phase != UPDATE_OFFER || g_proc ||
+        !find_tools(exe_dir, python, script, sizeof python))
+        return;
     SDL_LockMutex(g_lock);
     g_state.phase = UPDATE_FETCHING;
     g_state.done = 0, g_state.total = s.bytes;
@@ -214,7 +221,7 @@ static void undo(Swap &w, int i) {
 
 int update_apply(const char *exe_dir) {
     UpdateState s = update_state();
-    if (s.phase != UPDATE_READY) return 0;
+    if (update_by_recomplauncher() || s.phase != UPDATE_READY) return 0;
 #ifdef _WIN32
     Swap w = {exe_dir, s.path, {}, 0, 0, false};
     if (!SDL_EnumerateDirectory(s.path, list_entry, &w) || w.failed || !w.n) {
