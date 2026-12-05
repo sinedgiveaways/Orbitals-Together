@@ -5,6 +5,39 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.5] - 2026-12-05
+
+Support for [RecompLauncher](https://recomplauncher.com): the release now carries the file that launcher reads, and
+the game does not update itself when the launcher starts it. Nothing changes for players who do not use it. Runs on
+0.6.4's game files: no setup step runs again.
+
+### Changes
+
+- The Windows zip has `recomplauncher.json` next to `orbitals-together.exe`. It tells RecompLauncher:
+  - which program to start: the usual start screen opens, where the game files are set up;
+  - where the saves are (`profile/`), so the launcher backs them up;
+  - where the logs are, so the newest one goes with a crash report, with a button that opens the folder;
+  - what the PC needs: Windows 10 and Vulkan 1.3.
+- Started by RecompLauncher (`RECOMPLAUNCHER=1`), the game neither checks for nor downloads updates, since the launcher
+  installs each release itself. The start screen says "RecompLauncher keeps Orbitals Together up to date." where the
+  update button was, and the menu hides the update-check switch. The setup that runs again after a new version is
+  kept. The new text is translated into French, Spanish, German, Italian and Portuguese; the other languages show it
+  in English.
+
+### Tested
+
+- RTX 4080 (05/12/2026), without the variable: unchanged. With `RECOMPLAUNCHER=1`: the start screen shows the line
+  and no update, and the menu has no update-check switch.
+- `recomplauncher.json` passes the launcher's schema with 0 errors. A stand-in package built with `release.py` has it
+  next to the exe.
+- Not checked in RecompLauncher's own Developer tools: they only open for a verified developer account.
+- `pytest`: 126 passed, 11 skipped.
+
+### Known issues
+
+- The rare freeze "GameThread timed out waiting for RenderThread" of 0.6.0 is still there. If it happens, wait until
+  the game closes and attach `logs/orbitals.log`.
+
 ## [0.6.4] - 2026-12-04
 
 A shutdown fix: closing Vulkan right after the start no longer risks a crash while the texture pool is still being
