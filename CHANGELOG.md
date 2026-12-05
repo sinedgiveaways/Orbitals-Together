@@ -5,6 +5,43 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.7] - 2026-12-05
+
+Fixes from RecompLauncher's review of 0.6.6: a folder whose setup stopped is no longer taken for a ready one, and the
+shader cache no longer trusts an empty file. **The first setup after this update translates and compiles the shaders
+again** (20 minutes to over an hour): the shader translator changed, as after any translator change. The game code does
+not build again.
+
+### Changes
+
+- The setup writes `setup-complete` in the game folder last, only when every step is done, and removes it when a step
+  starts again. RecompLauncher's `recomplauncher.json` lists it in `prepare.done`, together with `orbitalgame.dll` and
+  `orbitalgame.id`: before, a setup that stopped in the shader step left the last two, and a folder import took it for
+  ready. `orbitals-together.exe --prepare` ends with an error when some shaders did not compile, as the file is then
+  missing. Folders set up before get it at their next setup.
+- `orbitalgame.id` missing with the library intact is written again, without building the game code. Before, the setup
+  skipped the build and ended with the file still missing.
+- The shader cache: a `.spv` that holds no SPIR-V (empty or cut) is translated and compiled again, in the same places
+  where it was taken for valid, and an empty `.done` file no longer raises an error in the batch.
+
+### Tested
+
+- Windows (05/12/2026), the build of the CI, on a set-up folder:
+  - `orbitalgame.id` deleted: `--prepare` writes it again, skips the compile, ends with `progress 1 Already built`,
+    exit code 0, and `setup-complete` is there.
+  - An emptied `.spv` and an emptied `.done` in `spirv/`, shader step forced: the `.spv` is back at its size (18912
+    bytes), nothing in `setup.log` about the empty `.done`, exit code 0.
+  - `setup-complete` is gone while the shader step runs and written again at the end.
+  - `--prepare` stopped in the shader step: no `setup-complete`; run again to the end: exit code 0 and the file is back.
+- `ruff` passes.
+- Not run: `pytest` (the Python of the machine that prepared this version is older than the repository's), `--prepare`
+  started by RecompLauncher with this build, Linux, Proton and the Steam Deck (the game is Windows-only).
+
+### Known issues
+
+- The rare freeze "GameThread timed out waiting for RenderThread" of 0.6.0 is still there. If it happens, wait until
+  the game closes and attach `logs/orbitals.log`.
+
 ## [0.6.6] - 2026-12-05
 
 Easy Setup in [RecompLauncher](https://recomplauncher.com): the launcher can now take the player's copy, set the game up
