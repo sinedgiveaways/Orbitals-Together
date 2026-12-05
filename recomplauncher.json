@@ -24,6 +24,7 @@
     "args": ["--prepare", "--source={input:game}"],
     "label": "The game code and its shaders, built from your copy (20 minutes to over an hour)",
     "done": ["{install}/orbitalgame.dll", "{install}/orbitalgame.id"],
+    "keeps_copy": true,
     "options": [
       {
         "id": "nvidia_cuda",
@@ -102,6 +103,7 @@
   ],
   "saves": ["{install}/profile"],
   "folders": {
+    "game": [{ "path": "{install}" }],
     "logs": [{ "path": "{install}/logs" }]
   },
   "actions": [
