@@ -5,6 +5,47 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.6] - 2026-12-05
+
+Easy Setup in [RecompLauncher](https://recomplauncher.com): the launcher can now take the player's copy, set the game up
+without a window and start it. Nothing changes for players who do not use it. Runs on 0.6.5's game files: no setup
+step runs again.
+
+### Changes
+
+- `recomplauncher.json` asks the player for their `.nup` (or a folder with `exefs` and `romfs`), checks it is the
+  supported build, runs the setup without a window with a progress bar, and Play starts the game. The NVIDIA CUDA tools
+  the shader step downloads are a tick the player must accept first. The display settings (window mode, V-Sync,
+  upscaling, frame generation, HDR) are on the game's page in the launcher.
+- `orbitals-together.exe --prepare [--source=COPY] [--accept-nvidia-license]`: the start screen's setup without its
+  window, for that launcher. It prints `progress` lines, and `progress 1 Already built` when only the check and cleanup
+  steps ran. A copy the setup does not take is reported as `wrong-input game <why>`. Without `--source` it builds again
+  from the last setup's copy, or from the `exefs/` and `romfs/` it copied into the game folder when that copy is gone.
+- `prepare.py` refuses to download NVIDIA's CUDA tools without the licence accepted when the launcher asks for it
+  (`--nvidia-license ask`). The start screen's setup is unchanged.
+- The setup runs `generate` again when the game library is gone but its compile key did not change and `generated/` was
+  already cleaned. Before, `compile` stopped on a missing `layout.json`.
+- Started from RecompLauncher's Big Picture mode, the game opens full screen unless the player chose a window mode.
+- The "Get it on RecompLauncher" badge in both READMEs.
+
+### Tested
+
+- Windows, a set-up folder (05/12/2026), build of the CI:
+  - `--prepare` ends with `progress 1 Already built`, exit code 0.
+  - `--prepare --source=` an empty folder: `wrong-input game <why>` and the reason last, exit code 1.
+  - `.nup` renamed and the game library deleted, `--prepare` without `--source`: `exefs` and `romfs` kept, `generate`
+    and `compile` run again, exit code 0.
+  - Started without arguments: the start screen and the game as before.
+  - In RecompLauncher's Developer tools: no warning. Easy Setup on the set-up folder, Play and a setting change work.
+- `recomplauncher.json` passes the launcher's schema with 0 errors. `ruff` passes.
+- Not run: a full setup from scratch through the launcher, Big Picture mode, Linux, Proton and the Steam Deck (the game
+  is Windows-only), `pytest` for this version.
+
+### Known issues
+
+- The rare freeze "GameThread timed out waiting for RenderThread" of 0.6.0 is still there. If it happens, wait until
+  the game closes and attach `logs/orbitals.log`.
+
 ## [0.6.5] - 2026-12-05
 
 Support for [RecompLauncher](https://recomplauncher.com): the release now carries the file that launcher reads, and
