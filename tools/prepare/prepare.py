@@ -162,10 +162,13 @@ def migrate_keys(state: dict, keys: dict[str, str], before: dict[str, str]) -> N
             state["done"][step] = keys[step]
 
 
-def regenerate_if_cleaned(state: dict, keys: dict[str, str], work: Path) -> None:
+def regenerate_if_cleaned(state: dict, keys: dict[str, str], work: Path, lib: Path | None = None) -> None:
     """Undoes generate when compile must run and cleanup already removed generated/: a compile whose key changed alone
-    (an update that touched only tools/build/build.py, as the first after 0.1.9) stopped on the missing layout.json."""
-    if state["done"].get("compile") != keys["compile"] and not (work / "generated/layout.json").is_file():
+    (an update that touched only tools/build/build.py, as the first after 0.1.9) stopped on the missing layout.json.
+    The same when the key is the same but the game library is gone (RecompLauncher sets up again when a file of
+    `done` is missing)."""
+    compile_runs = state["done"].get("compile") != keys["compile"] or (lib is not None and not lib.is_file())
+    if compile_runs and not (work / "generated/layout.json").is_file():
         state["done"].pop("generate", None)
 
 
@@ -330,7 +333,8 @@ def main() -> None:
             "shaders": f"{exefs_src} {romfs_src} {translator_key()}",
             "warm": f"{build.game_id()} {romfs_src}",
         })  # fmt: skip
-        regenerate_if_cleaned(state, keys, work)
+        lib = game / ("orbitalgame.dll" if args.target == "windows" else "orbitalgame.so")
+        regenerate_if_cleaned(state, keys, work, lib)
         shaders_failed = ""   # compile_failures' digest of this run's shader step ("" none, or the step did not run)
         for step in STEPS[1:]:
             # The start screen sets up again when its version differs (launcher.cpp): an update by hand (a new
