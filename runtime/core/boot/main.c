@@ -568,10 +568,11 @@ static int selftest(void) {
 }
 
 static int usage(const char *argv0) {
-    fprintf(stderr, "usage: %s [--exefs DIR] [--romfs DIR|FILE.nup|FILE.nx] [--nup FILE] [--profile DIR] [--launcher | --play | --selftest | --probe-loader | "
+    fprintf(stderr, "usage: %s --prepare [--source=FILE.nup|DIR] [--accept-nvidia-license]\n"
+                    "       %s [--exefs DIR] [--romfs DIR|FILE.nup|FILE.nx] [--nup FILE] [--profile DIR] [--launcher | --play | --selftest | --probe-loader | "
                     "--probe-cfg | --probe-kernel | --probe-audio | --probe-services | --probe-fs | --probe-gfx-abi | "
                     "--probe-nvn | --probe-nvn-tex | --probe-window | --probe-vkmem | "
-                    "--probe-vkexec | --probe-astc | --probe-framegen | --probe-texpre | --texpre | --boot |--seconds S [--shot PNG]]\n", argv0);
+                    "--probe-vkexec | --probe-astc | --probe-framegen | --probe-texpre | --texpre | --boot |--seconds S [--shot PNG]]\n", argv0, argv0);
     return 2;
 }
 
@@ -665,6 +666,9 @@ int main(int argc, char **argv) {
     if (argc >= 2 && !strcmp(argv[1], "--unpack")) return pack_unpack_main(argc - 2, argv + 2);
     // --oodle-batch IN OUT: the same, for the Oodle-compressed IoStore chunks of Orbitals' shader libraries
     if (argc >= 2 && !strcmp(argv[1], "--oodle-batch")) return oodle_batch_main(argc - 2, argv + 2);
+    // --prepare [--source=COPY] [--accept-nvidia-license]: the start screen's setup without its window, for RecompLauncher
+    // (recomplauncher.json "prepare"); before the address space too, as it starts no game code
+    if (argc >= 2 && !strcmp(argv[1], "--prepare")) return launcher_prepare_main(argc - 2, argv + 2);
     if (want_launcher(argc, argv)) return run_launcher(argc, argv);
 #ifdef __linux__
     // ORBITALS_ALLOW_PTRACE=1: let a debugger attach (tools/run/stacks.py) under yama ptrace_scope 1, without root.

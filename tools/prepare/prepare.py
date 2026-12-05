@@ -27,10 +27,11 @@ Output: one event per line on stdout, for the start screen: "step <name>", "prog
 "done", "error <code> <detail>". Exit codes: 0 done, 1 failed, 2 bad command line. The start screen shows its own
 translated text per code with the detail inside: source (no earlier setup to repeat), moved (the last setup's folder,
 gone: moved or renamed, #188), nogame (the folder, without exefs/main and romfs/), encrypted (exefs/main, not an NSO), version (main's build id), romfs (its file count), failed
-(a tool's English message) and io (the system's); logs/setup.log gets the English message whole.
+(a tool's English message), io (the system's) and license (--nvidia-license ask, the CUDA tools not
+there yet); logs/setup.log gets the English message whole.
 
 Usage: python prepare.py --source DIR|FILE.nup --game DIR [--runtime DIR] [--romfs copy|link] [--jobs N]
-                         [--target linux|windows]
+                         [--target linux|windows] [--nvidia-license ask|accepted]
 Without --source (the launcher after an update, tools/prepare/update.py): the copy and the RomFS mode of the last
 setup in --game, from its setup-state.json; only the steps whose key changed run again.
 """
@@ -85,6 +86,7 @@ from machine import (
     shader_jobs,
 )
 from shaderstep import shaders, spec_command, translator_key  # noqa: F401  (spec_command: tests/test_setup.py)
+import shaderstep  # (NVIDIA_LICENSE)
 import update  # (ca_file)
 
 PREP_VERSION = 1  # bump when a step's output changes meaning: every step runs again
@@ -236,7 +238,14 @@ def main() -> None:
     ap.add_argument(
         "--port", default="", help="the port version this setup is for (the start screen's): kept in the state"
     )
+    ap.add_argument(
+        "--nvidia-license",
+        choices=("ask", "accepted"),
+        help="ask: stop before downloading NVIDIA's CUDA tools for the shader step (orbitals-together --prepare "
+        "without the licence accepted); default: download them as before",
+    )
     args = ap.parse_args()
+    shaderstep.NVIDIA_LICENSE = args.nvidia_license or ""
     own_children()
     if ca := update.ca_file():  # spec.py downloads NVIDIA's redistributables with this Python (issue #102, NixOS)
         os.environ["SSL_CERT_FILE"] = ca
