@@ -254,6 +254,7 @@ def main() -> None:
     game = args.game.absolute()
     runtime = args.runtime.resolve() if args.runtime else game
     state = load_state(game)
+    kept = False  # no copy: building again from the exefs/ and romfs/ already in --game
     if not args.source:  # the last setup's; before 0.1.5 the state kept them only in its keys
         done_exefs = Path(state["done"]["exefs"]) if "exefs" in state["done"] else None
         last = state.get("source") or (
@@ -263,13 +264,21 @@ def main() -> None:
             emit("error", "source", "no earlier setup in this folder")
             sys.exit(2)
         args.source = Path(last)
-        if not args.source.exists():
-            emit("error", "moved", last)
-            sys.exit(1)
         args.romfs = args.romfs or state.get("romfs_mode") or state["done"].get("romfs", "copy").split(" ", 1)[0]
+        if not args.source.exists():
+            # The copy is gone (RecompLauncher's keeps_copy, recomplauncher.json): the exefs/ and romfs/ the last setup
+            # copied into this folder are enough to build again. Only when it copied the RomFS (not read it in place)
+            if not (args.romfs == "copy" and (game / "exefs/main").is_file() and (game / "romfs").is_dir()
+                    and {"exefs", "romfs"} <= state["done"].keys()):  # fmt: skip
+                emit("error", "moved", last)
+                sys.exit(1)
+            kept = True
+            args.source = game
     args.romfs = args.romfs or "copy"
     src = args.source.resolve()
-    state["source"], state["romfs_mode"] = str(src), args.romfs
+    if not kept:  # from the kept files, the state keeps the copy it was first set up from
+        state["source"] = str(src)
+    state["romfs_mode"] = args.romfs
     # The start screen reads only stdout: the tools' output and the timings go to logs/setup.log, the file a report
     # attaches (issue #2 had none to give).
     (game / "logs").mkdir(parents=True, exist_ok=True)
@@ -336,6 +345,10 @@ def main() -> None:
                     state["port"] = args.port
                 save_state(game, state)
             key = keys.get(step, "")
+            if kept and step in ("exefs", "romfs"):  # already in this folder: copying it onto itself would empty it
+                print(f"setup: {step} kept from the last setup (the copy is gone)", file=sys.stderr)
+                emit("skip", step)
+                continue
             if step in version.skip_steps:
                 # recomp/versions.py skip_steps: its shaders are not in agl / BNSH archives, and its first runs are the
                 # port's work
