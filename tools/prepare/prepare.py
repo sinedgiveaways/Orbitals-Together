@@ -90,6 +90,9 @@ import shaderstep  # (NVIDIA_LICENSE)
 import update  # (ca_file)
 
 PREP_VERSION = 1  # bump when a step's output changes meaning: every step runs again
+# Written last, only when every step is done (orbitalgame.dll and orbitalgame.id exist from the compile step on, before
+# the shaders): RecompLauncher's `prepare.done` lists it, so a folder whose setup stopped is not taken for a ready one
+COMPLETE = "setup-complete"
 # (build.py put recomp/ on the path)
 from versions import Version
 
@@ -335,6 +338,7 @@ def main() -> None:
         })  # fmt: skip
         lib = game / ("orbitalgame.dll" if args.target == "windows" else "orbitalgame.so")
         regenerate_if_cleaned(state, keys, work, lib)
+        incomplete = False   # a step ended without being marked done (the shaders, some programs did not compile)
         shaders_failed = ""   # compile_failures' digest of this run's shader step ("" none, or the step did not run)
         for step in STEPS[1:]:
             # The start screen sets up again when its version differs (launcher.cpp): an update by hand (a new
@@ -362,9 +366,17 @@ def main() -> None:
             # a step marked done whose library is gone: compile again
             lib = game / ("orbitalgame.dll" if args.target == "windows" else "orbitalgame.so")
             lost = step == "compile" and not lib.is_file()
+            if step == "compile" and not lost and state["done"].get(step) == key:
+                # The library is there but not its id (runtime/core/boot/gamelib.c rt_game_present says no game): the id is
+                # all compile wrote besides the library, write it again instead of building it all
+                gid = game / "orbitalgame.id"
+                if not gid.is_file() or gid.read_text() != build.game_id():
+                    gid.write_text(build.game_id())
             if step != "cleanup" and state["done"].get(step) == key and not lost:
                 emit("skip", step)
                 continue
+            if step != "cleanup":  # from the first step that runs until the last one is done, the game is not complete
+                (game / COMPLETE).unlink(missing_ok=True)
             emit("step", step)
             t_step = time.monotonic()
             if step == "exefs":
@@ -422,11 +434,14 @@ def main() -> None:
                 print(f"setup: shaders: programs did not compile ({shaders_failed.split()[-1]}, spirv/failed-setup.tsv):"
                       " the shader step runs again at the next setup", file=sys.stderr)
                 print(f"time: {step} {time.monotonic() - t_step:.1f} s", file=sys.stderr)
+                incomplete = True
                 continue
             state["done"][step] = key
             save_state(game, state)
             print(f"time: {step} {time.monotonic() - t_step:.1f} s", file=sys.stderr)
         print(f"time: setup {time.monotonic() - t_all:.1f} s", file=sys.stderr)
+        if not incomplete:  # the end of a setup that finished every step, for a launcher that imports a folder (COMPLETE)
+            (game / COMPLETE).write_text(f"{PREP_VERSION} {args.port}\n", encoding="utf-8")
         emit("done")
     except Failed as e:
         print(f"time: {step} failed after {time.monotonic() - t_step:.1f} s", file=sys.stderr)
