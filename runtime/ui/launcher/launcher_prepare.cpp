@@ -52,7 +52,7 @@ static void line(const char *fmt, ...) {
 
 typedef struct {
     int step;               // the step being run, -1 none
-    int ran;                // steps run but cleanup (which always runs)
+    int ran;                // steps run but check and cleanup (which always run)
     double before;          // the weight of the steps before this one
     int last_pct;           // the last progress line's percentage, -1 none
     bool done;
@@ -86,7 +86,7 @@ static void on_event(Run *r, char *ev) {
                 r->step = -1;
             } else {
                 r->step = i;
-                if (i != SETUP_STEPS - 1) r->ran++;
+                if (i != 0 && i != SETUP_STEPS - 1) r->ran++;   // check and cleanup always run: not a rebuild
                 r->last_pct = -1;
                 progress(r, 0, 0);
             }
