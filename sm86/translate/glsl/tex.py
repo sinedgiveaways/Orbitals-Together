@@ -141,10 +141,23 @@ class TexOps:
         raise Alternatives(keys)
 
     def loop_reaches(self, h: int, pc: int) -> bool:
-        """A write of h at or after pc that may hold a handle can reach the instruction at pc again: a jump back over pc, or
-        one whose target is not known, after it (core.py gathers both, and the writes, before translating)."""
-        crossing = any(t <= pc < j for t, j in self.back_jumps) or any(p > pc for p in self.indirect_pcs)
-        return crossing and any(p >= pc for p in self.gpr_writes.get(h, ()))
+        """A write of h at or after pc that may hold a handle can reach the instruction at pc again: one inside the code a
+        jump back over pc repeats, up to that jump, or up to a jump back into that code (nested and chained loops); any
+        later write when a jump whose target is not known comes after pc (core.py gathers the jumps and writes). A write
+        past the loops' end cannot come back: refusing those refused 20 programs (06/12/2026)."""
+        if any(p > pc for p in self.indirect_pcs):
+            end = float("inf")
+        else:
+            end = max((j for t, j in self.back_jumps if t <= pc < j), default=None)
+            if end is None:
+                return False
+            grown = True
+            while grown:
+                grown = False
+                for t, j in self.back_jumps:
+                    if t <= end < j:
+                        end, grown = j, True
+        return any(pc <= p <= end for p in self.gpr_writes.get(h, ()))
 
     def or_key(self, i: Insn, pair: tuple[tuple[int, int], tuple[int, int]]) -> tuple[int, int]:
         """The texture key of a handle OR'ed from two words of one bank: the runtime reads both and ORs them (reflection
