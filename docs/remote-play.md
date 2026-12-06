@@ -98,14 +98,17 @@ join:
 - **Local players (connect more controllers)**: a notice says how many controllers are missing. Connect them, then
   pick the mode again.
 - **Steam Remote Play Together (invite friends)**: Steam's invite list opens. Once your friends have joined and pressed
-  a button on their controller, pick the mode again.
+  a button on their controller, pick the mode again. Only when Steam is set up (an App ID).
+- **Online play in a browser (send a link to a friend)**: starts the stream described under "Online play in a browser"
+  below and copies its link. Once your friend has joined, pick the mode again. Windows only, and it needs no Steam:
+  without Steam the question has only this button and the first one.
 
 B or Esc closes the question without choosing. Either way the game goes back to its menu first, as it does without
 Steam: the game does not wait inside its controller screen, because the picture (and with it the overlay and your
 friends' stream) would freeze meanwhile. With a controller for every player, the game starts at once, with no
 question. `steam_invite` in `orbitals.ini` changes this: `ask` (the default) as above; `auto` opens the invite list without
-asking while no friend has joined yet or controllers are missing; `always` opens it every time; `off` never asks nor
-opens it.
+asking while no friend has joined yet or controllers are missing (no browser button then); `always` opens it every
+time; `off` never asks nor opens it, and offers no browser either.
 
 **Picking the game's Online Play** works the same way: the game's online mode needs Nintendo's servers, so the invite
 list opens with a notice instead (once per 10 s). Once your friend has joined and pressed a button, go back and start a

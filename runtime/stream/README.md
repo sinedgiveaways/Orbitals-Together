@@ -3,8 +3,9 @@
 Online play in a browser: the game's Online Play entry (and F1 > Game > Online play in a browser) streams the picture
 and the sound to a friend's browser through a Cloudflare quick tunnel, and the friend's gamepad, keyboard or touch
 controls drive player 2. The friend needs only a recent browser (Chrome, Edge or Firefox: WebCodecs); the host needs
-nothing set up: the first start downloads `cloudflared` next to the executable. Steam Remote Play Together
-([../steam/](../steam/README.md)) stays for Local Play. The owner's choice of 27/11/2026; how to use it:
+nothing set up: the first start downloads `cloudflared` next to the executable. Local Play with too few controllers
+offers it too, as a button of the question that `steam/steam_rpt.c` asks, next to Steam Remote Play Together
+([../steam/](../steam/README.md)). The owner's choice of 27/11/2026; how to use it:
 [docs/remote-play.md](../../docs/remote-play.md#online-play-in-a-browser).
 
 | File | What it is |
