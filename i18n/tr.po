@@ -2050,6 +2050,10 @@ msgctxt "UI_MENU_RPT_CHOICE_STEAM"
 msgid "Steam Remote Play Together (invite friends)"
 msgstr "Steam Remote Play Together (arkadaş davet et)"
 
+msgctxt "UI_MENU_RPT_CHOICE_BROWSER"
+msgid "Online play in a browser (send a link to a friend)"
+msgstr ""
+
 msgctxt "UI_MENU_RPT_APPID"
 msgid "Steam App ID"
 msgstr "Steam uygulama kimliği"

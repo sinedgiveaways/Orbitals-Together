@@ -1969,6 +1969,10 @@ msgctxt "UI_MENU_RPT_CHOICE_STEAM"
 msgid "Steam Remote Play Together (invite friends)"
 msgstr "Steam 遠端同樂（邀請好友）"
 
+msgctxt "UI_MENU_RPT_CHOICE_BROWSER"
+msgid "Online play in a browser (send a link to a friend)"
+msgstr ""
+
 msgctxt "UI_MENU_RPT_APPID"
 msgid "Steam App ID"
 msgstr "Steam 應用程式 ID"
