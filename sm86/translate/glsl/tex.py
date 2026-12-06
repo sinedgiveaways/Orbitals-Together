@@ -90,11 +90,16 @@ class TexOps:
             return None
         use = self.guard_ver(i)
         comp = None if use is None else (use[0], 1 - use[1], use[2])
-        chain, covered = [], False
+        chain, covered, junk = [], False, None
         for val, g in reversed(entries):
             if g is not None and g == comp:
                 continue   # lanes this instruction does not run for
             if val[0] == "?":
+                if val[1] in self.JUNK_OPS:   # lanes holding a float: no texture meant there (junk)
+                    junk = val[1]
+                    if g is None or g == use:
+                        break   # the rest of the lanes
+                    continue
                 self._sel_why = f"lanes hold {val[1]}" + ("" if g is None else f" under {'!' * g[1]}P{g[0]}")
                 return None
             if g is None or g == use:
@@ -106,16 +111,21 @@ class TexOps:
                 chain[-1] = (None, val)   # g and its complement: every lane is in one of them
                 covered = True
                 break
-        # the branches test the predicates as they are now: a guard written again since holds other lanes
-        # every write of h in the whole program is one of these guarded ones, all before this use: the lanes none covers
-        # never wrote h, so on the console they sample with an undefined handle and any of these textures is as good.
+        # The lanes no entry covers never wrote h, or hold a float there (junk): on the console they sample with a
+        # meaningless handle, so a result there is one the program cannot use, and any of these textures is as good.
         # ptxas leaves this shape where the source sampled only under the guard (`@P4 MOV R29, c; @P4 LOP3 R29 |= c`,
-        # coordinates `@P4 FADD`, then an unguarded TEX.LZ: 14 programs of the 0.6.10 report, "guards P4 leave lanes")
-        if not covered and chain and self.gpr_total.get(h, 0) == self.gpr_seen.get(h, 0):
+        # coordinates `@P4 FADD`, an unguarded TEX.LZ: 14 programs of the 0.6.10 report, "guards P4 leave lanes"), or
+        # reused a float's register (`FFMA R9; @P2 LOP3 R9 |= c`: about 40, "lanes hold FFMA/FADD/MUFU", 06/12/2026).
+        # Only while no write after this use, that may hold a handle, can come back to it through a loop.
+        if not covered and chain:
+            if self.loop_reaches(h, i.pc):
+                self._sel_why = "a later write of the handle register may loop back"
+                return None
             chain[-1] = (None, chain[-1][1])
             covered = True
         if not covered:
-            self._sel_why = "guards " + " ".join(f"{'!' * g[1]}P{g[0]}" for g, _ in chain) + " leave lanes"
+            self._sel_why = (f"lanes hold {junk}, no handle" if junk and not chain else
+                             "guards " + " ".join(f"{'!' * g[1]}P{g[0]}" for g, _ in chain) + " leave lanes")  # fmt: skip
             return None
         if any(g is not None and g[2] != self.p_ver.get(g[0], 0) for g, _ in chain):
             self._sel_why = "guard predicate written again"
@@ -129,6 +139,12 @@ class TexOps:
             self._sel_why = f"{len(keys)} textures, {i.op} with implicit derivatives"
             return None
         raise Alternatives(keys)
+
+    def loop_reaches(self, h: int, pc: int) -> bool:
+        """A write of h at or after pc that may hold a handle can reach the instruction at pc again: a jump back over pc, or
+        one whose target is not known, after it (core.py gathers both, and the writes, before translating)."""
+        crossing = any(t <= pc < j for t, j in self.back_jumps) or any(p > pc for p in self.indirect_pcs)
+        return crossing and any(p >= pc for p in self.gpr_writes.get(h, ()))
 
     def or_key(self, i: Insn, pair: tuple[tuple[int, int], tuple[int, int]]) -> tuple[int, int]:
         """The texture key of a handle OR'ed from two words of one bank: the runtime reads both and ORs them (reflection

@@ -397,10 +397,14 @@ class MemOps:
         """reg_ssbo after i: a register written from a bank-0 word that is a storage buffer's address (LEA/IADD3 of
         an index with it, LDC.64 of it), or from a register already holding one, keeps that buffer; any other write
         drops it. Straight-line approximation of Ryujinx's search, enough for the address arithmetic ptxas emits."""
-        for d in self.gpr_dests(i):   # the writes seen so far, against gpr_total (tex.py handle_alternatives)
-            self.gpr_seen[d] = self.gpr_seen.get(d, 0) + 1
         # the guard of i with the version of its predicate, taken before i writes any predicate (track_handle keeps it)
         self._cur_guard = self.guard_ver(i)
+        # the registers i writes besides Rd (the pairs and quads of a size, a texture's Rd + 1, Rd2, Rd2 + 1): unknown values
+        # in r_sel, not "never written" (track_handle sees Rd)
+        rd = i.v("Rd") if i.has("Rd") else None
+        for d in self.gpr_dests(i, exact=True):
+            if d != rd:
+                self.sel_write(d, [(("?", i.op), self._cur_guard)], self._cur_guard)
         # up_any: a write of a predicate ends what a vote said of it (Pu/Pv, UPu/UPv are the predicate destinations;
         # 7 is PT/UPT, no write). Then VOTEU.ANY UPu, Pp records UPu <- Pp.
         if i.op == "R2P":   # writes several predicates at once: none of them is the one it was
@@ -574,7 +578,7 @@ class MemOps:
         if i.has("Rd2"):
             for m in self.tex_dests(i):
                 if m != n:
-                    self.r_const.pop(m, None), self.r_or.pop(m, None), self.r_sel.pop(m, None)
+                    self.r_const.pop(m, None), self.r_or.pop(m, None)   # r_sel: track_ssbo marks them
         if konst is not None:
             self.r_const[n] = (konst, g)
         if combo is not None:
@@ -588,18 +592,22 @@ class MemOps:
         "PRMT", "I2F", "F2I", "F2F", "FRND", "IPA", "S2R", "POPC", "FLO", "IABS", "SGXT", "BREV", "P2R", "FSET", "ISET",
         "HADD2", "HFMA2", "HMUL2", "F2FP", "SHFL", "LDC", "ULDC", "VOTE", "FCHK", "IMNMX", "BMSK"))  # fmt: skip
 
+    # ops whose result is a floating-point value: never a texture handle's bits. A handle register such an op wrote in some
+    # lanes holds nothing a texture instruction can mean there (tex.py handle_alternatives)
+    JUNK_OPS: ClassVar[frozenset] = frozenset(("FADD", "FFMA", "FMUL", "MUFU", "FMNMX", "FRND", "F2F", "FSET"))
+
     @classmethod
-    def gpr_dests(cls, i: Insn) -> list[int]:
+    def gpr_dests(cls, i: Insn, exact: bool = False) -> list[int]:
         """The general registers i may write: exact for the texture forms (tex_dests), the ops of ONE_DEST and sizes of 64
-        and 128 bits; Rd to Rd + 3 for any other op with an Rd (more than it writes, never less: a count of them only
-        refuses more)."""
+        and 128 bits; for any other op with an Rd, Rd to Rd + 3 (more than it writes, never less), or only Rd when exact
+        (the registers it surely writes)."""
         if not i.has("Rd") or i.op in ("STG", "STS", "STL", "ST", "RED"):
             return []
         n = i.v("Rd")
         if i.has("Rd2"):
             return list({n, *cls.tex_dests(i)} - {RZ})
         wide = {i.sym(k) for k in ("sz", "wide", "fmt")} & {"64", "128", "WIDE", "U64", "S64"}
-        k = 4 if "128" in wide else 2 if wide else 1 if i.op in cls.ONE_DEST else 4
+        k = 4 if "128" in wide else 2 if wide else 1 if i.op in cls.ONE_DEST or exact else 4
         return [n + j for j in range(k) if n + j < RZ] if n != RZ else []
 
     @staticmethod
@@ -641,7 +649,6 @@ class MemOps:
         are known to hold one texture where P and the other where !P (tex.py handle_alternatives). A write that is not a
         handle (an arithmetic result) enters as ("?", its op): the lanes it reaches have no known texture."""
         gv = self._cur_guard
-        prev = self.r_sel.get(n, [])
         entries = []
         if konst is not None:
             entries = [(("c", konst), gv)]
@@ -654,12 +661,15 @@ class MemOps:
             entries = self.sel_under(self.r_sel[src], gv)
         if not entries:
             entries = [(("?", i.op), gv)]
-        for k in range(1, 4 if "128" in wide else 2 if wide else 1):
-            self.r_sel.pop(n + k, None)
+        self.sel_write(n, entries, gv)
+
+    def sel_write(self, n: int, entries: list, gv) -> None:
+        """r_sel[n] after a write of guard gv left entries: they replace the history when it always runs (an unknown value
+        too: tex.py says what wrote it), else replace what that guard's lanes held."""
         if gv is None:
-            self.r_sel[n] = entries   # an unknown value too: tex.py says what wrote it when a texture reads it
+            self.r_sel[n] = entries
             return
-        kept = [e for e in prev if e[1] != gv]   # the lanes of this guard are written again
+        kept = [e for e in self.r_sel.get(n, []) if e[1] != gv]   # the lanes of this guard are written again
         merged = kept + entries
         self.r_sel[n] = merged if len(merged) <= 8 else [(("?", "over 8 guarded writes"), None)]
 
