@@ -268,7 +268,7 @@ def detail(dec, dumped: Path, keys: list[str], depth: int) -> int:
             print(f"  {i.pc:#06x} {i.op} {i.cls}{guard(i)} handle {'UR' if kind == 'u' else 'R'}{n}{dims}")
             if "noConst" in i.cls:   # who wrote each register tex() may take a source from: tells where the handle really is
                 a, b = i.v("Ra", RZ), i.v("Rb", RZ)
-                for label, r in (("Ra", a), ("Ra+1", a + 1), ("Rb", b), ("Rb+1", b + 1)):
+                for label, r in (("Ra", a), ("Ra+1", a + 1), ("Ra+2", a + 2), ("Rb", b), ("Rb+1", b + 1), ("Rb+2", b + 2)):
                     j = writer(insns, k, "r", r) if r != RZ else None
                     print(f"      {label} = R{r} <- " + (f"{insns[j].op} {insns[j].cls}{guard(insns[j])}" if j is not None else "(no write: an input or RZ)"))
             if i.v("Pg", 7) != 7:
