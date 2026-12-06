@@ -101,8 +101,17 @@ class Builder(AluOps, MemOps, TexOps, ThreadOps, GeomOps):
         # for tex.py loop_reaches: general register -> pcs of the program's writes of it that may hold a handle (mem.py
         # gpr_dests, JUNK_OPS left out); (target, pc) of each jump back; pcs of the jumps whose target is not known
         self.gpr_writes: dict[int, list[int]] = {}
+        self.gpr_write_ops: dict[tuple[int, int], str] = {}   # (register, pc) -> op, for the refusal's reason
         self.back_jumps: list[tuple[int, int]] = []
         self.indirect_pcs: list[int] = []
+        # a uniform register a guarded UMOV copied one ULDC word into: (bank, byte), (UPg, negated), as ur_or_g for pairs;
+        # one a guarded R2UR copied a handle into: (("c", (bank, byte)) | ("o", pair)), (Pg, negated, version)
+        self.ur_const_g: dict[int, tuple] = {}
+        self.ur_pg: dict[int, tuple] = {}
+        # (predicate, negated, version) of a PLOP3 output -> the literals it implies, ("P" | "U", n, negated, version):
+        # from its table, the inputs every row that sets it agrees on (mem.py plop3_implies, tex.py implies)
+        self.p_implies: dict[tuple[int, int, int], list] = {}
+        self.up_ver: dict[int, int] = {}
         self._sel_why = ""   # why handle_alternatives found no texture (tex.py tex_key adds it to the refusal)
         # general predicate -> the uniform predicate a `PLOP3 Pu, PT, PT, UPr, 0x80` copied into it (the same value)
         self.p_is_up: dict[int, int] = {}
@@ -469,6 +478,7 @@ def translate(
         if i.op not in b.JUNK_OPS:
             for d in b.gpr_dests(i):
                 b.gpr_writes.setdefault(d, []).append(i.pc)
+                b.gpr_write_ops[(d, i.pc)] = i.op
         if i.op in ("BRA", "CALL") and i.has("sImm" if i.op == "BRA" else "Sa"):
             t = i.pc + 16 + 4 * i.sv("sImm" if i.op == "BRA" else "Sa")
             if t <= i.pc:
