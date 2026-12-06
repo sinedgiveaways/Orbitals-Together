@@ -31,7 +31,11 @@ class TexOps:
                 pair, (up, up_not) = self.ur_or_g[i.v(n)]
                 g = self.pred_of(i)
                 implied = g is not None and (self.up_any.get(up) == g or (not g[1] and self.p_is_up.get(g[0]) == up))
-                if not up_not and implied:
+                # @!UPu after VOTEU.ALL UPu, P: a lane with the guard !P lacks P, so the vote was false for it, and the
+                # write ran (the mirror of the ANY pair; the `--why` census of the 0.6.9 report found this pair refused)
+                q = self.up_all.get(up)
+                implied_not = g is not None and q is not None and g == (q[0], 1 - q[1])
+                if implied_not if up_not else implied:
                     return self.or_key(i, pair)
         # tex_scr_b_noConst_: the handle in a general register, written under the guard this instruction runs under
         # (or unguarded): another guard may have left another texture's handle there (mem.py track_handle)
