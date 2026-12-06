@@ -42,8 +42,9 @@ int steam_rpt_take_link(char *out, size_t cap);
 int steam_rpt_invite_failed(void);
 
 // Local multiplayer (sdk/ov/ov_input.c, the controller applet): the game asks for need players and have of them have a
-// controller. With Steam ready, need >= 2 and too few controllers, ORBITALS_STEAM_INVITE (steam_invite in orbitals.ini) = ask
-// (default) asks the player (menu_choice) whether the others join as local players or through Remote Play Together;
+// controller. With need >= 2 and too few controllers, ORBITALS_STEAM_INVITE (steam_invite in orbitals.ini) = ask
+// (default) asks the player (menu_choice) whether the others join as local players, through Remote Play Together (when
+// Steam is ready) or in a friend's browser (stream/stream.h, when the build has it, Steam or not);
 // Remote Play opens the overlay's invite list, and each answer shows a notice saying what to do next. auto opens the
 // invite list without asking (at most every 3 s) while no guest has joined or controllers are missing, always on every
 // such request, off never. Returns 1 when it asked or showed its notice (the caller shows none of its own). Any thread.
