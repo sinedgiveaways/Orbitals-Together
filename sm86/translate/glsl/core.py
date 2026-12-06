@@ -98,6 +98,10 @@ class Builder(AluOps, MemOps, TexOps, ThreadOps, GeomOps):
         self._key_forced: tuple[int, int] | None = None
         self._cur_guard: tuple[int, int, int] | None = None
         self.ur_op: dict[int, str] = {}   # uniform register -> the op that last wrote it (tex.py ur_why)
+        # general register -> how many instructions of the program may write it, and how many of them were translated so
+        # far (mem.py gpr_dests): equal at a use, no later write can reach it through a loop
+        self.gpr_total: dict[int, int] = {}
+        self.gpr_seen: dict[int, int] = {}
         self._sel_why = ""   # why handle_alternatives found no texture (tex.py tex_key adds it to the refusal)
         # general predicate -> the uniform predicate a `PLOP3 Pu, PT, PT, UPr, 0x80` copied into it (the same value)
         self.p_is_up: dict[int, int] = {}
@@ -460,6 +464,9 @@ def translate(
         raise Unsupported(f"stage {stage}")
     b = Builder(sph, stage)
     insns = inline_single_call(insns)
+    for i in insns:   # every write of each general register in the program (tex.py handle_alternatives)
+        for d in b.gpr_dests(i):
+            b.gpr_total[d] = b.gpr_total.get(d, 0) + 1
     fence_pcs = shared_load_fences(insns, brx_targets(insns, c1)) if any(i.op in ("BRX", "BRXU") for i in insns) else shared_load_fences(insns)
     writes = [i for i in insns if i.op == "ISBEWR"]
     # a VS header with payload writes only (no per-vertex SKEW writes, no index bytes) is a task program
