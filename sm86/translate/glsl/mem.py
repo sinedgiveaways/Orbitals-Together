@@ -420,6 +420,9 @@ class MemOps:
                 self.up_all.pop(up, None)
                 for p in [p for p, u in self.p_is_up.items() if u == up]:
                     del self.p_is_up[p]
+                # a pair written under UPu holds where UPu held then: its new value says nothing of those lanes
+                for n in [n for n, (_, (q, _)) in self.ur_or_g.items() if q == up]:
+                    del self.ur_or_g[n]
         # PLOP3 Pu = PT & PT & UPr (table 0x80 over two true inputs): Pu holds UPr's value
         if i.op == "PLOP3" and i.has("UPr") and i.v("Pg", PT) == PT and not i.v("Pg@not", 0) \
                 and i.v("uimm8", 0) == 0x80 and i.v("Pu", PT) != PT and not i.v("UPr@not", 0) \
@@ -451,6 +454,15 @@ class MemOps:
                         combo = pair
                     else:   # @UPg: the pair only where the guard held (tex_key asks for a TEX guard implying it)
                         guarded = (pair, (i.v("UPg"), i.v("UPg@not", 0)))
+            # R2UR URd, Ra of a handle Ra holds in every lane (unguarded): 4 tex_scr_urc_ programs of the 0.6.10 report
+            # took their handle this way ("URc written by R2UR", 06/12/2026)
+            if (i.op == "R2UR" and i.v("Pg", PT) == PT and not i.v("Pg@not", 0) and i.v("Pu", PT) == PT
+                    and i.has("Ra")):  # fmt: skip
+                ra = i.v("Ra")
+                k = self.r_const.get(ra), self.r_or.get(ra)
+                copied = (k[0][0] if k[0] and k[0][1] is None else None, k[1][0] if k[1] and k[1][1] is None else None)
+                if copied == (None, None):
+                    copied = None
             if i.op == "UMOV" and i.v("UPg", PT) == PT and not i.v("UPg@not", 0):
                 src = next((i.v(r) for r in ("URb", "URa") if i.has(r) and i.v(r) != URZ), None)
                 if src is not None and (src in self.ur_const or src in self.ur_or):
