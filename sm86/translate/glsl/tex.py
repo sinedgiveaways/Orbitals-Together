@@ -5,7 +5,7 @@ from typing import ClassVar
 
 from program import Insn
 
-from glsl.common import PT, RZ, Unsupported, reg
+from glsl.common import PT, RZ, Alternatives, Unsupported, reg
 
 
 class TexOps:
@@ -41,12 +41,56 @@ class TexOps:
         # (or unguarded): another guard may have left another texture's handle there (mem.py track_handle)
         g = self.pred_of(i)
         h = hreg if hreg is not None else i.v("Rb") if i.has("Rb") else None   # the bindless forms: tex() says where
+        if self._key_forced is not None and h is not None:   # Builder.insn: this texture of the register's several
+            return self._key_forced
         if h is not None and h in self.r_const and self.r_const[h][1] in (None, g):
             bank, byte = self.r_const[h][0]
             return bank, byte // 4
         if h is not None and h in self.r_or and self.r_or[h][1] in (None, g):
             return self.or_key(i, self.r_or[h][0])
+        if h is not None:
+            key = self.handle_alternatives(i, h)
+            if key is not None:
+                return key
         raise Unsupported(f"{i.cls}: texture handle in a register not traced to a constant bank")
+
+    def handle_alternatives(self, i: Insn, h: int) -> tuple[int, int] | None:
+        """The texture of register h when it was written under different guards (r_sel): the one key when the lanes this
+        instruction runs for hold one texture, else raises Alternatives with a key for each guard, the last for the rest. None
+        when some lane has no known texture, or a lane could (the register written under a predicate that is not this
+        instruction's or its complement), or the instruction takes implicit derivatives (a sample in a branch one lane
+        takes alone has none to take) and the choice is not one texture."""
+        entries = self.r_sel.get(h)
+        if not entries:
+            return None
+        use = self.guard_ver(i)
+        comp = None if use is None else (use[0], 1 - use[1], use[2])
+        chain, covered = [], False
+        for val, g in reversed(entries):
+            if g is not None and g == comp:
+                continue   # lanes this instruction does not run for
+            if val[0] == "?":
+                return None
+            if g is None or g == use:
+                chain.append((None, val))
+                covered = True
+                break
+            chain.append((g, val))
+            if any(c is not None and c == (g[0], 1 - g[1], g[2]) for c, _ in chain[:-1]):
+                chain[-1] = (None, val)   # g and its complement: every lane is in one of them
+                covered = True
+                break
+        # the branches test the predicates as they are now: a guard written again since holds other lanes
+        if not covered or any(g is not None and g[2] != self.p_ver.get(g[0], 0) for g, _ in chain):
+            return None
+        keys = []
+        for g, val in chain:
+            keys.append((g, self.or_key(i, val[1]) if val[0] == "o" else (val[1][0], val[1][1] // 4)))
+        if len(keys) == 1:
+            return keys[0][1]
+        if not (i.op in ("TLD", "TLD4", "TXD") or i.sym("lodlc") in ("LZ", "LL")):
+            return None
+        raise Alternatives(keys)
 
     def or_key(self, i: Insn, pair: tuple[tuple[int, int], tuple[int, int]]) -> tuple[int, int]:
         """The texture key of a handle OR'ed from two words of one bank: the runtime reads both and ORs them (reflection

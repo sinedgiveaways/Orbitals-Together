@@ -10,6 +10,16 @@ SMEM_PORTABLE_WORDS = 8192
 SMEM_WRAP_SENTINEL = 0x7FFE5A3B
 
 
+class Alternatives(Exception):
+    """tex_key found that a handle register holds a different texture under different guards: alts is [(guard or None, key)],
+    the first that holds wins, the last (guard None) is the rest. Builder.insn translates the instruction once per key and
+    chains them with if / else. Not an Unsupported: nothing that catches those sees it unless insn lets it through."""
+
+    def __init__(self, alts: list) -> None:
+        super().__init__("texture handle chosen by a guard")
+        self.alts = alts
+
+
 class Unsupported(Exception):
     pass
 
