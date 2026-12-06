@@ -40,6 +40,7 @@ sys.path.insert(0, str(ROOT / "tools/shaders"))
 
 import glsl  # noqa: E402
 from glsl.core import Builder  # noqa: E402  (--why wraps two of its methods)
+from glsl.tex import TexOps  # noqa: E402  (DIMS: the sources of a texture instruction)
 from extract import sph_stage, trim  # noqa: E402
 from program import Decoder  # noqa: E402
 
@@ -184,6 +185,22 @@ def writer(insns: list, at: int, kind: str, n: int) -> int | None:
 JUMPS = ("BRA", "BRX", "JMP", "CALL", "BSSY", "BREAK", "SSY", "WARPSYNC", "BSYNC")
 
 
+def handle_reg(i) -> int:
+    """The register a TEX of a bindless class (_b_) reads its handle from, as glsl/tex.py tex() places it: the first source
+    of the second group, after the coordinates; with .SCR the whole list (at most 4) goes 1 -> Ra; 2 -> Ra, Rb;
+    3 -> Ra, Ra+1, Rb; 4 -> Ra, Ra+1, Rb, Rb+1, so the handle of a 3D or array texture is Rb+1, not Rb. Other classes: Rb."""
+    a, b = i.v("Ra", RZ), i.v("Rb", RZ)
+    dim = TexOps.DIMS.get(i.sym("paramA"))
+    if "_b_" not in i.cls or dim is None or i.sym("scr") != "SCR":
+        return b
+    _, ncoord, is_array = dim
+    before = (1 if is_array else 0) + ncoord   # sources ahead of the handle
+    after = ((1 if i.sym("lodlc") in ("LL", "LB") else 0) + (1 if i.sym("aoffi") == "AOFFI" else 0)
+             + (2 if i.op == "TLD4" and i.sym("toff") == "PTP" else 0) + (1 if i.sym("dc") == "DC" else 0))  # fmt: skip
+    spots = {1: [a], 2: [a, b], 3: [a, a + 1, b], 4: [a, a + 1, b, b + 1]}.get(before + 1 + after)
+    return spots[before] if spots else b
+
+
 def jump_targets(insns: list) -> set[int]:
     """The pcs the program's jumps land on (words of 4 bytes, as glsl/core.py)."""
     return {i.pc + 16 + 4 * i.sv("sImm") for i in insns if i.op in JUMPS and i.has("sImm")}
@@ -245,9 +262,9 @@ def detail(dec, dumped: Path, keys: list[str], depth: int) -> int:
             ur = next((f for f in ("URc", "URb") if "urc" in i.cls and i.has(f) and i.v(f) != URZ), None)
             if ur is None and ("noConst" not in i.cls or not i.has("Rb") or i.v("Rb") == RZ):
                 continue
-            kind, n = ("u", i.v(ur)) if ur else ("r", i.v("Rb"))
+            kind, n = ("u", i.v(ur)) if ur else ("r", handle_reg(i))
             w = writer(insns, k, kind, n)
-            dims = f" [dim {i.sym('paramA')} lod {i.sym('lodlc')} Ra=R{i.v('Ra', RZ)} Rb=R{i.v('Rb', RZ)}]" if "noConst" in i.cls else ""
+            dims = f" [dim {i.sym('paramA')} lod {i.sym('lodlc')} Ra=R{i.v('Ra', RZ)} Rb=R{i.v('Rb', RZ)} handle R{handle_reg(i)}]" if "noConst" in i.cls else ""
             print(f"  {i.pc:#06x} {i.op} {i.cls}{guard(i)} handle {'UR' if kind == 'u' else 'R'}{n}{dims}")
             if i.v("Pg", 7) != 7:
                 print(f"      guard P{i.v('Pg')} <- {pred_writer(insns, k, 'P', i.v('Pg'))}")
@@ -344,7 +361,7 @@ def main() -> int:
                 ur = next((f for f in ("URc", "URb") if "urc" in i.cls and i.has(f) and i.v(f) != URZ), None)
                 if ur is None and ("noConst" not in i.cls or not i.has("Rb") or i.v("Rb") == RZ):
                     continue
-                kind, reg = ("u", i.v(ur)) if ur else ("r", i.v("Rb"))
+                kind, reg = ("u", i.v(ur)) if ur else ("r", handle_reg(i))
                 chain = " <- ".join(origin(insns, k, kind, reg, a.depth))
                 guard = " predicated" if i.v("Pg", 7) != 7 or i.v("Pg@not", 0) else ""
                 shape = (f"{i.op} {i.cls}{guard}: {'UR' if ur else 'R'} <- {chain} "
