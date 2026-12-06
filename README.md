@@ -164,8 +164,12 @@ no Steam, no port to open.
 
 Open an [issue](https://github.com/sinedgiveaways/pmocer-latibro/issues) and attach the logs from the game folder:
 
-- `logs\orbitals.log` (the game and the launcher);
+- `logs\orbitals.log` (the game and the launcher), which starts with `sys:` lines about your PC and its graphics driver;
 - `logs\setup.log` (the setup).
+
+Or let the start screen gather them: **Game files** > **Make a diagnostic zip** makes one zip with these logs, your
+settings and a few facts about the PC, in the `diagnostic` folder of the game folder. It has no game files and no saves,
+and nothing is sent: you attach it yourself.
 
 Say what you were doing, and add a screenshot or a video if you can.
 

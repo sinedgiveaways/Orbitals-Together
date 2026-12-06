@@ -169,8 +169,12 @@ votre côté : pas de Steam, pas de port à ouvrir.
 Ouvrez une [issue](https://github.com/sinedgiveaways/pmocer-latibro/issues) et joignez les journaux du dossier du
 jeu :
 
-- `logs\orbitals.log` (le jeu et le lanceur) ;
+- `logs\orbitals.log` (le jeu et le lanceur), qui commence par des lignes `sys:` sur votre PC et son pilote graphique ;
 - `logs\setup.log` (la préparation).
+
+Ou laissez l'écran de démarrage les rassembler : **Fichiers du jeu** > **Créer un zip de diagnostic** crée un zip avec
+ces journaux, vos réglages et quelques informations sur le PC, dans le dossier `diagnostic` du dossier du jeu. Il ne
+contient ni fichiers du jeu ni sauvegardes, et rien n'est envoyé : vous le joignez vous-même.
 
 Dites ce que vous faisiez, et ajoutez une capture ou une vidéo si possible.
 
