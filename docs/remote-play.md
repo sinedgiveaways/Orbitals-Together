@@ -90,7 +90,7 @@ Menu (F1) > Game > **Steam Remote Play Together**:
 
 - **Invite friends**: the Steam overlay's Remote Play Together list. Beside it: how many guests are connected.
 - **Copy guest link**: a link to send to anyone. They open it in a browser or the Steam Link app, no Steam friendship
-  or account needed. The link is also written to the log.
+  or account needed. The link is not written to the log: it lets anyone join, and logs go to public issues.
 
 **Picking local multiplayer** (2, 3 or 4 players) with fewer controllers than players asks how the other players
 join:
@@ -145,7 +145,8 @@ browser through Cloudflare (`runtime/stream/`). Steam Remote Play Together, abov
 1. In the game's menu, choose **Online Play** (or F1 > Game > Online play in a browser > **Start and copy the link**).
    The first time, `cloudflared.exe` (55 MB, Cloudflare's own, checked by sha256) is downloaded next to
    `orbitals-together.exe`.
-2. A few seconds later a notice says the link is copied: an address `https://<words>.trycloudflare.com`. Send it to
+2. A few seconds later a notice says the link is copied: an address `https://<words>.trycloudflare.com` (not written
+   to the log: it is the room's secret). Send it to
    your friend (chat, Discord...). Nothing else to set up: no Steam, no port to open.
 3. Your friend opens it in Chrome, Edge or Firefox and presses **Sound: on**. Their gamepad, their keyboard (WASD,
    J/K/U/I, Q/E, Enter, Backspace) or, on a phone, the touch controls are player 2. Their gamepad follows your F1 > Controls >
