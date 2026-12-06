@@ -27,6 +27,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <set>
+#include <string>
+
 #include "backends/imgui_impl_sdl3.h"
 #include "backends/imgui_impl_sdlrenderer3.h"
 #include "imgui.h"
@@ -304,15 +307,16 @@ static void lastrun_row(float bw) {
     ImGui::Dummy(ImVec2(0, 10 * L.scale));
 }
 
-// The programs the setup could not translate (spirv/failed-setup.tsv, tools/prepare/shaderstep.py): a line a reason, a
-// tab, then the programs' hashes (64 hex digits) apart by spaces; each program is on one line. 0 without the file.
+// The distinct programs the setup could not translate (spirv/failed-setup.tsv, tools/prepare/shaderstep.py): a line a
+// reason, a tab, then the programs' hashes (64 hex digits) apart by spaces. A hash counts once, wherever and however
+// often the file lists it. 0 without the file.
 static int untranslated_shaders(const char *game) {
     char path[1200];
     snprintf(path, sizeof path, "%s/spirv/failed-setup.tsv", game);
     uint64_t size = 0;
     uint8_t *t = plat_file_read(path, &size);
     if (!t) return 0;
-    int n = 0;
+    std::set<std::string> hashes;
     for (uint64_t i = 0; i < size;) {
         uint64_t e = i, tab;
         while (e < size && t[e] != '\n') e++;
@@ -321,13 +325,13 @@ static int untranslated_shaders(const char *game) {
             while (p < e && (t[p] == ' ' || t[p] == '\r')) p++;
             uint64_t q = p;
             while (q < e && t[q] != ' ' && t[q] != '\r') q++;
-            if (q - p == 64) n++;
+            if (q - p == 64) hashes.insert(std::string((const char *)t + p, 64));
             p = q;
         }
         i = e + 1;
     }
     free(t);
-    return n;
+    return (int)hashes.size();
 }
 
 // The game files' state: a dot and the line, in the state's colour.
