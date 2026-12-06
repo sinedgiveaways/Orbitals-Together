@@ -189,6 +189,10 @@ typedef enum {
     // OPEN "... #%d" (issue): the buttons open the issue or the bug form
     UI_LAUNCH_LASTRUN_KNOWN, UI_LAUNCH_LASTRUN_FIXED, UI_LAUNCH_LASTRUN_CRASH, UI_LAUNCH_LASTRUN_OPEN,
     UI_LAUNCH_LASTRUN_REPORT, UI_LAUNCH_LASTRUN_DISMISS,
+    // the Game files page's diagnostic zip (ui/launcher/launcher_diag.cpp): its heading, what it holds, the button;
+    // DONE "... %s" (the zip's path), FAILED "... %s" (why, English); SHOW opens the folder
+    UI_LAUNCH_DIAG, UI_LAUNCH_DIAG_HELP, UI_LAUNCH_DIAG_MAKE, UI_LAUNCH_DIAG_DONE, UI_LAUNCH_DIAG_FAILED,
+    UI_LAUNCH_DIAG_SHOW,
     UI_MENU_UPDATE_CHECK, UI_MENU_UPDATE_CHECK_DESC,
     UI_MENU_SKIP_LOGOS, UI_MENU_SKIP_LOGOS_DESC,
     // the Profiles page (ui/launcher/launcher_players.cpp): PLAYER "...: %s" (the main page's row, the name),

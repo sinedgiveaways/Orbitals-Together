@@ -32,6 +32,7 @@
 #include "imgui.h"
 #include "ui/launcher/launcher.h"
 #include "ui/launcher/launcher_backdrop.h"
+#include "ui/launcher/launcher_diag.h"
 #include "ui/launcher/launcher_image.h"
 #include "ui/launcher/launcher_logo.h"
 #include "ui/launcher/launcher_look.h"
@@ -650,6 +651,40 @@ static void page_files(float w, float h) {
         if (st.running || st.finished) {
             ImGui::Dummy(ImVec2(0, 12 * L.scale));
             setup_progress(st);
+        }
+    }
+    if (L.tools) {   // the diagnostic zip (launcher_diag.h): for a problem report, from the first start on
+        ImGui::Dummy(ImVec2(0, 8 * L.scale));
+        ImGui::Separator();
+        ImGui::Dummy(ImVec2(0, 8 * L.scale));
+        ImGui::TextDisabled("%s", menu_text(UI_LAUNCH_DIAG));
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + fminf(ImGui::GetContentRegionAvail().x, 940 * L.scale));
+        ImGui::TextUnformatted(menu_text(UI_LAUNCH_DIAG_HELP));
+        ImGui::PopTextWrapPos();
+        DiagState dg = diag_state();
+        ImGui::BeginDisabled(dg.running);
+        if (ImGui::Button(menu_text(UI_LAUNCH_DIAG_MAKE), ImVec2(0, act_h))) diag_start(L.exe_dir, cfg_game_dir());
+        ImGui::EndDisabled();
+        char note[1500];
+        if (dg.finished > 0) {
+            snprintf(note, sizeof note, menu_text(UI_LAUNCH_DIAG_DONE), dg.path);
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextColored(col4(LOOK_OK), "%s", note);
+            ImGui::PopTextWrapPos();
+            if (ImGui::Button(menu_text(UI_LAUNCH_DIAG_SHOW), ImVec2(0, act_h))) {
+                char folder[1100];
+                snprintf(folder, sizeof folder, "%s", dg.path);
+                char *cut = strrchr(folder, '/');
+                char *back = strrchr(folder, '\\');
+                if (back && (!cut || back > cut)) cut = back;
+                if (cut) *cut = 0;
+                plat_open_folder(folder);
+            }
+        } else if (dg.finished < 0) {
+            snprintf(note, sizeof note, menu_text(UI_LAUNCH_DIAG_FAILED), dg.error);
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextColored(col4(LOOK_BAD), "%s", note);
+            ImGui::PopTextWrapPos();
         }
     }
     ImGui::EndDisabled();

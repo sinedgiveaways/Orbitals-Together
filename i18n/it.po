@@ -1804,6 +1804,33 @@ msgctxt "UI_LAUNCH_LASTRUN_DISMISS"
 msgid "Close"
 msgstr "Chiudi"
 
+msgctxt "UI_LAUNCH_DIAG"
+msgid "Diagnostic"
+msgstr "Diagnostica"
+
+msgctxt "UI_LAUNCH_DIAG_HELP"
+msgid ""
+"Makes a zip with the logs, the settings and facts about this PC (system, free disk, the files the "
+"setup leaves), to send with a problem report. It holds no game files and no saves, and nothing is "
+"sent: you attach it yourself. The paths in it can show the names of folders and network shares."
+msgstr "Crea uno zip con i registri, le impostazioni e informazioni su questo PC (sistema, spazio libero su disco, file lasciati dalla preparazione), da allegare a una segnalazione di problema. Non contiene file del gioco né salvataggi e non viene inviato nulla: lo allegate voi. I percorsi che contiene possono mostrare nomi di cartelle e di condivisioni di rete."
+
+msgctxt "UI_LAUNCH_DIAG_MAKE"
+msgid "Make a diagnostic zip"
+msgstr "Crea uno zip di diagnostica"
+
+msgctxt "UI_LAUNCH_DIAG_DONE"
+msgid "Saved: %s"
+msgstr "Salvato: %s"
+
+msgctxt "UI_LAUNCH_DIAG_FAILED"
+msgid "The zip could not be made: %s"
+msgstr "Impossibile creare lo zip: %s"
+
+msgctxt "UI_LAUNCH_DIAG_SHOW"
+msgid "Show the folder"
+msgstr "Mostra la cartella"
+
 msgctxt "UI_MENU_UPDATE_CHECK"
 msgid "Check for updates"
 msgstr "Cerca aggiornamenti"
