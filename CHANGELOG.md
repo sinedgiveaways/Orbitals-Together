@@ -5,6 +5,45 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.8] - 2026-12-06
+
+Local Play with too few controllers can now continue in a friend's browser, and the start screen makes a diagnostic zip
+for problem reports. Runs on 0.6.7's game files: no setup step runs again.
+
+### Changes
+
+- Choosing Local Play for 2 players with fewer controllers than players asks how the other joins: local controllers,
+  Steam Remote Play Together (when Steam is set up), and now **Online play in a browser**. That button starts the
+  browser stream and copies its link, as the game's Online Play entry does; once the friend has joined, pick the mode
+  again. It needs no Steam. Windows only: elsewhere the question keeps its two buttons. With `steam_invite` at `auto`,
+  `always` or `off` nothing changes (no browser button there). The text is translated into French, Spanish, German,
+  Italian and Portuguese.
+- `logs/orbitals.log` starts with `sys:` lines about the PC: Windows and its build, CPU, RAM, GPU and driver, the
+  settings with a value, and RecompLauncher's version and mode when it started the game. They are written once, when
+  the graphics device is up.
+- **Game files > Make a diagnostic zip** on the start screen makes one zip in the game folder's `diagnostic` folder
+  with the logs (the last 25 MiB of each), `orbitals.ini`, `setup-state.json`, `recomplauncher.json`, the shaders the
+  setup could not translate and a short `diagnostic.txt` (version, OS, CPU, RAM, free disk, which files the setup left
+  and their sizes). No game files, no saves, no shaders; nothing is sent, the player attaches it to the report. The
+  Windows user name in paths becomes `<user>`; other names in paths (a folder, a network share) stay. The README and
+  the bug form ask for it.
+
+### Tested
+
+- Windows (06/12/2026), the build of the CI:
+  - Local Play for 2 with one controller: the question and its browser button, the stream starting and its link,
+    with no problem.
+  - Game files > Make a diagnostic zip: the zip, its folder button, the zip's content (no user name in a path, the
+    CPU, RAM and disk lines), and the `sys:` lines at the start of `orbitals.log` (RTX 4080, driver 616.92).
+- `tests/test_ui_text.py` and `ruff` pass.
+- Not run: Linux, Proton and the Steam Deck (the game is Windows-only), `pytest` as a whole (the Python of the machine
+  that prepared this version is older than the repository's).
+
+### Known issues
+
+- The rare freeze "GameThread timed out waiting for RenderThread" of 0.6.0 is still there. If it happens, wait until
+  the game closes and attach `logs/orbitals.log`.
+
 ## [0.6.7] - 2026-12-05
 
 Fixes from RecompLauncher's review of 0.6.6: a folder whose setup stopped is no longer taken for a ready one, and the
