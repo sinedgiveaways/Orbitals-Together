@@ -10,7 +10,12 @@ In the zip:
     logs/            logs/orbitals*.log (this run's and the earlier ones) and logs/setup.log, the last 25 MiB of each
     orbitals.ini, setup-state.json, recomplauncher.json, spirv/failed-setup.tsv     when they exist
 Never in it: the game's files (exefs, romfs, aoc), the saves (profile/) and the shaders. The Windows user name in a path
-(C:\\Users\\<name>) is replaced with <user>; other names a path holds (a network share's, a folder's) are not.
+(C:\\Users\\<name>) is replaced with <user>; other names a path holds (a network share's, a folder's) are not. A
+https://<words>.trycloudflare.com address, the browser stream's room (whoever has it can take the free seat), is replaced
+with https://<hidden>.trycloudflare.com in every file, and Steam's guest link of Remote Play Together with <hidden guest link>:
+logs of versions before 0.6.9 held both. Of the environment only
+RECOMPLAUNCHER, RECOMPLAUNCHER_VERSION, RECOMPLAUNCHER_MODE, RECOMPLAUNCHER_PAD and the ORBITALS_* settings (but a name
+with SECRET, TOKEN, KEY, PASS, AUTH, CRED or COOKIE in it) are written: nothing else of it is the report's business.
 
 Output: the last line on stdout, for the start screen: "done <path of the zip>" (exit 0) or "error <why>" (exit 1).
 Usage: python diagzip.py --game DIR --version VERSION [--out DIR]
@@ -37,16 +42,35 @@ LEFT = ["orbitalgame.dll", "orbitalgame.so", "orbitalgame.id", "setup-complete",
         "orbitals.ini", "sm86/instructions.json", "spirv/failed-setup.tsv", "pipeline-cache.bin"]
 
 
+# The browser stream's address (runtime/stream/stream_win.c): a secret, as the room is whoever has it
+ROOM_URL = re.compile(r"(?i)https?://[^\s\"'<>]*trycloudflare\.com[^\s\"'<>]*")
+# ... and Steam's guest link of Remote Play Together (steam/steam_rpt.c), which lets anyone join
+GUEST_URL = re.compile(r"(?i)(steam: guest link )https?://\S+|https?://s\.team/\S+")
+# What of the environment the report needs: the launcher's own variables, and the game's settings but a secret's name
+ENV_EXACT = {"RECOMPLAUNCHER", "RECOMPLAUNCHER_VERSION", "RECOMPLAUNCHER_MODE", "RECOMPLAUNCHER_PAD"}
+SECRET_NAME = re.compile(r"(?i)SECRET|TOKEN|KEY|PASS|AUTH|CRED|COOKIE")
+
+
+def env_shown(name: str) -> bool:
+    return name in ENV_EXACT or (name.startswith("ORBITALS_") and not SECRET_NAME.search(name))
+
+
 def redactor() -> "callable":
-    """The Windows user name in a path, as C:\\Users\\<user> (also with doubled backslashes, in JSON, and with /)."""
+    """The room's address as https://<hidden>.trycloudflare.com, and the Windows user name in a path as
+    C:\\Users\\<user> (also with doubled backslashes, in JSON, and with /)."""
+
+    def room(text: str) -> str:
+        text = GUEST_URL.sub(lambda m: (m.group(1) or "") + "<hidden guest link>", text)
+        return ROOM_URL.sub("https://<hidden>.trycloudflare.com", text)
+
     try:
         user = getpass.getuser()
     except Exception:  # noqa: BLE001  no user name to find: nothing to hide
-        return lambda text: text
+        return room
     if not user:
-        return lambda text: text
+        return room
     pattern = re.compile(r"(?i)([\\/]+Users[\\/]+)" + re.escape(user) + r"(?![\w.-])")
-    return lambda text: pattern.sub(r"\1<user>", text)
+    return lambda text: pattern.sub(r"\1<user>", room(text))
 
 
 def tail_bytes(path: Path) -> tuple[bytes, bool]:
@@ -116,7 +140,7 @@ def report(game: Path, version: str, hide) -> str:
     out.append(f"  spirv/*.spv: {sum(1 for _ in spirv.glob('*.spv')) if spirv.is_dir() else 'no folder'}")
     out.append("")
     out.append("Environment:")
-    shown = [k for k in sorted(os.environ) if k.startswith(("ORBITALS_", "RECOMPLAUNCHER"))]
+    shown = [k for k in sorted(os.environ) if env_shown(k)]
     out.extend(f"  {k}={hide(os.environ[k])}" for k in shown)
     if not shown:
         out.append("  no ORBITALS_* or RECOMPLAUNCHER* variable")
