@@ -164,6 +164,8 @@ def origin(insns: list, at: int, kind: str, n: int, depth: int) -> list[str]:
             extra += " Rc=RZ" if w.v("Rc") == RZ else " Rc=R"
         if w.v("Pg", 7) != 7 or w.v("Pg@not", 0):
             extra += " predicated"
+        if w.op in ("IMAD", "IADD3", "MOV", "LEA"):   # a copy or an offset: which operands are zero says which
+            extra += "".join(f" {f}={'RZ' if w.v(f) == RZ else 'R'}" for f in ("Ra", "Rb") if w.has(f))
         chain.append(f"{w.op} {w.cls} {consts(w)}{extra}".strip())
         nxt = next(((("u", w.v(r)) for r in ("URa", "URb", "URc") if w.has(r) and w.v(r) != URZ)), None) or next(
             (("r", w.v(r)) for r in ("Ra", "Rb", "Rc") if w.has(r) and w.v(r) != RZ), None
@@ -203,6 +205,20 @@ def reach(insns: list, at: int, kind: str, n: int, targets: set[int]) -> str:
     return f"[{guarded} guarded writers, {base}{', jump between' if jump else ''}]"
 
 
+def pred_writer(insns: list, at: int, kind: str, n: int) -> str:
+    """The last instruction before insns[at] that wrote predicate n (kind "P" general, "UP" uniform): its mnemonic and the
+    predicate operands it read (VOTEU.ANY UP0, P0; PLOP3 UP0 <- ...), to tell how a guard relates to another."""
+    names = ("Pu", "Pv") if kind == "P" else ("UPu", "UPv")
+    for k in range(at - 1, -1, -1):
+        w = insns[k]
+        if any(w.has(f) and w.v(f) == n for f in names):
+            ops = [f"{f}{'!' if w.v(f + '@not', 0) else ''}={w.v(f)}" for f in ("Pp", "Pq", "Pr", "UPp", "UPq", "UPr")
+                   if w.has(f) and w.v(f) != 7]  # fmt: skip
+            sym = w.sym("voteop") or w.sym("bop")
+            return f"{w.op}{'.' + sym if sym else ''} {w.cls}{guard(w)} {' '.join(ops)}".rstrip()
+    return "no write before (an input)"
+
+
 def guard(i) -> str:
     g = [f"P{i.v('Pg')}" if i.v("Pg", 7) != 7 or i.v("Pg@not", 0) else "",
          f"UP{i.v('UPg')}" if i.v("UPg", 7) != 7 or i.v("UPg@not", 0) else ""]
@@ -231,7 +247,10 @@ def detail(dec, dumped: Path, keys: list[str], depth: int) -> int:
                 continue
             kind, n = ("u", i.v(ur)) if ur else ("r", i.v("Rb"))
             w = writer(insns, k, kind, n)
-            print(f"  {i.pc:#06x} {i.op} {i.cls}{guard(i)} handle {'UR' if kind == 'u' else 'R'}{n}")
+            dims = f" [dim {i.sym('paramA')} lod {i.sym('lodlc')} Ra=R{i.v('Ra', RZ)} Rb=R{i.v('Rb', RZ)}]" if "noConst" in i.cls else ""
+            print(f"  {i.pc:#06x} {i.op} {i.cls}{guard(i)} handle {'UR' if kind == 'u' else 'R'}{n}{dims}")
+            if i.v("Pg", 7) != 7:
+                print(f"      guard P{i.v('Pg')} <- {pred_writer(insns, k, 'P', i.v('Pg'))}")
             if w is None:
                 print("      no writer before it")
                 continue
@@ -240,6 +259,10 @@ def detail(dec, dumped: Path, keys: list[str], depth: int) -> int:
             print(f"      written at {wi.pc:#06x} by {wi.op} {wi.cls}{guard(wi)} {consts(wi)}"
                   f" lut {wi.v('imm8', 0):#x}; {between} jump targets between" if wi.has("imm8") else
                   f"      written at {wi.pc:#06x} by {wi.op} {wi.cls}{guard(wi)} {consts(wi)}; {between} jump targets between")
+            if wi.v("UPg", 7) != 7:
+                print(f"      writer's guard UP{wi.v('UPg')} <- {pred_writer(insns, w, 'UP', wi.v('UPg'))}")
+            if wi.v("Pg", 7) != 7:
+                print(f"      writer's guard P{wi.v('Pg')} <- {pred_writer(insns, w, 'P', wi.v('Pg'))}")
             if wi.op in ("LOP3", "ULOP3"):
                 for f in (("URa", "URb", "URc") if wi.op == "ULOP3" else ("Ra", "Rb", "Rc")):
                     if not wi.has(f):
