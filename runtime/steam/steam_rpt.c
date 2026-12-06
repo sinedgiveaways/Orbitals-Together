@@ -309,7 +309,9 @@ static void on_link(const SteamGuestInvite *inv) {
     snprintf(link_url, sizeof link_url, "%.*s", (int)sizeof inv->url, inv->url);
     plat_mutex_unlock(&link_lock);
     plat_xchg32(&link_state, LINK_READY);
-    rt_log("steam: guest link %s", link_url);   // the log has it too, when the clipboard does not
+    // Not the address: whoever has it can join the session, and the log is what players attach to public issues. The
+    // menu copies it; when the clipboard fails the button says so and asks Steam for another.
+    rt_log("steam: guest link ready (the address is not logged: it lets anyone join)");
 }
 
 static void callbacks(void) {

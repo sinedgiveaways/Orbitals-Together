@@ -702,7 +702,9 @@ static void tunnel_reader(void *arg) {
             snprintf(link, sizeof link, "%s", g_link);
             plat_mutex_unlock(&g_lock);
             if (!first) continue;
-            rt_log("stream: link ready: %s", link);
+            // Not the address: it is the room's secret (whoever has it can take the free seat), and the log is what players
+            // attach to public issues. The notice and the clipboard have it.
+            rt_log("stream: link ready (the address is not logged: it is the room's secret)");
             if (announce) {
                 plat_clipboard_set(link);
                 notice_text(UI_NOTICE_STREAM_LINK, link, 20);
