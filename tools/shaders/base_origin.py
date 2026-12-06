@@ -285,6 +285,21 @@ def detail(dec, dumped: Path, keys: list[str], depth: int) -> int:
                 print(f"      writer's guard UP{wi.v('UPg')} <- {pred_writer(insns, w, 'UP', wi.v('UPg'))}")
             if wi.v("Pg", 7) != 7:
                 print(f"      writer's guard P{wi.v('Pg')} <- {pred_writer(insns, w, 'P', wi.v('Pg'))}")
+            if kind == "r":
+                # every write of the handle register in the program, by pc: with jump targets between, another path may
+                # bring the value (the census of 06/12/2026 found MUFU as the nearest writer of handles, 6 targets between)
+                allw = [x for x in insns if writes(x, "r", n)]
+                print("      all writers: " + ", ".join(f"{x.pc:#06x} {x.op}{guard(x)}" for x in allw[:12])
+                      + (f" (+{len(allw) - 12})" if len(allw) > 12 else ""))
+                # a copy (MOV R, R; IMAD.MOV R, RZ, RZ, R): the chain behind its source
+                src = (wi.v("Rb") if wi.op == "MOV" and wi.has("Rb") and not consts(wi) else
+                       wi.v("Rc") if wi.op == "IMAD" and wi.v("Ra", RZ) == RZ and wi.v("Rb", RZ) == RZ and wi.has("Rc")
+                       else None)  # fmt: skip
+                if src is not None and src != RZ:
+                    print(f"      copy of R{src} <- {' <- '.join(origin(insns, w, 'r', src, depth))}")
+                    j = writer(insns, w, "r", src)
+                    if j is not None and insns[j].v("Pg", 7) != 7:
+                        print(f"      copy source's guard P{insns[j].v('Pg')} <- {pred_writer(insns, j, 'P', insns[j].v('Pg'))}")
             if wi.op in ("LOP3", "ULOP3"):
                 for f in (("URa", "URb", "URc") if wi.op == "ULOP3" else ("Ra", "Rb", "Rc")):
                     if not wi.has(f):
