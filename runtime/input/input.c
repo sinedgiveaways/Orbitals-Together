@@ -123,7 +123,8 @@ static void stick(int16_t x, int16_t y, int32_t out[2]) {
 }
 
 // Player 2 (input_poll_player): one gamepad, given in connection order to the first player without one; player
-// 1's is `pad`. A player keeps the slot while the gamepad stays connected. Under lock.
+// 1's is `pad`. A player keeps the slot while the gamepad stays connected, but for player 1's going away: a host's
+// gamepad of player 2 then takes its place (scan_pads). Under lock.
 static SDL_Gamepad *extra[INPUT_MAX_PLAYERS];   // [0] unused
 static int extra_rumble[INPUT_MAX_PLAYERS], extra_east_a[INPUT_MAX_PLAYERS];
 // A guest's gamepad (input_guest_pads): a Steam virtual gamepad, or any gamepad opened while a Remote Play guest is
@@ -239,6 +240,20 @@ static void scan_pads(void) {
             SDL_CloseGamepad(extra[p]); extra[p] = NULL; sensor_pad[p] = 0; sensor_ok[p] = 0;
             rt_log("input: gamepad of player %d disconnected", p + 1);
         }
+    // Player 1's gamepad went away and another player holds one of the host's own: it becomes player 1's. A player keeps
+    // the slot while the gamepad stays connected (above), which left player 1 with the keyboard and the pad in hand as
+    // player 2 (a user's log, 06/12/2026: two Steam Input pads, the first unplugged). A guest's gamepad (a Remote Play
+    // guest) stays the guest's: the host is player 1.
+    for (int p = 1; !pad && p < INPUT_MAX_PLAYERS; p++) {
+        if (!extra[p] || extra_guest[p]) continue;
+        pad = extra[p];
+        extra[p] = NULL;
+        extra_rumble[p] = extra_east_a[p] = 0;
+        sensor_pad[p] = 0; sensor_ok[p] = 0;   // the motion thread sets the sensors up again for player 1's slot
+        sensor_pad[0] = 0; sensor_ok[0] = 0;
+        rt_log("input: the gamepad of player %d is player 1's now (player 1's went away)", p + 1);
+        pad_adopt();
+    }
     log_joysticks();
     int n = 0;
     SDL_JoystickID *ids = SDL_GetGamepads(&n);
