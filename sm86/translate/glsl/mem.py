@@ -581,17 +581,20 @@ class MemOps:
         addr += ")"
         out = []
         if sub and i.op == "STS":
-            # A byte or halfword store into the word holding it: clear its bits, then set them, both atomic, so the other
-            # bytes of the word (another invocation stores them: two threads each write one half of a word) stay as they
-            # are, whatever the order of the four atomics. The same as STG's (global_mem); the value is cut by the mask.
+            # A byte or halfword store into the word holding it: the other bytes of the word (another invocation stores
+            # them: two threads each write one half) must stay as they are. A compare-and-swap loop replaces the bits
+            # under the word's last value and tries again when another invocation changed it in between; the word is
+            # never seen with its bits cleared, as it would be between an atomicAnd and an atomicOr. The value is cut
+            # by the mask: the sign of S16 and the bits above 16 do not matter.
             bits = sub[0]
             n = i.v("Rb")
             if n != RZ:
                 self.regs.add(n)
-            sh = f"(({addr} & 3u) * 8u)"
-            m = f"({(1 << bits) - 1:#x}u << {sh})"
-            w = f"SMEM({addr} >> 2)"
-            return f"atomicAnd({w}, ~{m}); atomicOr({w}, ({reg(n)} << {sh}) & {m});"
+            return (f"{{ uint sts_a = {addr}; uint sts_w = sts_a >> 2; uint sts_s = (sts_a & 3u) * 8u; "
+                    f"uint sts_m = {(1 << bits) - 1:#x}u << sts_s; uint sts_v = ({reg(n)} << sts_s) & sts_m; "
+                    f"uint sts_o = SMEM(sts_w); "
+                    f"for (;;) {{ uint sts_p = atomicCompSwap(SMEM(sts_w), sts_o, (sts_o & ~sts_m) | sts_v); "
+                    f"if (sts_p == sts_o) break; sts_o = sts_p; }} }}")  # fmt: skip
         if sub:
             n = i.v("Rd")
             if n == RZ:
