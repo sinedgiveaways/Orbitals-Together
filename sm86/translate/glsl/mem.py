@@ -397,6 +397,8 @@ class MemOps:
         """reg_ssbo after i: a register written from a bank-0 word that is a storage buffer's address (LEA/IADD3 of
         an index with it, LDC.64 of it), or from a register already holding one, keeps that buffer; any other write
         drops it. Straight-line approximation of Ryujinx's search, enough for the address arithmetic ptxas emits."""
+        for d in self.gpr_dests(i):   # the writes seen so far, against gpr_total (tex.py handle_alternatives)
+            self.gpr_seen[d] = self.gpr_seen.get(d, 0) + 1
         # the guard of i with the version of its predicate, taken before i writes any predicate (track_handle keeps it)
         self._cur_guard = self.guard_ver(i)
         # up_any: a write of a predicate ends what a vote said of it (Pu/Pv, UPu/UPv are the predicate destinations;
@@ -579,6 +581,26 @@ class MemOps:
             self.r_or[n] = (combo, g)
         if copy is not None:
             copy[0][n] = (copy[1], copy[2])
+
+    # ops whose only general register destination is Rd, 32 bits, unless a size says otherwise (gpr_dests)
+    ONE_DEST: ClassVar[frozenset] = frozenset((
+        "MOV", "LOP3", "IADD3", "IMAD", "FADD", "FFMA", "FMUL", "MUFU", "SEL", "FSEL", "FMNMX", "IMNMX", "SHF", "LEA",
+        "PRMT", "I2F", "F2I", "F2F", "FRND", "IPA", "S2R", "POPC", "FLO", "IABS", "SGXT", "BREV", "P2R", "FSET", "ISET",
+        "HADD2", "HFMA2", "HMUL2", "F2FP", "SHFL", "LDC", "ULDC", "VOTE", "FCHK", "IMNMX", "BMSK"))  # fmt: skip
+
+    @classmethod
+    def gpr_dests(cls, i: Insn) -> list[int]:
+        """The general registers i may write: exact for the texture forms (tex_dests), the ops of ONE_DEST and sizes of 64
+        and 128 bits; Rd to Rd + 3 for any other op with an Rd (more than it writes, never less: a count of them only
+        refuses more)."""
+        if not i.has("Rd") or i.op in ("STG", "STS", "STL", "ST", "RED"):
+            return []
+        n = i.v("Rd")
+        if i.has("Rd2"):
+            return list({n, *cls.tex_dests(i)} - {RZ})
+        wide = {i.sym(k) for k in ("sz", "wide", "fmt")} & {"64", "128", "WIDE", "U64", "S64"}
+        k = 4 if "128" in wide else 2 if wide else 1 if i.op in cls.ONE_DEST else 4
+        return [n + j for j in range(k) if n + j < RZ] if n != RZ else []
 
     @staticmethod
     def tex_dests(i: Insn) -> list[int]:

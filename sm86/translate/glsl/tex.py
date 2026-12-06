@@ -107,6 +107,13 @@ class TexOps:
                 covered = True
                 break
         # the branches test the predicates as they are now: a guard written again since holds other lanes
+        # every write of h in the whole program is one of these guarded ones, all before this use: the lanes none covers
+        # never wrote h, so on the console they sample with an undefined handle and any of these textures is as good.
+        # ptxas leaves this shape where the source sampled only under the guard (`@P4 MOV R29, c; @P4 LOP3 R29 |= c`,
+        # coordinates `@P4 FADD`, then an unguarded TEX.LZ: 14 programs of the 0.6.10 report, "guards P4 leave lanes")
+        if not covered and chain and self.gpr_total.get(h, 0) == self.gpr_seen.get(h, 0):
+            chain[-1] = (None, chain[-1][1])
+            covered = True
         if not covered:
             self._sel_why = "guards " + " ".join(f"{'!' * g[1]}P{g[0]}" for g, _ in chain) + " leave lanes"
             return None
