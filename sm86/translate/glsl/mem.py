@@ -403,11 +403,14 @@ class MemOps:
                 p = i.v(f)
                 for up in [u for u, (q, _) in self.up_any.items() if q == p]:
                     del self.up_any[up]
+                for up in [u for u, (q, _) in self.up_all.items() if q == p]:
+                    del self.up_all[up]
                 self.p_is_up.pop(p, None)
         for f in ("UPu", "UPv"):
             if i.has(f) and i.v(f) != PT:
                 up = i.v(f)
                 self.up_any.pop(up, None)
+                self.up_all.pop(up, None)
                 for p in [p for p, u in self.p_is_up.items() if u == up]:
                     del self.p_is_up[p]
         # PLOP3 Pu = PT & PT & UPr (table 0x80 over two true inputs): Pu holds UPr's value
@@ -418,6 +421,9 @@ class MemOps:
         if i.op == "VOTEU" and i.sym("voteop") == "ANY" and i.v("UPu", PT) != PT and i.v("Pg", PT) == PT \
                 and not i.v("Pg@not", 0):
             self.up_any[i.v("UPu")] = (i.v("Pp", PT), i.v("Pp@not", 0))
+        if i.op == "VOTEU" and i.sym("voteop") == "ALL" and i.v("UPu", PT) != PT and i.v("Pg", PT) == PT \
+                and not i.v("Pg@not", 0):
+            self.up_all[i.v("UPu")] = (i.v("Pp", PT), i.v("Pp@not", 0))
         if i.has("URd") and i.op != "ULDC":   # ULDC keeps uldc's record
             # uniform: a register derived from a ULDC.64 base (ur_ssbo) or from one derived already (ur_derived).
             # Any other write ends both: a base kept after `UIADD3 UR4, UR4, 0x100` lost the offset of the accesses
@@ -518,12 +524,32 @@ class MemOps:
         mov = i.op == "MOV" or (i.op == "IMAD" and i.v("Ra", 0) == RZ and i.v("Rb", 0) == RZ and "RRC" in i.cls)
         konst = self.const_operand(i) if mov else None
         wide = {i.sym(k) for k in ("sz", "wide", "fmt")} & {"64", "128", "WIDE", "U64", "S64"}
+        # MOV Rd, Rs: the handle of Rs, copied (ptxas moves a handle between registers: 65 of the 162 programs the 0.6.9
+        # report refused had one as the last write). It holds where both the copy and Rs's entry did: the guard of
+        # whichever is guarded, or the same guard of both; two different guards trace nothing.
+        copy = None
+        # also IMAD.MOV Rd, RZ, RZ, Rs (Rd = RZ * RZ + Rs), the move ptxas writes with the multiplier unit
+        src = None
+        if i.op == "MOV" and i.has("Rb") and i.v("Rb") != RZ and konst is None:
+            src = i.v("Rb")
+        elif (i.op == "IMAD" and konst is None and not wide and i.cls.split("__")[0] == "imad" and i.has("Rc")
+              and i.v("Rc") != RZ and i.v("Ra", 0) == RZ and i.v("Rb", 0) == RZ and i.sym("X") != "X"
+              and not i.v("Rc@invert", 0) and not i.v("Rc@negate", 0)):  # fmt: skip
+            src = i.v("Rc")
+        if src is not None:
+            for table in (self.r_const, self.r_or):
+                if src in table:
+                    val, sg = table[src]
+                    if sg is None or g is None or sg == g:
+                        copy = (table, val, g if sg is None else sg)
         for k in range(4 if "128" in wide else 2 if wide else 1):
             self.r_const.pop(n + k, None), self.r_or.pop(n + k, None)
         if konst is not None:
             self.r_const[n] = (konst, g)
         if combo is not None:
             self.r_or[n] = (combo, g)
+        if copy is not None:
+            copy[0][n] = (copy[1], copy[2])
 
     def ldc(self, i: Insn) -> str:
         """LDC c[bank][Ra + offset]: a constant read at a dynamic address; .U8/.S8/.U16/.S16 take the byte or halfword
