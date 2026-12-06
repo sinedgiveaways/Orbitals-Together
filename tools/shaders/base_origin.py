@@ -15,6 +15,15 @@ Usage (Windows, from the folder that holds orbitals-together.exe and setup\\; fo
 path breaks the line):
     setup\\python\\python.exe setup/src/tools/shaders/base_origin.py --dumped spirv-dump [--spec FILE] [--depth N]
 --spec defaults to the installation's sm86/instructions.json (made by dumped_shaders.py).
+
+The programs the setup could not translate (Orbitals' own, read from its IoStore containers) are not in a run's dump: write
+them first with `setup/python/python.exe setup/src/tools/shaders/iostore.py programs romfs --exe orbitals-together.exe
+--out <DIR>` (minutes; the folder holds the game's data: delete it after), then
+    setup\\python\\python.exe setup/src/tools/shaders/base_origin.py --dumped <DIR> --tex --bare --failed spirv/failed-setup.tsv
+--failed looks only at the programs that file lists (the setup's list of those it could not translate: a few minutes
+instead of all 23 000 programs); --bare leaves the constant offsets out of the shapes, so that the one pattern of many
+textures is one line; with --tex each shape also says how many writers of the handle register came since the last
+unconditional one (the predicated MOV/LOP3 ladders) and whether a jump target lies between the last writer and the use.
 """
 
 import argparse
@@ -34,13 +43,16 @@ RZ, URZ = 255, 63
 BASES = ("Ra_URb", "Ra_URc")
 
 
+BARE = False   # --bare: constant operands as their bank only
+
+
 def consts(i) -> str:
     """The instruction's constant bank operands, c[bank][offset]."""
     out = []
     for k, iv in i.f.items():
         if k.startswith("ConstBankAddress"):
             (_, bank), (slot, addr) = iv.slot_values
-            out.append(f"c[{bank:#x}][{addr * 4 if slot.width == 14 else addr:#x}]")   # 14 bits: words; 16: bytes
+            out.append(f"c[{bank:#x}]" if BARE else f"c[{bank:#x}][{addr * 4 if slot.width == 14 else addr:#x}]")   # 14 bits: words; 16: bytes
     return " ".join(out)
 
 
@@ -81,6 +93,30 @@ def origin(insns: list, at: int, kind: str, n: int, depth: int) -> list[str]:
 def writer(insns: list, at: int, kind: str, n: int) -> int | None:
     """The index of the last instruction before insns[at] that writes register n, or None."""
     return next((k for k in range(at - 1, -1, -1) if writes(insns[k], kind, n)), None)
+
+
+JUMPS = ("BRA", "BRX", "JMP", "CALL", "BSSY", "BREAK", "SSY", "WARPSYNC", "BSYNC")
+
+
+def jump_targets(insns: list) -> set[int]:
+    """The pcs the program's jumps land on (words of 4 bytes, as glsl/core.py)."""
+    return {i.pc + 16 + 4 * i.sv("sImm") for i in insns if i.op in JUMPS and i.has("sImm")}
+
+
+def reach(insns: list, at: int, kind: str, n: int, targets: set[int]) -> str:
+    """How register n came to hold its value at insns[at]: the writers back to the last unconditional one, counted, and
+    whether a jump target lies between the nearest writer and the use (the straight-line trace is then a guess)."""
+    guarded, k, last = 0, at - 1, None
+    while k >= 0:
+        if writes(insns[k], kind, n):
+            last = insns[k] if last is None else last
+            if insns[k].v("Pg", 7) == 7 and not insns[k].v("Pg@not", 0):
+                break
+            guarded += 1
+        k -= 1
+    base = "no unconditional writer" if k < 0 else "last writer unconditional"
+    jump = last is not None and any(last.pc < t <= insns[at].pc for t in targets)
+    return f"[{guarded} guarded writers, {base}{', jump between' if jump else ''}]"
 
 
 def guard(i) -> str:
@@ -141,12 +177,20 @@ def main() -> int:
     ap.add_argument("--depth", type=int, default=4)
     ap.add_argument("--all", action="store_true", help="every dumped program, translated or not (a check of the tool)")
     ap.add_argument("--tex", action="store_true", help="texture handles in a register (tex.py tex_key) instead")
+    ap.add_argument("--failed", type=Path, help="only the programs listed in this failed.tsv or failed-setup.tsv")
+    ap.add_argument("--bare", action="store_true", help="shapes with the constant banks but not their offsets")
     ap.add_argument("--keys", default="", help="comma-separated program key prefixes: for each texture instruction "
                     "of those programs, the writers of its handle register and of each operand of an OR")
     a = ap.parse_args()
     if not a.spec.is_file():
         print(f"{a.spec} missing: run dumped_shaders.py once (it builds it), or give --spec", file=sys.stderr)
         return 1
+    global BARE
+    BARE = a.bare
+    only = None
+    if a.failed:
+        only = {h for line in a.failed.read_text(encoding="utf-8", errors="replace").splitlines()
+                for h in line.partition("\t")[2].split() if len(h) == 64}  # fmt: skip
     dec = Decoder(a.spec)
     keys = [k.strip().lower() for k in a.keys.split(",") if k.strip()]
     if keys:
@@ -154,9 +198,12 @@ def main() -> int:
     shapes, progs, why = Counter(), Counter(), Counter()
     failing = 0
     for code in sorted(a.dumped.glob("*.code")):
+        if only is not None and code.stem not in only:
+            continue
         raw = code.read_bytes()
         stage = sph_stage(raw) or "cs"
         sph, insns = dec.program(trim(raw, stage), stage)
+        targets = jump_targets(insns)
         ctl = code.with_suffix(".ctl")
         try:
             glsl.translate(sph, insns, stage, glsl.compute_shape(ctl.read_bytes()) if stage == "cs" else None, b"")
@@ -180,7 +227,8 @@ def main() -> int:
                 kind, reg = ("u", i.v(ur)) if ur else ("r", i.v("Rb"))
                 chain = " <- ".join(origin(insns, k, kind, reg, a.depth))
                 guard = " predicated" if i.v("Pg", 7) != 7 or i.v("Pg@not", 0) else ""
-                shape = f"{i.op} {i.cls}{guard}: {'UR' if ur else 'R'} <- {chain}"
+                shape = (f"{i.op} {i.cls}{guard}: {'UR' if ur else 'R'} <- {chain} "
+                         f"{reach(insns, k, kind, reg, targets)}")
             else:
                 base = next((i.v(f) for f in BASES if i.has(f)), None)
                 if base is None or base == URZ:
