@@ -48,20 +48,23 @@ class TexOps:
             return bank, byte // 4
         if h is not None and h in self.r_or and self.r_or[h][1] in (None, g):
             return self.or_key(i, self.r_or[h][0])
+        why = ""
         if h is not None:
             key = self.handle_alternatives(i, h)
             if key is not None:
                 return key
-        raise Unsupported(f"{i.cls}: texture handle in a register not traced to a constant bank")
+            why = f" ({self._sel_why})"   # which condition the trace stopped at, in failed-setup.tsv
+        raise Unsupported(f"{i.cls}: texture handle in a register not traced to a constant bank{why}")
 
     def handle_alternatives(self, i: Insn, h: int) -> tuple[int, int] | None:
         """The texture of register h when it was written under different guards (r_sel): the one key when the lanes this
         instruction runs for hold one texture, else raises Alternatives with a key for each guard, the last for the rest. None
         when some lane has no known texture, or a lane could (the register written under a predicate that is not this
         instruction's or its complement), or the instruction takes implicit derivatives (a sample in a branch one lane
-        takes alone has none to take) and the choice is not one texture."""
+        takes alone has none to take) and the choice is not one texture; _sel_why then says which."""
         entries = self.r_sel.get(h)
         if not entries:
+            self._sel_why = "no write seen"
             return None
         use = self.guard_ver(i)
         comp = None if use is None else (use[0], 1 - use[1], use[2])
@@ -70,6 +73,7 @@ class TexOps:
             if g is not None and g == comp:
                 continue   # lanes this instruction does not run for
             if val[0] == "?":
+                self._sel_why = f"lanes hold {val[1]}" + ("" if g is None else f" under {'!' * g[1]}P{g[0]}")
                 return None
             if g is None or g == use:
                 chain.append((None, val))
@@ -81,7 +85,11 @@ class TexOps:
                 covered = True
                 break
         # the branches test the predicates as they are now: a guard written again since holds other lanes
-        if not covered or any(g is not None and g[2] != self.p_ver.get(g[0], 0) for g, _ in chain):
+        if not covered:
+            self._sel_why = "guards " + " ".join(f"{'!' * g[1]}P{g[0]}" for g, _ in chain) + " leave lanes"
+            return None
+        if any(g is not None and g[2] != self.p_ver.get(g[0], 0) for g, _ in chain):
+            self._sel_why = "guard predicate written again"
             return None
         keys = []
         for g, val in chain:
@@ -89,6 +97,7 @@ class TexOps:
         if len(keys) == 1:
             return keys[0][1]
         if not (i.op in ("TLD", "TLD4", "TXD") or i.sym("lodlc") in ("LZ", "LL")):
+            self._sel_why = f"{len(keys)} textures, {i.op} with implicit derivatives"
             return None
         raise Alternatives(keys)
 

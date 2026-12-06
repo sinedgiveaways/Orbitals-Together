@@ -89,7 +89,7 @@ class Builder(AluOps, MemOps, TexOps, ThreadOps, GeomOps):
         # the predicate negated) finds UPu false
         self.up_all: dict[int, tuple[int, int]] = {}
         # general register -> what it holds, as a history of writes, latest last: [(("c", (bank, byte)) | ("o", pair) |
-        # ("?",), guard)] with guard None or (P, negated, version of P when written). A register that one texture's handle is
+        # ("?", what wrote it), guard)] with guard None or (P, negated, version of P when written). A register that one texture's handle is
         # written into under P and another's under !P, then read by a texture instruction (mem.py track_handle, tex.py
         # handle_alternatives); p_ver counts the writes of each predicate, so that a guard is the same predicate only while
         # it was not written again
@@ -97,6 +97,7 @@ class Builder(AluOps, MemOps, TexOps, ThreadOps, GeomOps):
         self.p_ver: dict[int, int] = {}
         self._key_forced: tuple[int, int] | None = None
         self._cur_guard: tuple[int, int, int] | None = None
+        self._sel_why = ""   # why handle_alternatives found no texture (tex.py tex_key adds it to the refusal)
         # general predicate -> the uniform predicate a `PLOP3 Pu, PT, PT, UPr, 0x80` copied into it (the same value)
         self.p_is_up: dict[int, int] = {}
         self.tex_h2: dict[tuple[int, int], int] = {}  # texture key -> the word index OR'ed into its handle
