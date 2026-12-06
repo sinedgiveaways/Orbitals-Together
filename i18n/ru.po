@@ -1790,6 +1790,33 @@ msgctxt "UI_LAUNCH_LASTRUN_DISMISS"
 msgid "Close"
 msgstr "Закрыть"
 
+msgctxt "UI_LAUNCH_DIAG"
+msgid "Diagnostic"
+msgstr ""
+
+msgctxt "UI_LAUNCH_DIAG_HELP"
+msgid ""
+"Makes a zip with the logs, the settings and facts about this PC (system, free disk, the files the "
+"setup leaves), to send with a problem report. It holds no game files and no saves, and nothing is "
+"sent: you attach it yourself. The paths in it can show the names of folders and network shares."
+msgstr ""
+
+msgctxt "UI_LAUNCH_DIAG_MAKE"
+msgid "Make a diagnostic zip"
+msgstr ""
+
+msgctxt "UI_LAUNCH_DIAG_DONE"
+msgid "Saved: %s"
+msgstr ""
+
+msgctxt "UI_LAUNCH_DIAG_FAILED"
+msgid "The zip could not be made: %s"
+msgstr ""
+
+msgctxt "UI_LAUNCH_DIAG_SHOW"
+msgid "Show the folder"
+msgstr ""
+
 msgctxt "UI_MENU_UPDATE_CHECK"
 msgid "Check for updates"
 msgstr "Проверять обновления"
