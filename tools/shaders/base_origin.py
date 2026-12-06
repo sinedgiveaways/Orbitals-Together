@@ -232,6 +232,13 @@ def pred_writer(insns: list, at: int, kind: str, n: int) -> str:
             ops = [f"{f}{'!' if w.v(f + '@not', 0) else ''}={w.v(f)}" for f in ("Pp", "Pq", "Pr", "UPp", "UPq", "UPr")
                    if w.has(f) and w.v(f) != 7]  # fmt: skip
             sym = w.sym("voteop") or w.sym("bop")
+            # PLOP3's table and both outputs: whether Pu is a copy of UPr (0x80 over PT, PT) or another function of them
+            if w.op in ("PLOP3", "UPLOP3"):
+                outs = " ".join(f"{f}={w.v(f)}" for f in ("Pu", "Pv", "UPu", "UPv") if w.has(f) and w.v(f) != 7)
+                ops = [f"{f}{'!' if w.v(f + '@not', 0) else ''}={w.v(f)}" for f in ("Pp", "Pq", "Pr", "UPp", "UPq", "UPr")
+                       if w.has(f)]  # fmt: skip
+                ops.append(" ".join(f"{f}={w.v(f):#x}" for f in ("uimm8", "imm8", "uimm8b", "lut") if w.has(f)))
+                ops.append(outs)
             return f"{w.op}{'.' + sym if sym else ''} {w.cls}{guard(w)} {' '.join(ops)}".rstrip()
     return "no write before (an input)"
 
