@@ -5,6 +5,45 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.9] - 2026-12-06
+
+Two fixes: when player 1's controller is unplugged, player 2's becomes player 1's; and the addresses that let anyone join a
+game are no longer written to the log or to the diagnostic zip. Runs on 0.6.8's game files: no setup step runs again.
+
+### Changes
+
+- When player 1's gamepad goes away and player 2 holds one of your own, it becomes player 1's, with its vibration, button
+  labels and layout; the log says so. Before, player 1 stayed on the keyboard and the gamepad in hand stayed player 2's.
+  A gamepad of a Steam Remote Play Together guest stays the guest's: you are player 1.
+- `logs/orbitals.log` no longer holds the browser stream's address (`https://<words>.trycloudflare.com`) nor the guest
+  link of Steam Remote Play Together. Whoever has either can join the game while it runs, and players attach the log to
+  public issues. The notice and the clipboard still have them; if Steam's copy fails the button says so, and pressing it
+  again asks Steam for another link. **Logs of 0.6.8 and earlier hold them: stop the stream (F1 > Game > Stop) after
+  sending one; each start makes a new address.**
+- The diagnostic zip hides those addresses in every file (`https://<hidden>.trycloudflare.com`, `<hidden guest link>`),
+  also in logs of earlier versions, and writes only these variables of the environment: `RECOMPLAUNCHER`,
+  `RECOMPLAUNCHER_VERSION`, `RECOMPLAUNCHER_MODE`, `RECOMPLAUNCHER_PAD` and the `ORBITALS_*` settings (a name with SECRET,
+  TOKEN, KEY, PASS, AUTH, CRED or COOKIE is left out). Before, it copied every variable whose name began with
+  `RECOMPLAUNCHER`.
+
+### Tested
+
+- Windows (06/12/2026), the build of the CI:
+  - Two gamepads, player 1's unplugged: the other one plays player 1.
+  - Online play in a browser from the Local Play question, a browser joining as player 2 and leaving: the log says
+    `link ready (the address is not logged...)` and neither it nor the diagnostic zip holds a `trycloudflare.com`
+    address.
+- The diagnostic zip on a made-up game folder with both kinds of address and the variables `RECOMPLAUNCHER_TEST_SECRET`,
+  `ORBITALS_API_TOKEN` and `ORBITALS_NOTE=<an address>`: none of them comes out; `ORBITALS_FULLSCREEN` and
+  `RECOMPLAUNCHER_VERSION` do. `ruff` passes.
+- Not run: Steam's guest link line (nobody pressed Copy guest link), Linux, Proton and the Steam Deck (the game is
+  Windows-only), `pytest` as a whole (the Python of the machine that prepared this version is older than the repository's).
+
+### Known issues
+
+- The rare freeze "GameThread timed out waiting for RenderThread" of 0.6.0 is still there. If it happens, wait until
+  the game closes and attach `logs/orbitals.log`.
+
 ## [0.6.8] - 2026-12-06
 
 Local Play with too few controllers can now continue in a friend's browser, and the start screen makes a diagnostic zip
