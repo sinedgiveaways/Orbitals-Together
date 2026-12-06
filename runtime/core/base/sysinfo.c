@@ -2,6 +2,7 @@
 // from the Vulkan device the game renders on.
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #if defined(__x86_64__) || defined(__i386__)
 #include <cpuid.h>
@@ -74,9 +75,35 @@ int sysinfo_text(char *buf, size_t n) {
     } else {
         put(&o, "GPU: no Vulkan device yet\n");
     }
+    const char *launcher = getenv("RECOMPLAUNCHER_VERSION");   // started by RecompLauncher (its docs: the variables every game gets)
+    if (launcher && *launcher) {
+        const char *mode = getenv("RECOMPLAUNCHER_MODE");
+        put(&o, "Started by: RecompLauncher %s (%s)\n", launcher, mode && *mode ? mode : "desktop");
+    }
     put(&o, "Settings with a value:\n");
     size_t before = o.at;
     cfg_each_active(put_setting, &o);
     if (o.at == before) put(&o, "  none\n");
     return (int)o.at;
+}
+
+// Once per run, each line of sysinfo_text in the log as "sys: ...": a log then says the machine it came from, without
+// asking the player for a second message. Called when the Vulkan device is up (the GPU and driver are in the text). The
+// text is read from the OS and the device once, at the start, and written in one go: nothing runs while the game plays.
+void sysinfo_log(void) {
+    static int done;
+    if (done) return;
+    done = 1;
+    size_t cap = 16384;
+    char *text = malloc(cap);
+    if (!text) return;
+    if (sysinfo_text(text, cap) > 0) {
+        for (char *line = text, *next; *line; line = next) {
+            next = strchr(line, '\n');
+            if (next) *next++ = 0;
+            else next = line + strlen(line);
+            if (*line) rt_log("sys: %s", line);
+        }
+    }
+    free(text);
 }

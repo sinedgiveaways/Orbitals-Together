@@ -10,6 +10,8 @@ extern "C" {
 // every setting with a value (orbitals.ini, the menu, the environment). Technical text for the developers, in English like
 // the log. The length written (truncated to n - 1), or 0 on failure.
 int sysinfo_text(char *buf, size_t n);
+// Writes sysinfo_text into the log, a line each prefixed "sys: ", once per run (the game's start, the Vulkan device up).
+void sysinfo_log(void);
 // The CPU's brand string ("AMD Ryzen 7 7800X3D 8-Core Processor"); "" when the CPU has none.
 void sysinfo_cpu_name(char *out, size_t n);
 // The folder with the log: this run's log folder, else the file stderr goes to, else logs/ in the selected
