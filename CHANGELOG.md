@@ -5,6 +5,51 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.10] - 2026-12-06
+
+More of the game's shaders are translated, and the start screen says how many are not. **The first setup after this
+update translates and compiles all the shaders again** (20 minutes to over an hour): the shader translator changed. The
+game code does not build again.
+
+### Changes
+
+- 55 shaders that stopped on `STS.S16`, a store of 16 bits into shared memory, now translate. A store of 8 or 16 bits
+  replaces its bits in the 32-bit word that holds them with a compare-and-swap loop, so that two invocations that each
+  write a half of one word keep both values. The same code serves `STS.U8`, `S8` and `U16`.
+- Three more forms of a texture handle kept in a register are followed, for the shaders that read their textures from
+  Unreal's bindless handles: a handle copied from one register to another (`MOV Rd, Rs`, and `IMAD.MOV Rd, RZ, RZ, Rs`),
+  and the pair `VOTEU.ALL`, `@!UP ULOP3`, read by a `@!P` texture instruction. A handle written under one guard and read
+  under another is still refused.
+- **Game files** shows how many of the game's shaders are not translated yet (the distinct programs listed in
+  `spirv/failed-setup.tsv`), when there are any. The game still starts: the line is a warning.
+- For people who look at the translator's refusals: `tools/shaders/base_origin.py` takes `--failed`, `--bare`, `--why`
+  and a richer `--keys` (the handle's real register for a 3D or array texture, how each guard predicate was made).
+
+### Tested
+
+- Windows (06/12/2026), the build of the CI with the `STS` change (`0.6.9-6-g64191a3`): 62 programs stopped on
+  `STS.S16` before; 55 of them no longer fail (the other 7 now stop on a texture handle), none of the programs that
+  translated before stopped, and the 23 184 SPIR-V files they had are identical byte for byte. The 55 new ones hold the
+  compare-and-swap instruction and pass `spirv-val` for Vulkan 1.3 (checked by a reviewer; the instruction counted
+  separately). **Not seen:** those 55 shaders drawing in the game.
+- The texture handle changes (copies and `VOTEU.ALL`): checked with the translator's own `Builder` on made-up
+  instructions only (a chain with and without guards, the exclusions, seven combinations of a vote and a guard).
+  **Not run on the game's programs**: the expected result is fewer programs in `spirv/failed-setup.tsv`, which this
+  release's first setup will show.
+- The count on the Game files page: the counting loop on a made-up file. **Not seen on screen.**
+- `ruff` passes, and the 105 tests that need no compiler pass (`tests/test_sts_subword.py` among them).
+- Not run: Linux, Proton and the Steam Deck (the game is Windows-only).
+
+### Known issues
+
+- A pause of about 1.6 s happens once in the first minute of play, around a scene load (seen at frames 1055 to 1271 in five
+  sessions). Its cause is under study: it looks like a burst of work on the game's worker threads, and it is not a wait
+  for a lock, a pipeline or a texture upload.
+- 249 of the game's shaders were not translated in 0.6.9; with the `STS` change 194 remain, and the texture handle
+  changes should lower that (the Game files page says how many remain).
+- The rare freeze "GameThread timed out waiting for RenderThread" of 0.6.0 is still there. If it happens, wait until
+  the game closes and attach `logs/orbitals.log`.
+
 ## [0.6.9] - 2026-12-06
 
 Two fixes: when player 1's controller is unplugged, player 2's becomes player 1's; and the addresses that let anyone join a
