@@ -121,6 +121,7 @@ class MemOps:
         bank, addr = (v for _, v in iv.slot_values)
         out = []
         for k in range(size):   # a new value: no longer what was traced (track_ssbo leaves ULDC to this)
+            self.ur_op[n + k] = "ULDC" + (" (dynamic address)" if i.has("URa") and i.v("URa") != URZ else "")
             self.ur_ssbo.pop(n + k, None), self.ur_derived.pop(n + k, None), self.ur_const.pop(n + k, None)
             self.ur_or.pop(n + k, None), self.ur_or_g.pop(n + k, None)
         if byte:
@@ -455,6 +456,8 @@ class MemOps:
                 if src is not None and (src in self.ur_const or src in self.ur_or):
                     copied = (self.ur_const.get(src), self.ur_or.get(src))
             self.ur_const.pop(n, None), self.ur_or.pop(n, None), self.ur_or_g.pop(n, None)
+            g = (i.v("UPg", PT), i.v("UPg@not", 0))
+            self.ur_op[n] = i.op + ("" if g == (PT, 0) else f" under {'!' * g[1]}UP{g[0]}")   # for tex.py ur_why
             if combo is not None and n != URZ:
                 self.ur_or[n] = combo
             if guarded is not None and n != URZ:

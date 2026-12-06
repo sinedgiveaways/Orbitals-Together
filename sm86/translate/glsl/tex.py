@@ -37,6 +37,11 @@ class TexOps:
                 implied_not = g is not None and q is not None and g == (q[0], 1 - q[1])
                 if implied_not if up_not else implied:
                     return self.or_key(i, pair)
+        # a URc/URb form holds the handle in that uniform register: its Rb is a coordinate, not a handle (the general
+        # register path below read the census's "lanes hold FMUL/FSEL" on 51 tex_scr_urc_ programs, 06/12/2026)
+        ur = next((n for n in ("URc", "URb") if i.has(n)), None)
+        if hreg is None and ur is not None:
+            raise Unsupported(f"{i.cls}: texture handle in a register not traced to a constant bank ({self.ur_why(i, ur)})")
         # tex_scr_b_noConst_: the handle in a general register, written under the guard this instruction runs under
         # (or unguarded): another guard may have left another texture's handle there (mem.py track_handle)
         g = self.pred_of(i)
@@ -55,6 +60,20 @@ class TexOps:
                 return key
             why = f" ({self._sel_why})"   # which condition the trace stopped at, in failed-setup.tsv
         raise Unsupported(f"{i.cls}: texture handle in a register not traced to a constant bank{why}")
+
+    def ur_why(self, i: Insn, n: str) -> str:
+        """What the uniform handle register of a refused texture instruction held, for failed-setup.tsv."""
+        u = i.v(n)
+        g = self.pred_of(i)
+        tex = "unguarded" if g is None else f"under {'!' * g[1]}P{g[0]}"
+        if u in self.ur_or_g:
+            _, (up, up_not) = self.ur_or_g[u]
+            votes = [f"VOTEU.{k} {'!' * q[1]}P{q[0]}" for k, t in (("ANY", self.up_any), ("ALL", self.up_all))
+                     if (q := t.get(up)) is not None]  # fmt: skip
+            if up in self.p_is_up.values():
+                votes.append("PLOP3 copy")
+            return f"{n} pair under {'!' * up_not}UP{up} ({', '.join(votes) or 'no vote'}), {i.op} {tex}"
+        return f"{n} written by {self.ur_op.get(u, 'nothing seen')}, {i.op} {tex}"
 
     def handle_alternatives(self, i: Insn, h: int) -> tuple[int, int] | None:
         """The texture of register h when it was written under different guards (r_sel): the one key when the lanes this

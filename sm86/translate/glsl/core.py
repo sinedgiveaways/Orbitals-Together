@@ -97,6 +97,7 @@ class Builder(AluOps, MemOps, TexOps, ThreadOps, GeomOps):
         self.p_ver: dict[int, int] = {}
         self._key_forced: tuple[int, int] | None = None
         self._cur_guard: tuple[int, int, int] | None = None
+        self.ur_op: dict[int, str] = {}   # uniform register -> the op that last wrote it (tex.py ur_why)
         self._sel_why = ""   # why handle_alternatives found no texture (tex.py tex_key adds it to the refusal)
         # general predicate -> the uniform predicate a `PLOP3 Pu, PT, PT, UPr, 0x80` copied into it (the same value)
         self.p_is_up: dict[int, int] = {}
