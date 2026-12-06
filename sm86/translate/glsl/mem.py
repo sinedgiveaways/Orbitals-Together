@@ -567,10 +567,10 @@ class MemOps:
 
     def shared_mem(self, i: Insn) -> str:
         """LDS/STS: byte address Ra * stride (X1/X4/X8/X16) [+ URb] + offset into shared memory (words); LDS of 8/16
-        bits takes them from the word holding them, zero- or sign-extended."""
+        bits takes them from the word holding them, zero- or sign-extended; STS of 8/16 bits stores them into it."""
         sz = i.sym("sz")
         sub = {"U8": (8, False), "S8": (8, True), "U16": (16, False), "S16": (16, True)}.get(sz)
-        words = {"32": 1, "64": 2, "128": 4}.get(sz, 1 if sub and i.op == "LDS" else None)
+        words = {"32": 1, "64": 2, "128": 4}.get(sz, 1 if sub else None)
         if words is None:
             raise Unsupported(f"{i.op}.{sz}")
         self.uses_shared = True
@@ -580,6 +580,18 @@ class MemOps:
             addr += f" + {self.ureg(i.v('Ra_URb'))}"
         addr += ")"
         out = []
+        if sub and i.op == "STS":
+            # A byte or halfword store into the word holding it: clear its bits, then set them, both atomic, so the other
+            # bytes of the word (another invocation stores them: two threads each write one half of a word) stay as they
+            # are, whatever the order of the four atomics. The same as STG's (global_mem); the value is cut by the mask.
+            bits = sub[0]
+            n = i.v("Rb")
+            if n != RZ:
+                self.regs.add(n)
+            sh = f"(({addr} & 3u) * 8u)"
+            m = f"({(1 << bits) - 1:#x}u << {sh})"
+            w = f"SMEM({addr} >> 2)"
+            return f"atomicAnd({w}, ~{m}); atomicOr({w}, ({reg(n)} << {sh}) & {m});"
         if sub:
             n = i.v("Rd")
             if n == RZ:
