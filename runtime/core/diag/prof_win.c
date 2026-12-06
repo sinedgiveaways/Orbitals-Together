@@ -18,6 +18,8 @@
 // chain where the thread stopped) and, after a present at least <ms> after the previous one, writes
 // that interval's samples (plus the 20 ms before) to <ORBITALS_PROFILE>.f<frame>: the profile format, one `stack 1` line per
 // sample, and `tstack <tid> <ms into the window> <rip>...` lines that keep the thread and the time. At most 64 dumps.
+// ORBITALS_PROFILE_BUSY=1 (with ORBITALS_PROFILE_SLOW): the ring keeps only the samples of threads that ran since their last one, so
+// it covers seconds instead of half a second; a thread with no line at an instant was waiting.
 #include <windows.h>
 #include <psapi.h>
 #include <tlhelp32.h>
@@ -66,6 +68,11 @@ static int only_main;               // ORBITALS_PROFILE_MAIN=1: sample the guest
 static int only_replay;             // ORBITALS_PROFILE_REPLAY=1: sample the replay thread only (ORBITALS_REPLAY_ASYNC)
 static int only_roles;              // ORBITALS_PROFILE_ROLES=1: main, render and replay only. With ORBITALS_PROFILE_SLOW the ring then
                                     // holds ~11 s of those three instead of ~0.2 s of ~140 threads (wslow1, 06/11/2026)
+static int busy_only;               // ORBITALS_PROFILE_BUSY=1: with ORBITALS_PROFILE_SLOW the ring keeps only the samples of threads that
+                                    // ran since their last one. A thread waiting repeated its chain every ms and filled the ring
+                                    // (~0.5 s of ~140 threads); the dump then lists the busy threads over several seconds, and a
+                                    // thread with no line at an instant was waiting (the 1.6 s pause of the first minute: the
+                                    // dump held its last 0.66 s)
 static int chains;                  // call chains are kept: ORBITALS_PROFILE_RENDER or ORBITALS_PROFILE_CHAINS
 static volatile uint64_t cur_frame; // last presented frame
 static uint64_t frame_lo, frame_hi; // ORBITALS_PROFILE_FRAMES=<lo>-<hi>: sample only while presents lo..hi-1 are pending
@@ -252,6 +259,7 @@ static DWORD WINAPI sampler_main(void *arg) {
                 continue;
             uint64_t cyc = 0;
             if (slow_ns && t->depth && QueryThreadCycleTime(t->h, &cyc) && cyc == t->cycles) {   // still waiting
+                if (busy_only) continue;
                 Sample *s = &ring[ring_n++ & (SLOW_RING - 1)];
                 s->t = now, s->tid = t->tid, s->depth = t->depth;
                 memcpy(s->rip, t->last, t->depth * sizeof *t->last);
@@ -356,6 +364,7 @@ int prof_sampler_start(void) {
     only_main = !only_render && cfg_get("ORBITALS_PROFILE_MAIN") != NULL;
     only_replay = !only_render && !only_main && cfg_get("ORBITALS_PROFILE_REPLAY") != NULL;
     only_roles = cfg_get("ORBITALS_PROFILE_ROLES") != NULL;
+    busy_only = cfg_get("ORBITALS_PROFILE_BUSY") != NULL;
     const char *ch = cfg_get("ORBITALS_PROFILE_CHAINS");
     const char *sl = cfg_get("ORBITALS_PROFILE_SLOW");
     slow_ns = sl && atoi(sl) > 0 ? (uint64_t)atoi(sl) * 1000000ull : 0;
