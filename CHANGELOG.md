@@ -19,7 +19,7 @@ game code does not build again.
 - Three more forms of a texture handle kept in a register are followed, for the shaders that read their textures from
   Unreal's bindless handles: a handle copied from one register to another (`MOV Rd, Rs`, and `IMAD.MOV Rd, RZ, RZ, Rs`),
   and the pair `VOTEU.ALL`, `@!UP ULOP3`, read by a `@!P` texture instruction. A handle written under one guard and read
-  under another is still refused.
+  under another is still refused. With the `STS` change, 249 shaders not translated in 0.6.9 become 162.
 - **Game files** shows how many of the game's shaders are not translated yet (the distinct programs listed in
   `spirv/failed-setup.tsv`), when there are any. The game still starts: the line is a warning.
 - For people who look at the translator's refusals: `tools/shaders/base_origin.py` takes `--failed`, `--bare`, `--why`
@@ -32,10 +32,10 @@ game code does not build again.
   translated before stopped, and the 23 184 SPIR-V files they had are identical byte for byte. The 55 new ones hold the
   compare-and-swap instruction and pass `spirv-val` for Vulkan 1.3 (checked by a reviewer; the instruction counted
   separately). **Not seen:** those 55 shaders drawing in the game.
-- The texture handle changes (copies and `VOTEU.ALL`): checked with the translator's own `Builder` on made-up
-  instructions only (a chain with and without guards, the exclusions, seven combinations of a vote and a guard).
-  **Not run on the game's programs**: the expected result is fewer programs in `spirv/failed-setup.tsv`, which this
-  release's first setup will show.
+- The texture handle changes (copies and `VOTEU.ALL`), on Windows with the build of this release (`0.6.9-15-g3e74959`):
+  the setup translated everything again and `spirv/failed-setup.tsv` went from 194 programs to 162. By cause:
+  `tex_scr_b_noConst_` 89 to 74, `tex_scr_urc_` 68 to 51, `suatom_reg_` 4 to 5, every other cause unchanged, and no
+  cause that was not in the list before. **Not seen:** these shaders drawing in the game.
 - The count on the Game files page: the counting loop on a made-up file. **Not seen on screen.**
 - `ruff` passes, and the 105 tests that need no compiler pass (`tests/test_sts_subword.py` among them).
 - Not run: Linux, Proton and the Steam Deck (the game is Windows-only).
@@ -45,8 +45,9 @@ game code does not build again.
 - A pause of about 1.6 s happens once in the first minute of play, around a scene load (seen at frames 1055 to 1271 in five
   sessions). Its cause is under study: it looks like a burst of work on the game's worker threads, and it is not a wait
   for a lock, a pipeline or a texture upload.
-- 249 of the game's shaders were not translated in 0.6.9; with the `STS` change 194 remain, and the texture handle
-  changes should lower that (the Game files page says how many remain).
+- 249 of the game's shaders were not translated in 0.6.9; 162 remain with this release (the Game files page says
+  how many). The most common remaining cause is a texture chosen among several by a guard (a register written under
+  different guards, then read by one texture instruction).
 - The rare freeze "GameThread timed out waiting for RenderThread" of 0.6.0 is still there. If it happens, wait until
   the game closes and attach `logs/orbitals.log`.
 
