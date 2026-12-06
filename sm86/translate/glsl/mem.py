@@ -567,10 +567,10 @@ class MemOps:
 
     def shared_mem(self, i: Insn) -> str:
         """LDS/STS: byte address Ra * stride (X1/X4/X8/X16) [+ URb] + offset into shared memory (words); LDS of 8/16
-        bits takes them from the word holding them, zero- or sign-extended."""
+        bits takes them from the word holding them, zero- or sign-extended; STS of 8/16 bits stores them into it."""
         sz = i.sym("sz")
         sub = {"U8": (8, False), "S8": (8, True), "U16": (16, False), "S16": (16, True)}.get(sz)
-        words = {"32": 1, "64": 2, "128": 4}.get(sz, 1 if sub and i.op == "LDS" else None)
+        words = {"32": 1, "64": 2, "128": 4}.get(sz, 1 if sub else None)
         if words is None:
             raise Unsupported(f"{i.op}.{sz}")
         self.uses_shared = True
@@ -580,6 +580,21 @@ class MemOps:
             addr += f" + {self.ureg(i.v('Ra_URb'))}"
         addr += ")"
         out = []
+        if sub and i.op == "STS":
+            # A byte or halfword store into the word holding it: the other bytes of the word (another invocation stores
+            # them: two threads each write one half) must stay as they are. A compare-and-swap loop replaces the bits
+            # under the word's last value and tries again when another invocation changed it in between; the word is
+            # never seen with its bits cleared, as it would be between an atomicAnd and an atomicOr. The value is cut
+            # by the mask: the sign of S16 and the bits above 16 do not matter.
+            bits = sub[0]
+            n = i.v("Rb")
+            if n != RZ:
+                self.regs.add(n)
+            return (f"{{ uint sts_a = {addr}; uint sts_w = sts_a >> 2; uint sts_s = (sts_a & 3u) * 8u; "
+                    f"uint sts_m = {(1 << bits) - 1:#x}u << sts_s; uint sts_v = ({reg(n)} << sts_s) & sts_m; "
+                    f"uint sts_o = SMEM(sts_w); "
+                    f"for (;;) {{ uint sts_p = atomicCompSwap(SMEM(sts_w), sts_o, (sts_o & ~sts_m) | sts_v); "
+                    f"if (sts_p == sts_o) break; sts_o = sts_p; }} }}")  # fmt: skip
         if sub:
             n = i.v("Rd")
             if n == RZ:
