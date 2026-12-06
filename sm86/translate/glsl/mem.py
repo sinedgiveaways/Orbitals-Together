@@ -396,11 +396,17 @@ class MemOps:
         """reg_ssbo after i: a register written from a bank-0 word that is a storage buffer's address (LEA/IADD3 of
         an index with it, LDC.64 of it), or from a register already holding one, keeps that buffer; any other write
         drops it. Straight-line approximation of Ryujinx's search, enough for the address arithmetic ptxas emits."""
+        # the guard of i with the version of its predicate, taken before i writes any predicate (track_handle keeps it)
+        self._cur_guard = self.guard_ver(i)
         # up_any: a write of a predicate ends what a vote said of it (Pu/Pv, UPu/UPv are the predicate destinations;
         # 7 is PT/UPT, no write). Then VOTEU.ANY UPu, Pp records UPu <- Pp.
+        if i.op == "R2P":   # writes several predicates at once: none of them is the one it was
+            for p in range(7):
+                self.p_ver[p] = self.p_ver.get(p, 0) + 1
         for f in ("Pu", "Pv"):
             if i.has(f) and i.v(f) != PT:
                 p = i.v(f)
+                self.p_ver[p] = self.p_ver.get(p, 0) + 1
                 for up in [u for u, (q, _) in self.up_any.items() if q == p]:
                     del self.up_any[up]
                 for up in [u for u, (q, _) in self.up_all.items() if q == p]:
@@ -542,14 +548,70 @@ class MemOps:
                     val, sg = table[src]
                     if sg is None or g is None or sg == g:
                         copy = (table, val, g if sg is None else sg)
+        self.track_selected(i, n, konst, src, wide)
         for k in range(4 if "128" in wide else 2 if wide else 1):
             self.r_const.pop(n + k, None), self.r_or.pop(n + k, None)
+        # the texture forms also write Rd + 1, Rd2 and Rd2 + 1 (tex.py tex_outs): what those held is gone too
+        if i.has("Rd2"):
+            for m in (n + 1, i.v("Rd2"), i.v("Rd2") + 1):
+                self.r_const.pop(m, None), self.r_or.pop(m, None), self.r_sel.pop(m, None)
         if konst is not None:
             self.r_const[n] = (konst, g)
         if combo is not None:
             self.r_or[n] = (combo, g)
         if copy is not None:
             copy[0][n] = (copy[1], copy[2])
+
+    def guard_ver(self, i: Insn) -> tuple[int, int, int] | None:
+        """The guard of i as (P, negated, how many times P was written so far), None when it always runs."""
+        g = self.pred_of(i)
+        return None if g is None else (g[0], g[1], self.p_ver.get(g[0], 0))
+
+    @staticmethod
+    def sel_under(entries, gv):
+        """What a register of history entries holds for the lanes an instruction of guard gv runs for: the whole history
+        when it always runs; else the latest entry that covers gv (unguarded or the same guard), skipping the entries of
+        the complement (lanes it does not run for), as one entry of guard gv; ("?",) when an entry of another predicate
+        comes first (some of gv's lanes may hold it)."""
+        if gv is None:
+            return list(entries)
+        comp = (gv[0], 1 - gv[1], gv[2])
+        for val, sg in reversed(entries):
+            if sg == comp:
+                continue
+            return [(val if sg is None or sg == gv else ("?",), gv)]
+        return [(("?",), gv)]
+
+    def track_selected(self, i: Insn, n: int, konst, src, wide) -> None:
+        """r_sel[n] after i writes Rd = n, as a history: what each guarded write left in the register, latest last, so that
+        `@P MOV R, c; @P LOP3 R |= c; @!P MOV R, c'; @!P LOP3 R |= c'` and a read by an unguarded or other texture instruction
+        are known to hold one texture where P and the other where !P (tex.py handle_alternatives). A write that is not a
+        handle (an arithmetic result) enters as ("?",): the lanes it reaches have no known texture."""
+        gv = self._cur_guard
+        prev = self.r_sel.get(n, [])
+        entries = []
+        if konst is not None:
+            entries = [(("c", konst), gv)]
+        elif (i.op == "LOP3" and i.v("imm8", 0) & 0x55 == 0x54 and i.v("Rc", RZ) == RZ and not i.v("Ra@not", 0)
+              and not i.v("Rc@not", 0) and self.const_operand(i) is not None and i.v("Ra", RZ) in self.r_sel):  # fmt: skip
+            c = self.const_operand(i)
+            for val, sg in self.sel_under(self.r_sel[i.v("Ra")], gv):
+                entries.append(((("o", (val[1], c)), sg) if val[0] == "c" else (("?",), sg)))
+        elif src is not None and src in self.r_sel:
+            entries = self.sel_under(self.r_sel[src], gv)
+        if not entries:
+            entries = [(("?",), gv)]
+        for k in range(1, 4 if "128" in wide else 2 if wide else 1):
+            self.r_sel.pop(n + k, None)
+        if gv is None:
+            if entries == [(("?",), None)]:
+                self.r_sel.pop(n, None)
+            else:
+                self.r_sel[n] = entries
+            return
+        kept = [e for e in prev if e[1] != gv]   # the lanes of this guard are written again
+        merged = kept + entries
+        self.r_sel[n] = merged if len(merged) <= 8 else [(("?",), None)]
 
     def ldc(self, i: Insn) -> str:
         """LDC c[bank][Ra + offset]: a constant read at a dynamic address; .U8/.S8/.U16/.S16 take the byte or halfword

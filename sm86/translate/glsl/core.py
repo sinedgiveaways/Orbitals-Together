@@ -23,7 +23,7 @@ from glsl import subroutines
 from glsl.shared_fence import shared_load_fences
 from glsl.alu import AluOps
 from glsl.geom import GeomOps
-from glsl.common import FMUL_SCALE, MUFU, PT, RZ, TURNS, URZ, Unsupported, pred, reg
+from glsl.common import FMUL_SCALE, MUFU, PT, RZ, TURNS, URZ, Alternatives, Unsupported, pred, reg
 from glsl.head import (
     MESH_MAIN,
     MESH_MAIN_CS,
@@ -88,6 +88,15 @@ class Builder(AluOps, MemOps, TexOps, ThreadOps, GeomOps):
         # the same for VOTEU.ALL: UPu holds where every active lane has the predicate, so a lane that lacks it (its guard
         # the predicate negated) finds UPu false
         self.up_all: dict[int, tuple[int, int]] = {}
+        # general register -> what it holds, as a history of writes, latest last: [(("c", (bank, byte)) | ("o", pair) |
+        # ("?",), guard)] with guard None or (P, negated, version of P when written). A register that one texture's handle is
+        # written into under P and another's under !P, then read by a texture instruction (mem.py track_handle, tex.py
+        # handle_alternatives); p_ver counts the writes of each predicate, so that a guard is the same predicate only while
+        # it was not written again
+        self.r_sel: dict[int, list] = {}
+        self.p_ver: dict[int, int] = {}
+        self._key_forced: tuple[int, int] | None = None
+        self._cur_guard: tuple[int, int, int] | None = None
         # general predicate -> the uniform predicate a `PLOP3 Pu, PT, PT, UPr, 0x80` copied into it (the same value)
         self.p_is_up: dict[int, int] = {}
         self.tex_h2: dict[tuple[int, int], int] = {}  # texture key -> the word index OR'ed into its handle
@@ -198,6 +207,22 @@ class Builder(AluOps, MemOps, TexOps, ThreadOps, GeomOps):
 
     # ---- instructions
     def insn(self, i: Insn) -> str:
+        """_insn, and for a texture instruction whose handle register holds a different texture under different guards, once
+        per texture under its guard: `if (P) { sample A } else { sample B }` (tex_key raises Alternatives)."""
+        try:
+            return self._insn(i)
+        except Alternatives as e:
+            parts = []
+            for guard, key in e.alts:
+                self._key_forced = key
+                try:
+                    stmt = self._insn(i)
+                finally:
+                    self._key_forced = None
+                parts.append(f"{{ {stmt} }}" if guard is None else f"if ({pred(guard[0], guard[1])}) {{ {stmt} }}")
+            return " else ".join(parts)
+
+    def _insn(self, i: Insn) -> str:
         op = i.op
         self.cur_op = op
         if self.stage == "gs":
