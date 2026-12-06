@@ -85,6 +85,9 @@ class Builder(AluOps, MemOps, TexOps, ThreadOps, GeomOps):
         # uniform predicate -> the general predicate (P, negated) a VOTEU.ANY made it from: where that P holds, the
         # uniform one does too (any lane with P makes the vote true), while neither is written again
         self.up_any: dict[int, tuple[int, int]] = {}
+        # the same for VOTEU.ALL: UPu holds where every active lane has the predicate, so a lane that lacks it (its guard
+        # the predicate negated) finds UPu false
+        self.up_all: dict[int, tuple[int, int]] = {}
         # general predicate -> the uniform predicate a `PLOP3 Pu, PT, PT, UPr, 0x80` copied into it (the same value)
         self.p_is_up: dict[int, int] = {}
         self.tex_h2: dict[tuple[int, int], int] = {}  # texture key -> the word index OR'ed into its handle
