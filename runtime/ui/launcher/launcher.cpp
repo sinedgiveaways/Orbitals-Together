@@ -304,6 +304,32 @@ static void lastrun_row(float bw) {
     ImGui::Dummy(ImVec2(0, 10 * L.scale));
 }
 
+// The programs the setup could not translate (spirv/failed-setup.tsv, tools/prepare/shaderstep.py): a line a reason, a
+// tab, then the programs' hashes (64 hex digits) apart by spaces; each program is on one line. 0 without the file.
+static int untranslated_shaders(const char *game) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/spirv/failed-setup.tsv", game);
+    uint64_t size = 0;
+    uint8_t *t = plat_file_read(path, &size);
+    if (!t) return 0;
+    int n = 0;
+    for (uint64_t i = 0; i < size;) {
+        uint64_t e = i, tab;
+        while (e < size && t[e] != '\n') e++;
+        for (tab = i; tab < e && t[tab] != '\t'; tab++) {}
+        for (uint64_t p = tab < e ? tab + 1 : e; p < e;) {
+            while (p < e && (t[p] == ' ' || t[p] == '\r')) p++;
+            uint64_t q = p;
+            while (q < e && t[q] != ' ' && t[q] != '\r') q++;
+            if (q - p == 64) n++;
+            p = q;
+        }
+        i = e + 1;
+    }
+    free(t);
+    return n;
+}
+
 // The game files' state: a dot and the line, in the state's colour.
 static void state_line(bool ok, const char *text) {
     float lh = ImGui::GetTextLineHeight(), r = lh * 0.26f;
@@ -557,6 +583,21 @@ static void page_files(float w, float h) {
     SetupState st = setup_state();
     ImGui::BeginDisabled(L.picking);
     state_line(ready, menu_text(ready ? UI_LAUNCH_FILES_READY : UI_LAUNCH_FILES_MISSING));
+    // The setup says "ready" when the game starts, whatever it left untranslated: say how many programs did not make it
+    static int shaders_missing;
+    static uint64_t shaders_checked;
+    uint64_t now_ms = plat_now_ms();
+    if (!shaders_checked || now_ms - shaders_checked > 1500) {   // a setup or a restart changes the file
+        shaders_checked = now_ms;
+        shaders_missing = untranslated_shaders(cfg_game_dir());
+    }
+    if (ready && shaders_missing > 0) {
+        char note[400];
+        snprintf(note, sizeof note, menu_text(UI_LAUNCH_SHADERS_MISSING), shaders_missing);
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + fminf(ImGui::GetContentRegionAvail().x, 940 * L.scale));
+        ImGui::TextColored(col4(LOOK_WARN), "%s", note);
+        ImGui::PopTextWrapPos();
+    }
     update_row(ImGui::GetContentRegionAvail().x * 0.5f);   // a folder not set up starts on this page
     if (L.updated[0]) {
         char note[300];

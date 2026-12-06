@@ -1470,6 +1470,12 @@ msgctxt "UI_LAUNCH_BACK"
 msgid "Back"
 msgstr ""
 
+msgctxt "UI_LAUNCH_SHADERS_MISSING"
+msgid ""
+"%d of the game's shaders are not translated yet: some effects may be missing or look wrong. A newer version may "
+"translate more of them."
+msgstr ""
+
 msgctxt "UI_LAUNCH_FILES_READY"
 msgid "Game files ready (Orbitals Deluxe Edition 1.0.5)"
 msgstr ""
