@@ -213,9 +213,9 @@ typedef enum {
     // its rows in the Game tab: the group, Start / copy the link with its state, Stop
     UI_MENU_GROUP_STREAM, UI_MENU_STREAM_START, UI_MENU_STREAM_START_DESC, UI_MENU_STREAM_STOP, UI_MENU_STREAM_STOP_DESC,
     UI_MENU_STREAM_OFF, UI_MENU_STREAM_STARTING, UI_MENU_STREAM_READY, UI_MENU_STREAM_PLAYING, UI_MENU_STREAM_FAILED,
-    // local multiplayer with too few controllers and Steam ready (steam_invite = ask, menu_choice): the question
-    // CHOICE "%d ... %d" (players, controllers) and its two buttons
-    UI_MENU_RPT_CHOICE, UI_MENU_RPT_CHOICE_LOCAL, UI_MENU_RPT_CHOICE_STEAM,
+    // local multiplayer with too few controllers (steam_invite = ask, menu_choice): the question CHOICE "%d ... %d"
+    // (players, controllers) and its buttons: local players, Steam when it is ready, a friend's browser (Windows)
+    UI_MENU_RPT_CHOICE, UI_MENU_RPT_CHOICE_LOCAL, UI_MENU_RPT_CHOICE_STEAM, UI_MENU_RPT_CHOICE_BROWSER,
     // the Game tab's App ID row (steam_appid): its values off and auto (the game Steam started); CUSTOM "%s" (a number
     // from orbitals.ini that the list lacks)
     UI_MENU_RPT_APPID, UI_MENU_RPT_APPID_DESC, UI_MENU_RPT_APPID_OFF, UI_MENU_RPT_APPID_AUTO, UI_MENU_RPT_APPID_CUSTOM,
