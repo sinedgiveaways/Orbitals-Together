@@ -35,6 +35,9 @@ class TexOps:
                 # write ran (the mirror of the ANY pair; the `--why` census of the 0.6.9 report found this pair refused)
                 q = self.up_all.get(up)
                 implied_not = g is not None and q is not None and g == (q[0], 1 - q[1])
+                # @!UPu with the TEX under !P, P a PLOP3 copy of UPu: its lanes have !UPu (31 tex_scr_urc_ programs of
+                # the 0.6.10 report, "URc pair under !UP0 (PLOP3 copy), TEX under !P3", 06/12/2026)
+                implied_not = implied_not or (g is not None and g[1] == 1 and self.p_is_up.get(g[0]) == up)
                 if implied_not if up_not else implied:
                     return self.or_key(i, pair)
         # a URc/URb form holds the handle in that uniform register: its Rb is a coordinate, not a handle (the general
