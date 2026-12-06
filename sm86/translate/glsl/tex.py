@@ -29,17 +29,16 @@ class TexOps:
             # predicate by a PLOP3 (mem.py track_ssbo)
             if i.has(n) and i.v(n) in self.ur_or_g:
                 pair, (up, up_not) = self.ur_or_g[i.v(n)]
-                g = self.pred_of(i)
-                implied = g is not None and (self.up_any.get(up) == g or (not g[1] and self.p_is_up.get(g[0]) == up))
-                # @!UPu after VOTEU.ALL UPu, P: a lane with the guard !P lacks P, so the vote was false for it, and the
-                # write ran (the mirror of the ANY pair; the `--why` census of the 0.6.9 report found this pair refused)
-                q = self.up_all.get(up)
-                implied_not = g is not None and q is not None and g == (q[0], 1 - q[1])
-                # @!UPu with the TEX under !P, P a PLOP3 copy of UPu: its lanes have !UPu (31 tex_scr_urc_ programs of
-                # the 0.6.10 report, "URc pair under !UP0 (PLOP3 copy), TEX under !P3", 06/12/2026)
-                implied_not = implied_not or (g is not None and g[1] == 1 and self.p_is_up.get(g[0]) == up)
-                if implied_not if up_not else implied:
+                if self.up_holds(i, up, up_not):
                     return self.or_key(i, pair)
+            if i.has(n) and i.v(n) in self.ur_const_g:
+                (bank, byte), (up, up_not) = self.ur_const_g[i.v(n)]
+                if self.up_holds(i, up, up_not):
+                    return bank, byte // 4
+            if i.has(n) and i.v(n) in self.ur_pg:
+                (kind, val), gv = self.ur_pg[i.v(n)]
+                if self.guard_ver(i) == gv:
+                    return self.or_key(i, val) if kind == "o" else (val[0], val[1] // 4)
         # a URc/URb form holds the handle in that uniform register: its Rb is a coordinate, not a handle (the general
         # register path below read the census's "lanes hold FMUL/FSEL" on 51 tex_scr_urc_ programs, 06/12/2026)
         ur = next((n for n in ("URc", "URb") if i.has(n)), None)
@@ -63,6 +62,28 @@ class TexOps:
                 return key
             why = f" ({self._sel_why})"   # which condition the trace stopped at, in failed-setup.tsv
         raise Unsupported(f"{i.cls}: texture handle in a register not traced to a constant bank{why}")
+
+    def implies(self, g, kind: str, p: int, neg: int) -> bool:
+        """The guard g = (P, negated) of a running lane implies the literal (kind "P" or "U", p, negated): the same guard,
+        a PLOP3 copy (p_is_up), or what a PLOP3's table says of its output (p_implies), all with current versions."""
+        if g is None:
+            return False
+        if kind == "P" and (g[0], g[1]) == (p, neg):
+            return True
+        if kind == "U" and g[1] == neg and self.p_is_up.get(g[0]) == p:
+            return True
+        ver = (self.up_ver if kind == "U" else self.p_ver).get(p, 0)
+        return (kind, p, neg, ver) in self.p_implies.get((g[0], g[1], self.p_ver.get(g[0], 0)), ())
+
+    def up_holds(self, i: Insn, up: int, up_not: int) -> bool:
+        """A write made under the uniform guard UPup (negated: !UPup) ran for every lane of this instruction: its guard
+        implies that literal, or UPup = VOTEU.ANY Q with the guard implying Q (the vote was true where Q is), or
+        (negated) UPup = VOTEU.ALL Q with the guard implying !Q (the vote was false where Q is not)."""
+        g = self.pred_of(i)
+        if self.implies(g, "U", up, up_not):
+            return True
+        q = (self.up_all if up_not else self.up_any).get(up)
+        return q is not None and self.implies(g, "P", q[0], 1 - q[1] if up_not else q[1])
 
     def ur_why(self, i: Insn, n: str) -> str:
         """What the uniform handle register of a refused texture instruction held, for failed-setup.tsv."""
@@ -119,8 +140,7 @@ class TexOps:
         # Only while no write after this use, that may hold a handle, can come back to it through a loop.
         if not covered and chain:
             if self.loop_reaches(h, i.pc):
-                self._sel_why = "a later write of the handle register may loop back"
-                return None
+                return None   # _sel_why says which write and loop
             chain[-1] = (None, chain[-1][1])
             covered = True
         if not covered:
@@ -145,19 +165,25 @@ class TexOps:
         jump back over pc repeats, up to that jump, or up to a jump back into that code (nested and chained loops); any
         later write when a jump whose target is not known comes after pc (core.py gathers the jumps and writes). A write
         past the loops' end cannot come back: refusing those refused 20 programs (06/12/2026)."""
-        if any(p > pc for p in self.indirect_pcs):
-            end = float("inf")
+        ind = next((p for p in self.indirect_pcs if p > pc), None)
+        if ind is not None:
+            end, how = float("inf"), f"indirect jump at {ind:#x}"
         else:
-            end = max((j for t, j in self.back_jumps if t <= pc < j), default=None)
-            if end is None:
+            loops = [(t, j) for t, j in self.back_jumps if t <= pc < j]
+            if not loops:
                 return False
+            start, end = min(t for t, _ in loops), max(j for _, j in loops)
             grown = True
             while grown:
                 grown = False
                 for t, j in self.back_jumps:
                     if t <= end < j:
                         end, grown = j, True
-        return any(pc <= p <= end for p in self.gpr_writes.get(h, ()))
+            how = f"loop {start:#x}-{end:#x}"
+        w = next((p for p in self.gpr_writes.get(h, ()) if pc <= p <= end), None)
+        if w is not None:
+            self._sel_why = f"{self.gpr_write_ops.get((h, w), '?')} at {w:#x} may loop back, {how}"
+        return w is not None
 
     def or_key(self, i: Insn, pair: tuple[tuple[int, int], tuple[int, int]]) -> tuple[int, int]:
         """The texture key of a handle OR'ed from two words of one bank: the runtime reads both and ORs them (reflection

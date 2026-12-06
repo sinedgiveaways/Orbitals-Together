@@ -124,6 +124,7 @@ class MemOps:
             self.ur_op[n + k] = "ULDC" + (" (dynamic address)" if i.has("URa") and i.v("URa") != URZ else "")
             self.ur_ssbo.pop(n + k, None), self.ur_derived.pop(n + k, None), self.ur_const.pop(n + k, None)
             self.ur_or.pop(n + k, None), self.ur_or_g.pop(n + k, None)
+            self.ur_const_g.pop(n + k, None), self.ur_pg.pop(n + k, None)
         if byte:
             # The word holding the byte, then its 8 bits: never a texture handle or a buffer address (no ur_const)
             self.uregs.add(n)
@@ -407,6 +408,7 @@ class MemOps:
                 self.sel_write(d, [(("?", i.op), self._cur_guard)], self._cur_guard)
         # up_any: a write of a predicate ends what a vote said of it (Pu/Pv, UPu/UPv are the predicate destinations;
         # 7 is PT/UPT, no write). Then VOTEU.ANY UPu, Pp records UPu <- Pp.
+        implied = self.plop3_implies(i) if i.op == "PLOP3" and self.pred_of(i) is None else []
         if i.op == "R2P":   # writes several predicates at once: none of them is the one it was
             for p in range(7):
                 self.p_ver[p] = self.p_ver.get(p, 0) + 1
@@ -422,6 +424,9 @@ class MemOps:
         for f in ("UPu", "UPv"):
             if i.has(f) and i.v(f) != PT:
                 up = i.v(f)
+                self.up_ver[up] = self.up_ver.get(up, 0) + 1
+                for n in [n for n, (_, (q, _)) in self.ur_const_g.items() if q == up]:
+                    del self.ur_const_g[n]
                 self.up_any.pop(up, None)
                 self.up_all.pop(up, None)
                 for p in [p for p, u in self.p_is_up.items() if u == up]:
@@ -429,6 +434,8 @@ class MemOps:
                 # a pair written under UPu holds where UPu held then: its new value says nothing of those lanes
                 for n in [n for n, (_, (q, _)) in self.ur_or_g.items() if q == up]:
                     del self.ur_or_g[n]
+        for out, lits in implied:   # versioned after the write: the new value of the output
+            self.p_implies[(out[0], out[1], self.p_ver.get(out[0], 0))] = lits
         # PLOP3 Pu = PT & PT & UPr (table 0x80 over two true inputs): Pu holds UPr's value
         if i.op == "PLOP3" and i.has("UPr") and i.v("Pg", PT) == PT and not i.v("Pg@not", 0) \
                 and i.v("uimm8", 0) == 0x80 and i.v("Pu", PT) != PT and not i.v("UPr@not", 0) \
@@ -469,11 +476,34 @@ class MemOps:
                 copied = (k[0][0] if k[0] and k[0][1] is None else None, k[1][0] if k[1] and k[1][1] is None else None)
                 if copied == (None, None):
                     copied = None
+            # @UPg UMOV of a word or pair: held where UPg did, as a guarded ULOP3's pair (4 programs of the 0.6.10 report,
+            # "URc written by UMOV under UP4, TEX under P3", P3 a PLOP3 copy of UP4, 07/12/2026)
+            ugd = None
+            if i.op == "UMOV" and (i.v("UPg", PT) != PT or i.v("UPg@not", 0)):
+                src = next((i.v(r) for r in ("URb", "URa") if i.has(r) and i.v(r) != URZ), None)
+                ug = (i.v("UPg"), i.v("UPg@not", 0))
+                if src in self.ur_const:
+                    ugd = ("c", (self.ur_const[src], ug))
+                elif src in self.ur_or:
+                    ugd = ("o", (self.ur_or[src], ug))
+            # @Pg R2UR of a handle Ra holds unguarded or under that guard: held for the lanes of Pg (@!P0 R2UR, @!P0 TEX)
+            rgd = None
+            if i.op == "R2UR" and self._cur_guard is not None and i.v("Pu", PT) == PT and i.has("Ra"):
+                ra, pg = i.v("Ra"), self.pred_of(i)
+                if ra in self.r_const and self.r_const[ra][1] in (None, pg):
+                    rgd = (("c", self.r_const[ra][0]), self._cur_guard)
+                elif ra in self.r_or and self.r_or[ra][1] in (None, pg):
+                    rgd = (("o", self.r_or[ra][0]), self._cur_guard)
             if i.op == "UMOV" and i.v("UPg", PT) == PT and not i.v("UPg@not", 0):
                 src = next((i.v(r) for r in ("URb", "URa") if i.has(r) and i.v(r) != URZ), None)
                 if src is not None and (src in self.ur_const or src in self.ur_or):
                     copied = (self.ur_const.get(src), self.ur_or.get(src))
             self.ur_const.pop(n, None), self.ur_or.pop(n, None), self.ur_or_g.pop(n, None)
+            self.ur_const_g.pop(n, None), self.ur_pg.pop(n, None)
+            if ugd is not None and n != URZ:
+                (self.ur_const_g if ugd[0] == "c" else self.ur_or_g)[n] = ugd[1]
+            if rgd is not None and n != URZ:
+                self.ur_pg[n] = rgd
             g = (i.v("UPg", PT), i.v("UPg@not", 0))
             self.ur_op[n] = i.op + ("" if g == (PT, 0) else f" under {'!' * g[1]}UP{g[0]}")   # for tex.py ur_why
             if combo is not None and n != URZ:
@@ -624,6 +654,45 @@ class MemOps:
         else:
             dests = [rd, rd + 1 if rd != RZ else RZ, rd2, rd2 + 1 if rd2 != RZ else RZ]
         return [d for d in dests[:k] if d != RZ]
+
+    def plop3_implies(self, i: Insn) -> list:
+        """What each output of a PLOP3 implies, from its tables (uimm8 for Pu, vimm8 for Pv, bit p << 2 | q << 1 | r as
+        alu.py plop3 reads them): for each output value, the inputs on which every row giving that value agrees, as
+        literals with their versions before this write. `PLOP3 P6 = !P1 & P5` (0x08): P6 implies !P1 and P5, so a TEX
+        under P6 runs only where a VOTEU.ANY of P5 was true (14 programs of the 0.6.10 report, 07/12/2026). An input that
+        is also an output says nothing of the new value: left out."""
+        ins = []
+        for f in ("Pp", "Pq", "UPr" if i.has("UPr") else "Pr"):
+            p, neg = i.v(f, PT), i.v(f + "@not", 0)
+            ins.append((("U" if f == "UPr" else "P"), p, neg))
+        outs = [(f, i.v(f)) for f in ("Pu", "Pv") if i.has(f) and i.v(f) != PT]
+        res = []
+        for f, d in outs:
+            lut = i.v("uimm8" if f == "Pu" else "vimm8", 0)
+            for val in (1, 0):
+                rows = []
+                for bit in range(8):
+                    if (lut >> bit & 1) != val:
+                        continue
+                    bits = [bit >> (2 - k) & 1 for k in range(3)]
+                    # a PT input is always true (false when negated): rows where it is not are impossible
+                    if any(p == PT and bits[k] != 1 - neg for k, (_, p, neg) in enumerate(ins)):
+                        continue
+                    rows.append(bits)
+                if not rows:
+                    continue
+                lits = []
+                for k, (kind, p, neg) in enumerate(ins):
+                    if p == PT or (kind == "P" and p in {o for _, o in outs}):
+                        continue
+                    seen = {r[k] for r in rows}
+                    if len(seen) == 1:   # the literal value of input k: the predicate, xor its negation
+                        v = seen.pop() ^ neg
+                        ver = (self.up_ver if kind == "U" else self.p_ver).get(p, 0)
+                        lits.append((kind, p, 1 - v, ver))
+                if lits:
+                    res.append(((d, 1 - val), lits))
+        return res
 
     def guard_ver(self, i: Insn) -> tuple[int, int, int] | None:
         """The guard of i as (P, negated, how many times P was written so far), None when it always runs."""
