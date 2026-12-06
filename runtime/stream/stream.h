@@ -1,6 +1,7 @@
 // Online play in a browser (runtime/stream/stream_win.c): the game's picture and sound stream to a friend's browser
 // through a Cloudflare quick tunnel, and the browser's gamepad, keyboard or touch controls drive player 2. The game's
-// Online Play entry starts it (sdk/ov/ov_net.c); Steam Remote Play Together stays for Local Play (steam/steam_rpt.c).
+// Online Play entry starts it (sdk/ov/ov_net.c), and so does the browser button of the question that Local Play asks with
+// too few controllers (steam/steam_rpt.c), next to Steam Remote Play Together.
 // Windows only; elsewhere (linux_stream.c) every call says it is off.
 #pragma once
 #include <stddef.h>
@@ -12,6 +13,8 @@ extern "C" {
 
 enum { WEBPLAY_OFF, WEBPLAY_STARTING, WEBPLAY_READY, WEBPLAY_FAILED };
 
+// 1 when this build can stream to a browser (Windows), 0 where every call says it is off (linux_stream.c). Any thread.
+int webplay_available(void);
 // The game asked for online play (ov_online_call): starts the stream if it is off, else copies its link again. One
 // start per burst of such calls (the game makes several in a row). Any thread.
 void webplay_online(const char *what);

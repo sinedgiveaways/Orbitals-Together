@@ -1,5 +1,6 @@
 // Online play in a browser (stream.h) on Linux: not built yet (the Windows version, stream_win.c, uses Winsock,
-// Windows processes and BCrypt). Online Play says so; the game still offers Local Play and Steam Remote Play Together.
+// Windows processes and BCrypt). Online Play says so, and the Local Play question has no browser button
+// (webplay_available); the game still offers Local Play and Steam Remote Play Together.
 #include "host.h"
 #include "stream/stream.h"
 #include "ui/menu/menu.h"
@@ -21,6 +22,7 @@ int webplay_start(void) {
     return 0;
 }
 
+int webplay_available(void) { return 0; }
 void webplay_stop(void) {}
 int webplay_state(void) { return WEBPLAY_FAILED; }
 int webplay_clients(void) { return 0; }
