@@ -594,7 +594,9 @@ class MemOps:
 
     # ops whose result is a floating-point value: never a texture handle's bits. A handle register such an op wrote in some
     # lanes holds nothing a texture instruction can mean there (tex.py handle_alternatives)
-    JUNK_OPS: ClassVar[frozenset] = frozenset(("FADD", "FFMA", "FMUL", "MUFU", "FMNMX", "FRND", "F2F", "FSET"))
+    # lanes holding a float result: no texture meant there. TEX too (a filtered sample is a float; "lanes hold TEX", 6
+    # programs, 06/12/2026), not TLD/TLD4, which may read an integer texture
+    JUNK_OPS: ClassVar[frozenset] = frozenset(("FADD", "FFMA", "FMUL", "MUFU", "FMNMX", "FRND", "F2F", "FSET", "TEX"))
 
     @classmethod
     def gpr_dests(cls, i: Insn, exact: bool = False) -> list[int]:
