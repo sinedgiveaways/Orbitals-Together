@@ -26,6 +26,7 @@
 #include "host.h"
 #include "nvn_api.h"
 #include "stream/stream.h"
+#include "sysinfo.h"
 #include "ui/menu/menu.h"
 #include "vk.h"
 #include "platform/platform.h"
@@ -973,6 +974,7 @@ void gfx_window_start(void) {
     if (!g_started) {
         if (!vk_init()) rt_fatal("gfx: no usable Vulkan device (see the vk: lines above)");
         VkCtx *c = vk_ctx();
+        sysinfo_log();   // the machine in the log, once (sysinfo.c)
         static int opened;
         if (!opened && !(opened = wsys_open())) rt_fatal("gfx: window creation failed");
         g_surface = wsys_surface(c->instance);
