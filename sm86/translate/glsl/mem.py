@@ -551,16 +551,32 @@ class MemOps:
         self.track_selected(i, n, konst, src, wide)
         for k in range(4 if "128" in wide else 2 if wide else 1):
             self.r_const.pop(n + k, None), self.r_or.pop(n + k, None)
-        # the texture forms also write Rd + 1, Rd2 and Rd2 + 1 (tex.py tex_outs): what those held is gone too
+        # the texture forms also write Rd + 1, Rd2 and Rd2 + 1, one per component of wmsk (tex.py tex_outs): what those
+        # held is gone too. Only the ones written: clearing all four refused 36 programs whose handle sat in Rd + 1 of a
+        # one-component TEX (the 0.6.10 select-ladder build, 162 -> 198, 06/12/2026)
         if i.has("Rd2"):
-            for m in (n + 1, i.v("Rd2"), i.v("Rd2") + 1):
-                self.r_const.pop(m, None), self.r_or.pop(m, None), self.r_sel.pop(m, None)
+            for m in self.tex_dests(i):
+                if m != n:
+                    self.r_const.pop(m, None), self.r_or.pop(m, None), self.r_sel.pop(m, None)
         if konst is not None:
             self.r_const[n] = (konst, g)
         if combo is not None:
             self.r_or[n] = (combo, g)
         if copy is not None:
             copy[0][n] = (copy[1], copy[2])
+
+    @staticmethod
+    def tex_dests(i: Insn) -> list[int]:
+        """The registers a texture instruction writes, as tex.py tex_outs, txq and tmml fill them: one per component set
+        in wmsk, in order, into Rd, Rd + 1, Rd2, Rd2 + 1; with .F16 two components per register, into Rd and Rd2 (Rd + 1
+        without one)."""
+        rd, rd2 = i.v("Rd"), i.v("Rd2")
+        k = bin(i.v("wmsk", 0xF) & 0xF).count("1")
+        if i.v("f16rm", 0):
+            dests, k = [rd, rd2 if rd2 != RZ else rd + 1 if rd != RZ else RZ], (k + 1) // 2
+        else:
+            dests = [rd, rd + 1 if rd != RZ else RZ, rd2, rd2 + 1 if rd2 != RZ else RZ]
+        return [d for d in dests[:k] if d != RZ]
 
     def guard_ver(self, i: Insn) -> tuple[int, int, int] | None:
         """The guard of i as (P, negated, how many times P was written so far), None when it always runs."""
@@ -571,7 +587,7 @@ class MemOps:
     def sel_under(entries, gv):
         """What a register of history entries holds for the lanes an instruction of guard gv runs for: the whole history
         when it always runs; else the latest entry that covers gv (unguarded or the same guard), skipping the entries of
-        the complement (lanes it does not run for), as one entry of guard gv; ("?",) when an entry of another predicate
+        the complement (lanes it does not run for), as one entry of guard gv; ("?", why) when an entry of another predicate
         comes first (some of gv's lanes may hold it)."""
         if gv is None:
             return list(entries)
@@ -579,14 +595,14 @@ class MemOps:
         for val, sg in reversed(entries):
             if sg == comp:
                 continue
-            return [(val if sg is None or sg == gv else ("?",), gv)]
-        return [(("?",), gv)]
+            return [(val if sg is None or sg == gv else ("?", f"written under P{sg[0]}"), gv)]
+        return [(("?", "no write before"), gv)]
 
     def track_selected(self, i: Insn, n: int, konst, src, wide) -> None:
         """r_sel[n] after i writes Rd = n, as a history: what each guarded write left in the register, latest last, so that
         `@P MOV R, c; @P LOP3 R |= c; @!P MOV R, c'; @!P LOP3 R |= c'` and a read by an unguarded or other texture instruction
         are known to hold one texture where P and the other where !P (tex.py handle_alternatives). A write that is not a
-        handle (an arithmetic result) enters as ("?",): the lanes it reaches have no known texture."""
+        handle (an arithmetic result) enters as ("?", its op): the lanes it reaches have no known texture."""
         gv = self._cur_guard
         prev = self.r_sel.get(n, [])
         entries = []
@@ -596,22 +612,19 @@ class MemOps:
               and not i.v("Rc@not", 0) and self.const_operand(i) is not None and i.v("Ra", RZ) in self.r_sel):  # fmt: skip
             c = self.const_operand(i)
             for val, sg in self.sel_under(self.r_sel[i.v("Ra")], gv):
-                entries.append(((("o", (val[1], c)), sg) if val[0] == "c" else (("?",), sg)))
+                entries.append(((("o", (val[1], c)), sg) if val[0] == "c" else (("?", i.op), sg)))
         elif src is not None and src in self.r_sel:
             entries = self.sel_under(self.r_sel[src], gv)
         if not entries:
-            entries = [(("?",), gv)]
+            entries = [(("?", i.op), gv)]
         for k in range(1, 4 if "128" in wide else 2 if wide else 1):
             self.r_sel.pop(n + k, None)
         if gv is None:
-            if entries == [(("?",), None)]:
-                self.r_sel.pop(n, None)
-            else:
-                self.r_sel[n] = entries
+            self.r_sel[n] = entries   # an unknown value too: tex.py says what wrote it when a texture reads it
             return
         kept = [e for e in prev if e[1] != gv]   # the lanes of this guard are written again
         merged = kept + entries
-        self.r_sel[n] = merged if len(merged) <= 8 else [(("?",), None)]
+        self.r_sel[n] = merged if len(merged) <= 8 else [(("?", "over 8 guarded writes"), None)]
 
     def ldc(self, i: Insn) -> str:
         """LDC c[bank][Ra + offset]: a constant read at a dynamic address; .U8/.S8/.U16/.S16 take the byte or halfword
