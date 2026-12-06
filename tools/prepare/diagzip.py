@@ -1,0 +1,173 @@
+"""The diagnostic zip: what a developer needs to read a player's problem, in one file the player sends.
+
+Why: a report needed three messages (the log, the setup log, the machine) and the player's system had to be guessed.
+The start screen's Game files page runs this and shows the file it made. It reads the game folder and the machine and
+writes one zip; it never changes, moves or deletes the player's files and sends nothing anywhere.
+
+In the zip:
+    diagnostic.txt   the version, the OS, CPU, RAM and free disk, the files the setup leaves (present or not, their
+                     size, never their content), the setup's state and the game's settings in the environment
+    logs/            logs/orbitals*.log (this run's and the earlier ones) and logs/setup.log, the last 25 MiB of each
+    orbitals.ini, setup-state.json, recomplauncher.json, spirv/failed-setup.tsv     when they exist
+Never in it: the game's files (exefs, romfs, aoc), the saves (profile/) and the shaders. The Windows user name in a path
+(C:\\Users\\<name>) is replaced with <user>; other names a path holds (a network share's, a folder's) are not.
+
+Output: the last line on stdout, for the start screen: "done <path of the zip>" (exit 0) or "error <why>" (exit 1).
+Usage: python diagzip.py --game DIR --version VERSION [--out DIR]
+The zip goes to <game>/diagnostic/orbitals-diagnostic-<date>.zip; the five newest of those stay, older ones are removed.
+"""
+
+import argparse
+import ctypes
+import getpass
+import os
+import platform
+import re
+import shutil
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+TAIL = 25 * 1024 * 1024  # a log longer than this keeps its last 25 MiB
+KEEP = 5  # the diagnostic zips kept in the folder
+TEXT_FILES = ["orbitals.ini", "setup-state.json", "recomplauncher.json", "spirv/failed-setup.tsv"]
+# What the setup leaves (tools/prepare/prepare.py): present or not, and their size. Never their content.
+LEFT = ["orbitalgame.dll", "orbitalgame.so", "orbitalgame.id", "setup-complete", "setup-state.json", "exefs/main",
+        "orbitals.ini", "sm86/instructions.json", "spirv/failed-setup.tsv", "pipeline-cache.bin"]
+
+
+def redactor() -> "callable":
+    """The Windows user name in a path, as C:\\Users\\<user> (also with doubled backslashes, in JSON, and with /)."""
+    try:
+        user = getpass.getuser()
+    except Exception:  # noqa: BLE001  no user name to find: nothing to hide
+        return lambda text: text
+    if not user:
+        return lambda text: text
+    pattern = re.compile(r"(?i)([\\/]+Users[\\/]+)" + re.escape(user) + r"(?![\w.-])")
+    return lambda text: pattern.sub(r"\1<user>", text)
+
+
+def tail_bytes(path: Path) -> tuple[bytes, bool]:
+    """The file's content, or its last TAIL bytes (and True) when it is longer."""
+    with path.open("rb") as f:
+        size = f.seek(0, 2)
+        cut = size > TAIL
+        f.seek(max(0, size - TAIL))
+        data = f.read()
+    if cut:  # start at a line: the cut may be inside one
+        data = data[data.find(b"\n") + 1 :]
+    return data, cut
+
+
+def ram_gb() -> str:
+    try:
+        if sys.platform == "win32":
+
+            class Mem(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong),
+                            ("avail", ctypes.c_ulonglong), ("tpage", ctypes.c_ulonglong),
+                            ("apage", ctypes.c_ulonglong), ("tvirt", ctypes.c_ulonglong),
+                            ("avirt", ctypes.c_ulonglong), ("ext", ctypes.c_ulonglong)]  # fmt: skip
+
+            m = Mem()
+            m.length = ctypes.sizeof(Mem)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+                return f"{m.total / 2**30:.1f} GB, {m.avail / 2**30:.1f} GB free"
+        else:
+            for line in Path("/proc/meminfo").read_text().splitlines():
+                if line.startswith("MemTotal:"):
+                    return f"{int(line.split()[1]) / 2**20:.1f} GB"
+    except Exception:  # noqa: BLE001  a machine fact that cannot be read is "unknown", not a failure
+        pass
+    return "unknown"
+
+
+def cpu_name() -> str:
+    if sys.platform == "win32":
+        try:
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as k:
+                return str(winreg.QueryValueEx(k, "ProcessorNameString")[0]).strip()
+        except Exception:  # noqa: BLE001
+            pass
+    return platform.processor() or "unknown"
+
+
+def report(game: Path, version: str, hide) -> str:
+    out = [f"Orbitals Together diagnostic, made {time.strftime('%Y-%m-%d %H:%M:%S')}", f"Version: {version}"]
+    out.append(f"OS: {platform.platform()}")
+    out.append(f"CPU: {cpu_name()}, {os.cpu_count()} logical processors")
+    out.append(f"RAM: {ram_gb()}")
+    try:
+        free = shutil.disk_usage(game).free / 2**30
+        out.append(f"Free disk on the game's drive: {free:.1f} GB")
+    except OSError as e:
+        out.append(f"Free disk: unknown ({e})")
+    out.append(f"Game folder: {hide(str(game))} ({len(str(game))} characters)")
+    out.append("")
+    out.append("Files the setup leaves (size in bytes, or missing):")
+    for rel in LEFT:
+        p = game / rel
+        out.append(f"  {rel}: {p.stat().st_size if p.is_file() else 'missing'}")
+    spirv = game / "spirv"
+    out.append(f"  spirv/*.spv: {sum(1 for _ in spirv.glob('*.spv')) if spirv.is_dir() else 'no folder'}")
+    out.append("")
+    out.append("Environment:")
+    shown = [k for k in sorted(os.environ) if k.startswith(("ORBITALS_", "RECOMPLAUNCHER"))]
+    out.extend(f"  {k}={hide(os.environ[k])}" for k in shown)
+    if not shown:
+        out.append("  no ORBITALS_* or RECOMPLAUNCHER* variable")
+    return "\n".join(out) + "\n"
+
+
+def clean_old(folder: Path) -> None:
+    zips = sorted(folder.glob("orbitals-diagnostic-*.zip"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for old in zips[KEEP:]:
+        old.unlink(missing_ok=True)
+
+
+def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--game", required=True, type=Path)
+    ap.add_argument("--version", default="unknown")
+    ap.add_argument("--out", type=Path, help="the folder of the zip (default: <game>/diagnostic)")
+    a = ap.parse_args()
+    game = a.game.absolute()
+    if not game.is_dir():
+        print(f"error the game folder is not there: {game}")
+        sys.exit(1)
+    hide = redactor()
+    folder = (a.out or game / "diagnostic").absolute()
+    zpath = folder / f"orbitals-diagnostic-{time.strftime('%Y%m%d-%H%M%S')}.zip"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        notes = []
+        with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+            z.writestr("diagnostic.txt", report(game, a.version, hide))
+            logs = sorted((game / "logs").glob("orbitals*.log")) + [game / "logs/setup.log"]
+            for p in logs:
+                if p.is_file():
+                    data, cut = tail_bytes(p)
+                    if cut:
+                        notes.append(f"logs/{p.name}: only its last {TAIL // 2**20} MiB")
+                    z.writestr(f"logs/{p.name}", hide(data.decode("utf-8", "replace")))
+            for rel in TEXT_FILES:
+                p = game / rel
+                if p.is_file():
+                    z.writestr(rel, hide(p.read_text(encoding="utf-8", errors="replace")))
+            if notes:
+                z.writestr("notes.txt", "\n".join(notes) + "\n")
+        clean_old(folder)
+    except OSError as e:
+        zpath.unlink(missing_ok=True)
+        print(f"error {e}")
+        sys.exit(1)
+    print(f"done {zpath}")
+
+
+if __name__ == "__main__":
+    main()
