@@ -5,6 +5,68 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.11] - 2026-12-07
+
+More of the game's shaders are translated (94 were not in 0.6.10, 59 are not now), and the load pause of the first
+minute is shorter (about 1.6 s to about 1.35 s on the PC it was measured on). **The first setup after this update
+translates and compiles all the shaders again** (20 minutes to over an hour): the shader translator changed. The game
+code does not build again.
+
+### Changes
+
+- More texture handles kept in registers are followed: a handle sent from a general register to a uniform one and back
+  under the same guard (`@!P0 R2UR`, `MOV R, UR`, `@!P0 R2UR`), a guarded `UMOV` read under a copy of its guard, and the
+  lanes that hold an interpolated attribute (`IPA`, not `.CONSTANT`) where no handle is written. A uniform guard keeps
+  the version of its predicate, so a later write of that predicate no longer hides what the old value proves. 94 to 76.
+- Two fragment-shader instructions are translated: `PIXLD.MY_INDEX`, the sample index (`gl_SampleID`), and
+  `S2R SR_THREAD_KILL`, whether the fragment is a helper or was discarded (`helperInvocationEXT()`). 76 to 59.
+- A GPU without `sampleRateShading` does not build the shaders that read the sample index (the log says so once);
+  the game still starts.
+- The load pause of the first minute is Unreal's asynchronous package loading, which the game waits for. Two costs of
+  the runtime in it are gone: each first touch of a page of the game's memory asked Windows for the page's state
+  (`VirtualQuery`), and the runtime now keeps that state itself; and a crash diagnostic recorded at every call of
+  `nn::os::GetTlsValue` shared one counter between all threads, and is now kept per thread.
+- For people who look at slow frames: `ORBITALS_PROFILE_BUSY=1` keeps only the threads that ran in the slow-frame
+  profile, `tools/analisis/pdb_publics.py` lists the game code's functions from its PDB with the setup's own Python,
+  `tools/analisis/bindb.py` builds without `c++filt`, `ORBITALS_LAZY_VERIFY=1` checks the runtime's page state against
+  Windows', and `tools/shaders/base_origin.py --keys` shows every writer of a handle register, the copies behind it
+  and the tables of the `PLOP3`s that make its guards.
+
+### Tested
+
+- The handle forms (94 to 76), offline on the dump of the 94 programs refused in 0.6.10: the translator of 0.6.10 gave
+  their 94 reasons exactly; 18 now translate and compile with glslang for Vulkan 1.3, and for three of them the
+  texture chosen was checked by hand against the program. On Windows, the setup then refused 76 and no program that
+  translated before.
+- The two instructions (76 to 59), offline on the dump of all 23 432 of the game's programs, program by program: 17
+  more translate, none that translated before is refused or translated differently (GLSL and binding reflection
+  unchanged), and the 17 compile with glslang and pass `spirv-val` for Vulkan 1.3.
+- Windows (07/12/2026), the CI builds of these changes, RTX 4080: the setup translated everything again with 59
+  refused; the trip to the asteroid and the ship's repair looked right.
+- The load pause, same trip, profiled the same way (`ORBITALS_CRIT`, `ORBITALS_PROFILE`): 1638.7 and 1642.4 ms before,
+  1341.5 and 1353.4 ms after; the loading thread's CPU in it 1007 and 1049 ms before, 817 and 824 ms after. One run
+  with `ORBITALS_LAZY_VERIFY=1` logged no disagreement between the runtime's page state and Windows'.
+- `ruff` passes, and the 110 tests that need no compiler pass (`tests/test_uldc_guard.py` among them, with two cases
+  expected to fail, see below).
+- Not run: another PC or GPU than the one above, a GPU without `sampleRateShading`, Linux, Proton and the Steam Deck
+  (the game is Windows-only).
+
+### Known issues
+
+- 59 of the game's shaders are not translated (the Game files page says how many): 31 stop on something other than a
+  texture handle (`SUATOM.EXCH`, `ATOMG`, `FLO` with a predicate, global accesses without a storage buffer, others
+  alone); 14 read a handle register that holds only floating-point results; the others build their handle in ways the
+  translator does not follow yet (an immediate, an offset added to it, a guard a branch sets rather than a predicate).
+- A shader that loads a texture handle under a uniform guard (`@UP4 ULDC`) and samples it without one takes that
+  texture also where the guard is false. Refusing it would also refuse 12 shaders that are right today, where a branch
+  keeps those lanes away; `tests/test_uldc_guard.py` pins it.
+- The load pause of the first minute is still about 1.35 s: Unreal's loader deserialises the packages and waits for
+  the blocks the game's Oodle decompresses on three worker threads.
+- On an AMD Radeon RX 6650 XT (issue #25), two pipelines never finish building and the game runs at about 6 FPS with
+  its memory growing; under study.
+- The rare freeze "GameThread timed out waiting for RenderThread" of 0.6.0 is still there. If it happens, wait until
+  the game closes and attach `logs/orbitals.log`.
+
 ## [0.6.10] - 2026-12-07
 
 More of the game's shaders are translated (249 were not in 0.6.9, 94 are not now), and the start screen says how many
