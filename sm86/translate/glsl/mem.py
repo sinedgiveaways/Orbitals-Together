@@ -586,6 +586,15 @@ class MemOps:
         # MOV R, c[b][x], or IMAD.MOV.U32 R, RZ, RZ, c[b][x] (the form ptxas also writes)
         mov = i.op == "MOV" or (i.op == "IMAD" and i.v("Ra", 0) == RZ and i.v("Rb", 0) == RZ and "RRC" in i.cls)
         konst = self.const_operand(i) if mov else None
+        # MOV R, UR of a ULDC word or of an unguarded pair of them: the same handle in a general register (ptxas loads
+        # c[3][x] with ULDC and moves it; "R2UR of R8 (MOV)", "LOP3 ... Ra=MOV": 14 + 5 programs, 07/12/2026)
+        upair = None
+        if i.op == "MOV" and i.has("URb") and konst is None:
+            u = i.v("URb")
+            if u in self.ur_const:
+                konst = self.ur_const[u]
+            elif u in self.ur_or:
+                upair = self.ur_or[u]
         wide = {i.sym(k) for k in ("sz", "wide", "fmt")} & {"64", "128", "WIDE", "U64", "S64"}
         # MOV Rd, Rs: the handle of Rs, copied (ptxas moves a handle between registers: 65 of the 162 programs the 0.6.9
         # report refused had one as the last write). It holds where both the copy and Rs's entry did: the guard of
@@ -605,7 +614,7 @@ class MemOps:
                     val, sg = table[src]
                     if sg is None or g is None or sg == g:
                         copy = (table, val, g if sg is None else sg)
-        self.track_selected(i, n, konst, src, wide)
+        self.track_selected(i, n, konst, src, wide, upair)
         for k in range(4 if "128" in wide else 2 if wide else 1):
             self.r_const.pop(n + k, None), self.r_or.pop(n + k, None)
         # the texture forms also write Rd + 1, Rd2 and Rd2 + 1, one per component of wmsk (tex.py tex_outs): what those
@@ -619,6 +628,8 @@ class MemOps:
             self.r_const[n] = (konst, g)
         if combo is not None:
             self.r_or[n] = (combo, g)
+        if upair is not None:
+            self.r_or[n] = (upair, g)
         if copy is not None:
             copy[0][n] = (copy[1], copy[2])
 
@@ -716,7 +727,8 @@ class MemOps:
             if len(entries) > 1:
                 return f"{len(entries)} possible writes"
             val = entries[0][0]
-            return {"c": "word", "o": "pair"}.get(val[0]) or str(val[1])
+            # an unknown value: its op and, when write_desc gave one, its class (MOV mov__RI is not MOV mov__RR)
+            return {"c": "word", "o": "pair"}.get(val[0]) or str(val[1]) + (f" {val[2].split()[0]}" if len(val) > 2 else "")
         if r in self.r_const or r in self.r_or:
             t = self.r_const.get(r) or self.r_or.get(r)
             return ("word" if r in self.r_const else "pair") + ("" if t[1] is None else f" under {'!' * t[1][1]}P{t[1][0]}")
@@ -752,7 +764,7 @@ class MemOps:
             return [(val if sg is None or sg == gv else ("?", f"written under P{sg[0]}"), gv)]
         return [(("?", "no write before"), gv)]
 
-    def track_selected(self, i: Insn, n: int, konst, src, wide) -> None:
+    def track_selected(self, i: Insn, n: int, konst, src, wide, upair=None) -> None:
         """r_sel[n] after i writes Rd = n, as a history: what each guarded write left in the register, latest last, so that
         `@P MOV R, c; @P LOP3 R |= c; @!P MOV R, c'; @!P LOP3 R |= c'` and a read by an unguarded or other texture instruction
         are known to hold one texture where P and the other where !P (tex.py handle_alternatives). A write that is not a
@@ -761,6 +773,8 @@ class MemOps:
         entries = []
         if konst is not None:
             entries = [(("c", konst), gv)]
+        elif upair is not None:
+            entries = [(("o", upair), gv)]
         elif (i.op == "LOP3" and i.v("imm8", 0) & 0x55 == 0x54 and i.v("Rc", RZ) == RZ and not i.v("Ra@not", 0)
               and not i.v("Rc@not", 0) and self.const_operand(i) is not None and i.v("Ra", RZ) in self.r_sel):  # fmt: skip
             c = self.const_operand(i)
