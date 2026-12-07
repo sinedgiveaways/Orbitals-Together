@@ -164,7 +164,7 @@ class TexOps:
             return None
         raise Alternatives(keys)
 
-    def loop_reaches(self, h: int, pc: int) -> bool:
+    def loop_reaches(self, h: int, pc: int, writes=None, what: str = "") -> bool:
         """A write of h at or after pc that may hold a handle can reach the instruction at pc again: one inside the code a
         jump back over pc repeats, up to that jump, or up to a jump back into that code (nested and chained loops); any
         later write when a jump whose target is not known comes after pc (core.py gathers the jumps and writes). A write
@@ -175,9 +175,9 @@ class TexOps:
             if c < pc < s:
                 e = max((r for r in self.rets if r >= s and not any(s < s2 <= r for _, s2 in self.calls)), default=None)
                 e = float("inf") if e is None else e
-                w = next((p for p in self.gpr_writes.get(h, ()) if s <= p <= e), None)
+                w = next((p for p in (self.gpr_writes.get(h, ()) if writes is None else writes) if s <= p <= e), None)
                 if w is not None:
-                    self._sel_why = f"{self.gpr_write_ops.get((h, w), '?')} at {w:#x} in a subroutine called at {c:#x}"
+                    self._sel_why = f"{what or self.gpr_write_ops.get((h, w), '?')} at {w:#x} in a subroutine called at {c:#x}"
                     return True
         ind = next((p for p in self.indirect_pcs if p > pc), None)
         if ind is not None:
@@ -194,9 +194,9 @@ class TexOps:
                     if t <= end < j:
                         end, grown = j, True
             how = f"loop {start:#x}-{end:#x}"
-        w = next((p for p in self.gpr_writes.get(h, ()) if pc <= p <= end), None)
+        w = next((p for p in (self.gpr_writes.get(h, ()) if writes is None else writes) if pc <= p <= end), None)
         if w is not None:
-            self._sel_why = f"{self.gpr_write_ops.get((h, w), '?')} at {w:#x} may loop back, {how}"
+            self._sel_why = f"{what or self.gpr_write_ops.get((h, w), '?')} at {w:#x} may loop back, {how}"
         return w is not None
 
     def or_key(self, i: Insn, pair: tuple[tuple[int, int], tuple[int, int]]) -> tuple[int, int]:
@@ -272,7 +272,10 @@ class TexOps:
             self.regs.update(range(a, a + n))
         coords = [f"int({reg(a + k if a != RZ else RZ)})" for k in range(n)]
         vec = coords[0] if n == 1 else f"ivec{n}({', '.join(coords)})"
-        key = self.tex_key(i)
+        # The register forms (suatom_reg_, sust_p_reg_) take the surface handle from Rc, in a general register; Rb is the
+        # data (Ra the coordinates). tex_key read Rb, the data, as the handle: 5 Orbitals programs refused with "lanes
+        # hold MOV [mov__RI]" (the value 12 or 1 added), while Rc held a copy of c[3][0x0] (07/12/2026).
+        key = self.tex_key(i, i.v("Rc") if "_reg_" in i.cls and i.has("Rc") else None)
         # Atomics need an integer image with a declared format (r32ui). An image also loaded or stored is declared so
         # too, its loads and stores going through imld_/imst_ (head.py), which take and give the texels' bits as the
         # registers hold them, whichever the final declaration (32 Orbitals programs, 17/11/2026).

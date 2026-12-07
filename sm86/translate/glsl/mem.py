@@ -415,6 +415,8 @@ class MemOps:
         drops it. Straight-line approximation of Ryujinx's search, enough for the address arithmetic ptxas emits."""
         # the guard of i with the version of its predicate, taken before i writes any predicate (track_handle keeps it)
         self._cur_guard = self.guard_ver(i)
+        if i.op == "STL":
+            self.lmem_store(i)
         # the registers i writes besides Rd (the pairs and quads of a size, a texture's Rd + 1, Rd2, Rd2 + 1): unknown values
         # in r_sel, not "never written" (track_handle sees Rd)
         rd = i.v("Rd") if i.has("Rd") else None
@@ -551,6 +553,8 @@ class MemOps:
         if n == RZ:
             return
         self.track_handle(i, n)
+        if i.op == "LDL":
+            self.lmem_load(i)
         slot = None
         for k, iv in i.f.items():
             if k.startswith("ConstBankAddress"):
@@ -583,6 +587,49 @@ class MemOps:
         """The instruction's guard (Pg, negated), None when it always runs."""
         g, neg = i.v("Pg", PT), i.v("Pg@not", 0)
         return None if g == PT and not neg else (g, neg)
+
+    @staticmethod
+    def lmem_words(i: Insn) -> list[int]:
+        """The local memory words (byte offset / 4) an LDL/STL with a constant address touches: [] for a register address or
+        an offset that is not a multiple of 4 (the sub-word forms touch the one word holding their bytes)."""
+        if i.has("Ra") and i.v("Ra") != RZ:
+            return []
+        off = i.sv("Ra_offset") if "sImm" in i.cls else i.v("Ra_offset")
+        sz = i.sym("sz")
+        n = {"64": 2, "128": 4}.get(sz, 1)
+        if sz in ("U8", "S8", "U16", "S16"):
+            return [off >> 2]
+        return [] if off & 3 else [off // 4 + k for k in range(n)]
+
+    def lmem_store(self, i: Insn) -> None:
+        """STL to a constant address: each word of the slot now holds what its register held (a handle spilled by ptxas,
+        reloaded by lmem_load). Sub-word stores and the lanes of another guard leave unknown or old content."""
+        words = self.lmem_words(i)
+        gv = self._cur_guard
+        sub = i.sym("sz") in ("U8", "S8", "U16", "S16")
+        b = i.v("Rb")
+        for k, w in enumerate(words):
+            if sub or b == RZ:
+                entries = [(("?", "STL", "sub-word or RZ"), gv)]
+            else:
+                entries = self.sel_under(self.r_sel.get(b + k, [(("?", "no write before"), None)]), gv)
+            self.sel_write_into(self.lmem_sel, w, entries, gv)
+
+    def lmem_load(self, i: Insn) -> None:
+        """LDL from a constant address: each register gets what the slot's word held, when no STL of that word that comes
+        later in the program can reach this load through a loop (tex.py loop_reaches); else it stays what track_selected
+        wrote (an unknown value)."""
+        n = i.v("Rd")
+        if n == RZ:
+            return
+        gv = self._cur_guard
+        for k, w in enumerate(self.lmem_words(i)):
+            entries = self.lmem_sel.get(w)
+            if not entries or n + k >= RZ or i.sym("sz") in ("U8", "S8", "U16", "S16"):
+                continue
+            if self.loop_reaches(n + k, i.pc, self.lmem_writes.get(w, ()), f"STL of local word {w:#x}"):
+                continue
+            self.sel_write(n + k, self.sel_under(entries, gv), gv)
 
     def track_handle(self, i: Insn, n: int) -> None:
         """r_const / r_or after i writes Rd = n: `MOV Rn, c[b][x]` then `LOP3.LUT Rm, Rn, c[b][y], RZ, 0xfc` (a | b), the
@@ -825,12 +872,17 @@ class MemOps:
     def sel_write(self, n: int, entries: list, gv) -> None:
         """r_sel[n] after a write of guard gv left entries: they replace the history when it always runs (an unknown value
         too: tex.py says what wrote it), else replace what that guard's lanes held."""
+        self.sel_write_into(self.r_sel, n, entries, gv)
+
+    @staticmethod
+    def sel_write_into(table: dict, n: int, entries: list, gv) -> None:
+        """sel_write on any history table (r_sel, or lmem_sel for local memory words)."""
         if gv is None:
-            self.r_sel[n] = entries
+            table[n] = entries
             return
-        kept = [e for e in self.r_sel.get(n, []) if e[1] != gv]   # the lanes of this guard are written again
+        kept = [e for e in table.get(n, []) if e[1] != gv]   # the lanes of this guard are written again
         merged = kept + entries
-        self.r_sel[n] = merged if len(merged) <= 8 else [(("?", "over 8 guarded writes"), None)]
+        table[n] = merged if len(merged) <= 8 else [(("?", "over 8 guarded writes"), None)]
 
     def ldc(self, i: Insn) -> str:
         """LDC c[bank][Ra + offset]: a constant read at a dynamic address; .U8/.S8/.U16/.S16 take the byte or halfword

@@ -56,6 +56,14 @@ class AluOps:
             return self.dst(i, f"((floatBitsToUint({a}) & 0xffff0000u) | (floatBitsToUint({b}) >> 16))")
         raise Unsupported(f"F2FP.{i.sym('dstfmt')}")
 
+    def f2f(self, i: Insn) -> str:
+        """F2F.F16.F32 (class f2f_f32_downconvert): a float to a half in the low 16 bits of Rd, the high half 0. The other
+        conversions are not taken. ptxas packs two of them with `SHF <<16; LOP3` (an Orbitals program's 3024 of this
+        form, 5 programs, 07/12/2026): the high half of the result is overwritten there, so only the low one is read."""
+        if i.sym("dstfmt.srcfmt") != "F16.F32" or i.sym("rnd") != "RN":
+            raise Unsupported(f"F2F.{i.sym('dstfmt.srcfmt')}.{i.sym('rnd')}")
+        return self.dst(i, f"packHalf2x16(vec2({self.src_f(i, 'b')}, 0.0))")
+
     def r2ur(self, i: Insn) -> str:
         if i.v("Pu", PT) != PT:
             raise Unsupported("R2UR with predicate")
@@ -218,10 +226,21 @@ class AluOps:
     def imad(self, i: Insn) -> str:
         """IMAD/UIMAD a * b + c. .WIDE: the 64-bit product (signed unless .U32) plus the 64-bit pair c, into Rd and
         Rd+1; .HI: the product's high word plus c; .X: plus the carry in Pp (PTX mad.wide, mad.hi, madc). The carry
-        out Pu is not modelled."""
+        out Pu is modelled only where it is known: with RZ as a factor the product is 0, the sum is c and nothing carries
+        out, so Pu is false (`IMAD.WIDE.U32 R8, P0, R12, RZ, R8` before `IADD3.X`, the 64-bit add ptxas writes for an
+        atomic's address: 5 Orbitals programs, 07/12/2026)."""
         u = "U" if i.has("URd") else ""
-        if i.v(f"{u}Pu", PT) != PT:
+        pu = i.v(f"{u}Pu", PT)
+        if pu == PT:
+            return self._imad(i, u)
+        zero = not u and any(i.has(n) and i.v(n) == RZ for n in ("Ra", "Rb")) and not i.v("Rc@negate", 0) \
+            and i.sym("X") != "X"  # fmt: skip
+        if not zero:
             raise Unsupported(f"{i.cls}: carry out")
+        body = self._imad(i, u)
+        return f"{{ {body} p{pu} = false; }}" if body else f"p{pu} = false;"
+
+    def _imad(self, i: Insn, u: str) -> str:
         # .HI and .WIDE are separate classes (imad_hi__, uimad_wide__) with the form as a fixed label, not a field:
         # reading a field "wide" turned 428 of them into a * b + c (NX2navi idea)
         form = i.cls.split("__")[0].split("_")
@@ -232,8 +251,15 @@ class AluOps:
             if i.sym("X") == "X":
                 e = f"({e} + ({pred(i.v(f'{u}Pp', PT), i.v(f'{u}Pp@not', 0), bool(u))} ? 1u : 0u))"
             return self.dst(i, e)
+        # .WIDE.X: the 64-bit sum plus the carry in Pp at bit 0, as madc adds it (and as the plain .X above). Taken only
+        # with RZ as a factor (product 0): the 5 programs that use it write `IMAD.WIDE.U32.X R8, R13, RZ, R8, P1`
+        # after `IADD3 R12, P1, ...` and then move R8 as the pointer's high word, so P1 lands in R8, bit 0
+        # (07/12/2026); a real product with a carry in is not checked.
+        carry = ""
         if i.sym("X") == "X":
-            raise Unsupported(f"{i.cls}: .X")
+            if u or not any(i.has(n) and i.v(n) == RZ for n in ("Ra", "Rb")):
+                raise Unsupported(f"{i.cls}: .X")
+            carry = f" + uint64_t({pred(i.v('Pp', PT), i.v('Pp@not', 0))} ? 1u : 0u)"
         prod = (
             f"uint64_t(int64_t(int({a})) * int64_t(int({b})))"
             if i.sym("fmt") == "S32"
@@ -250,7 +276,7 @@ class AluOps:
             return ""
         (self.uregs if u else self.regs).update((n, n + 1))
         r = "ur" if u else "r"
-        return f"{{ uint64_t w = {prod} + {c}; {r}{n} = uint(w); {r}{n + 1} = uint(w >> 32); }}"
+        return f"{{ uint64_t w = {prod} + {c}{carry}; {r}{n} = uint(w); {r}{n + 1} = uint(w >> 32); }}"
 
     def shf(self, i: Insn, u: str = "") -> str:
         """Funnel shift of the 64-bit {c:a} by b; .LO/.HI keep the low/high word; 32-bit formats clamp or wrap the
