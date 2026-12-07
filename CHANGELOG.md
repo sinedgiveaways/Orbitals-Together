@@ -5,21 +5,32 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
-## [0.6.10] - 2026-12-06
+## [0.6.10] - 2026-12-07
 
-More of the game's shaders are translated, and the start screen says how many are not. **The first setup after this
-update translates and compiles all the shaders again** (20 minutes to over an hour): the shader translator changed. The
-game code does not build again.
+More of the game's shaders are translated (249 were not in 0.6.9, 94 are not now), and the start screen says how many
+are not. **The first setup after this update translates and compiles all the shaders again** (20 minutes to over an
+hour): the shader translator changed. The game code does not build again.
 
 ### Changes
 
 - 55 shaders that stopped on `STS.S16`, a store of 16 bits into shared memory, now translate. A store of 8 or 16 bits
   replaces its bits in the 32-bit word that holds them with a compare-and-swap loop, so that two invocations that each
   write a half of one word keep both values. The same code serves `STS.U8`, `S8` and `U16`.
-- Three more forms of a texture handle kept in a register are followed, for the shaders that read their textures from
-  Unreal's bindless handles: a handle copied from one register to another (`MOV Rd, Rs`, and `IMAD.MOV Rd, RZ, RZ, Rs`),
-  and the pair `VOTEU.ALL`, `@!UP ULOP3`, read by a `@!P` texture instruction. A handle written under one guard and read
-  under another is still refused. With the `STS` change, 249 shaders not translated in 0.6.9 become 162.
+- Many more of the shaders that read their textures from Unreal's bindless handles kept in registers translate:
+  - A handle copied from one register to another (`MOV`, `IMAD.MOV`), moved from a uniform register (`MOV R, UR`) or
+    back into one (`R2UR`), and a guarded `UMOV`.
+  - A texture chosen by guards: a register that gets one texture's handle under `P` and another's under `!P`, read by
+    one texture instruction, becomes `if (p) { sample A } else { sample B }`. This only applies to instructions without
+    implicit derivatives (`TLD`, `TLD4`, `TXD`, `TEX.LZ`/`.LL`); a guard written again in between refuses it.
+  - A uniform handle written under a vote (`VOTEU.ANY`/`ALL`) and read by a texture instruction whose guard implies the
+    vote's predicate. The implication is read from `PLOP3` truth tables (`P6 = !P1 & P5` implies `P5`).
+  - The lanes no guard covers. On the console, lanes where the handle register was never written, or holds the result
+    of a floating-point operation, sample with a meaningless handle; they take the known texture here. This is refused
+    when a later write that may hold a handle can come back to the instruction through a loop or a subroutine.
+  - Fixed on the way: a texture instruction's `Rd + 1`, `Rd2`, `Rd2 + 1` dropped from the handle tracking only when
+    written, and the uniform-handle forms no longer take a coordinate register for their handle.
+- A refused shader says in `spirv/failed-setup.tsv` where the handle trace stopped (for example
+  `(lanes hold IADD3 [iadd3_imm__RsIR_RIR Ra=MOV mov__RR Rc=RZ])`).
 - **Game files** shows how many of the game's shaders are not translated yet (the distinct programs listed in
   `spirv/failed-setup.tsv`), when there are any. The game still starts: the line is a warning.
 - For people who look at the translator's refusals: `tools/shaders/base_origin.py` takes `--failed`, `--bare`, `--why`
@@ -27,27 +38,34 @@ game code does not build again.
 
 ### Tested
 
-- Windows (06/12/2026), the build of the CI with the `STS` change (`0.6.9-6-g64191a3`): 62 programs stopped on
-  `STS.S16` before; 55 of them no longer fail (the other 7 now stop on a texture handle), none of the programs that
-  translated before stopped, and the 23 184 SPIR-V files they had are identical byte for byte. The 55 new ones hold the
-  compare-and-swap instruction and pass `spirv-val` for Vulkan 1.3 (checked by a reviewer; the instruction counted
-  separately). **Not seen:** those 55 shaders drawing in the game.
-- The texture handle changes (copies and `VOTEU.ALL`), on Windows with the build of this release (`0.6.9-15-g3e74959`):
-  the setup translated everything again and `spirv/failed-setup.tsv` went from 194 programs to 162. By cause:
-  `tex_scr_b_noConst_` 89 to 74, `tex_scr_urc_` 68 to 51, `suatom_reg_` 4 to 5, every other cause unchanged, and no
-  cause that was not in the list before. **Not seen:** these shaders drawing in the game.
-- The count on the Game files page: the counting loop on a made-up file. **Not seen on screen.**
-- `ruff` passes, and the 105 tests that need no compiler pass (`tests/test_sts_subword.py` among them).
+- Windows (06/12/2026), the build with the `STS` change (`0.6.9-6-g64191a3`): 62 programs stopped on `STS.S16` before;
+  55 of them no longer fail (the other 7 now stop on a texture handle), none of the programs that translated before
+  stopped, and the 23 184 SPIR-V files they had are identical byte for byte. The 55 new ones hold the compare-and-swap
+  instruction and pass `spirv-val` for Vulkan 1.3 (checked by a reviewer).
+- Windows (06-07/12/2026), the texture handle changes, one build of the CI per step, each time with the whole setup
+  translating again and a short game session: `spirv/failed-setup.tsv` went 194, 162, 198, 162, 162, 135, 135, 130,
+  129, 125, 100, 100, 94. The 198 was a regression of one step (a handle dropped next to a one-component texture
+  result), fixed by the next. From 100 on, no program failed with a translator error (`error:`) instead of a refusal.
+  The release's code is the tree of the last build tested (`0.6.9-29-g0000777`).
+- In those sessions the game did not crash and the log held no Vulkan error. **Not seen:** the newly translated shaders
+  were not compared with the console's picture, and no one looked for them on screen.
+- Synthetic cases of the guard, loop and uniform-handle logic, run through the translator's own classes;
+  `ruff` passes, and the 105 tests that need no compiler pass (`tests/test_sts_subword.py` among them).
 - Not run: Linux, Proton and the Steam Deck (the game is Windows-only).
 
 ### Known issues
 
-- A pause of about 1.6 s happens once in the first minute of play, around a scene load (seen at frames 1055 to 1271 in five
-  sessions). Its cause is under study: it looks like a burst of work on the game's worker threads, and it is not a wait
-  for a lock, a pipeline or a texture upload.
-- 249 of the game's shaders were not translated in 0.6.9; 162 remain with this release (the Game files page says
-  how many). The most common remaining cause is a texture chosen among several by a guard (a register written under
-  different guards, then read by one texture instruction).
+- A pause of about 1.6 s happens once in the first minute of play, around a scene load (seen in every session of this
+  release's tests, near frames 1000 to 1800). Its cause is under study: it looks like a burst of work on the game's
+  worker threads, and it is not a wait for a lock, a pipeline or a texture upload.
+- 94 of the game's shaders are not translated (the Game files page says how many). 33 stop on something other than a
+  texture handle (`SR_THREAD_KILL` 10, `pixld` 7, `SUATOM.EXCH` 4, `ATOMG` 3, `FLO` with a predicate 2, a global
+  access without a storage buffer 2, 5 others alone); 14 read a handle register that holds only floating-point
+  results, where nothing says which texture was meant; 47 build their handle in ways the translator does not follow
+  yet (a uniform register it does not trace, an immediate, an offset added to a handle, an interpolated attribute).
+- One assumption is new: lanes whose handle register holds a floating-point result take the known texture. On the
+  console they read a meaningless descriptor, so the game cannot use what they sample; if a texture looks wrong
+  somewhere, it may come from here. Please report it with the diagnostic zip.
 - The rare freeze "GameThread timed out waiting for RenderThread" of 0.6.0 is still there. If it happens, wait until
   the game closes and attach `logs/orbitals.log`.
 
