@@ -327,6 +327,8 @@ class Builder(AluOps, MemOps, TexOps, ThreadOps, GeomOps):
             return self.tmml(i)
         if op in ("S2R", "S2UR"):
             return self.s2r(i)
+        if op == "PIXLD":
+            return self.pixld(i)
         if op in ("LDS", "STS"):
             return self.shared_mem(i)
         if op in ("LDL", "STL"):

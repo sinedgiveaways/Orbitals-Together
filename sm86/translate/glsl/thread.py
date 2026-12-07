@@ -55,6 +55,13 @@ class ThreadOps:
 
     def s2r(self, i: Insn) -> str:
         names = i.f["SRa"].symbols or []
+        if "SR_THREAD_KILL" in names and i.op == "S2R" and self.stage == "ps":
+            # Whether this fragment is a helper: never covered, or demoted by a KILL (core.py: KILL is a demote, so
+            # helperInvocationEXT and not gl_HelperInvocation, which a demote need not change). All ones or zero, as
+            # the owner's prototype read it (Mesa NAK lowers is_helper_invocation to S2R SR_THREAD_KILL != 0, MIT).
+            # 10 fragment programs of Orbitals' 0.6.10 report stopped on it (07/12/2026).
+            self.uses_demote = True
+            return self.dst(i, "(helperInvocationEXT() ? 0xffffffffu : 0u)")
         sr = next((n for n in names if n in self.SR), None)
         if sr is None:
             raise Unsupported(f"{i.op} {'/'.join(names)}")
@@ -66,6 +73,24 @@ class ThreadOps:
             self.uregs.add(n)
             return f"ur{n} = {self.SR[sr]};"
         return self.dst(i, self.SR[sr])
+
+    def pixld(self, i: Insn) -> str:
+        """PIXLD.MY_INDEX Rd: the index of the sample this fragment invocation runs for, gl_SampleID (Mesa NAK lowers
+        load_sample_id to it, MIT). Reading it makes Vulkan run the fragment shader per sample (SampleRateShading:
+        runtime vk_caps.c / vk_pipeline.c make_module refuse the module on a GPU without the feature); with one sample
+        it reads 0 as on the console. The other modes (coverage, sample count, offsets) are not handled. Found by its
+        symbol: the spec names the field in instructions.json, built at setup. 7 fragment programs of the 0.6.10 report
+        (07/12/2026)."""
+        modes = {s for iv in i.f.values() for s in (iv.symbols or []) if s.isupper()}
+        if self.stage != "ps" or "MY_INDEX" not in modes:
+            raise Unsupported(f"PIXLD {'/'.join(sorted(m for m in modes if m in self.PIXLD_MODES)) or '?'} in {self.stage}")
+        if i.has("Pu") and i.v("Pu") != PT:
+            raise Unsupported("PIXLD with a predicate result")
+        return self.dst(i, "uint(gl_SampleID)")
+
+    # PIXLD's modes (Mesa NAK PixVal), to name a refused one
+    PIXLD_MODES: ClassVar[frozenset] = frozenset(("COUNT", "COVMASK", "COVERED", "OFFSET", "CENTROID_OFFSET", "MY_INDEX",
+                                                  "INNER_COVERAGE"))  # fmt: skip
 
     def ureg(self, n: int) -> str:
         if n == URZ:
