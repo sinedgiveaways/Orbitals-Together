@@ -424,23 +424,19 @@ class MemOps:
         for f in ("UPu", "UPv"):
             if i.has(f) and i.v(f) != PT:
                 up = i.v(f)
+                # a pair written under UPu holds where UPu held then, a PLOP3 copy holds that value: both keep the
+                # version of UPu they saw (ur_or_g, ur_const_g, p_is_up), so its new value is told apart. Deleting them
+                # here refused `@UP4 ULOP3; P3 = UP4; @UP4 UMOV; UP4 = ...; @P3 TEX` (4 programs, 07/12/2026)
                 self.up_ver[up] = self.up_ver.get(up, 0) + 1
-                for n in [n for n, (_, (q, _)) in self.ur_const_g.items() if q == up]:
-                    del self.ur_const_g[n]
                 self.up_any.pop(up, None)
                 self.up_all.pop(up, None)
-                for p in [p for p, u in self.p_is_up.items() if u == up]:
-                    del self.p_is_up[p]
-                # a pair written under UPu holds where UPu held then: its new value says nothing of those lanes
-                for n in [n for n, (_, (q, _)) in self.ur_or_g.items() if q == up]:
-                    del self.ur_or_g[n]
         for out, lits in implied:   # versioned after the write: the new value of the output
             self.p_implies[(out[0], out[1], self.p_ver.get(out[0], 0))] = lits
         # PLOP3 Pu = PT & PT & UPr (table 0x80 over two true inputs): Pu holds UPr's value
         if i.op == "PLOP3" and i.has("UPr") and i.v("Pg", PT) == PT and not i.v("Pg@not", 0) \
                 and i.v("uimm8", 0) == 0x80 and i.v("Pu", PT) != PT and not i.v("UPr@not", 0) \
                 and all(i.v(f, PT) == PT and not i.v(f + "@not", 0) for f in ("Pp", "Pq")):
-            self.p_is_up[i.v("Pu")] = i.v("UPr")
+            self.p_is_up[i.v("Pu")] = (i.v("UPr"), self.up_ver.get(i.v("UPr"), 0))
         if i.op == "VOTEU" and i.sym("voteop") == "ANY" and i.v("UPu", PT) != PT and i.v("Pg", PT) == PT \
                 and not i.v("Pg@not", 0):
             self.up_any[i.v("UPu")] = (i.v("Pp", PT), i.v("Pp@not", 0))
@@ -466,7 +462,7 @@ class MemOps:
                     if i.v("UPg", PT) == PT and not i.v("UPg@not", 0):
                         combo = pair
                     else:   # @UPg: the pair only where the guard held (tex_key asks for a TEX guard implying it)
-                        guarded = (pair, (i.v("UPg"), i.v("UPg@not", 0)))
+                        guarded = (pair, (i.v("UPg"), i.v("UPg@not", 0), self.up_ver.get(i.v("UPg"), 0)))
             # R2UR URd, Ra of a handle Ra holds in every lane (unguarded): 4 tex_scr_urc_ programs of the 0.6.10 report
             # took their handle this way ("URc written by R2UR", 06/12/2026)
             if (i.op == "R2UR" and i.v("Pg", PT) == PT and not i.v("Pg@not", 0) and i.v("Pu", PT) == PT
@@ -481,11 +477,16 @@ class MemOps:
             ugd = None
             if i.op == "UMOV" and (i.v("UPg", PT) != PT or i.v("UPg@not", 0)):
                 src = next((i.v(r) for r in ("URb", "URa") if i.has(r) and i.v(r) != URZ), None)
-                ug = (i.v("UPg"), i.v("UPg@not", 0))
+                ug = (i.v("UPg"), i.v("UPg@not", 0), self.up_ver.get(i.v("UPg"), 0))
                 if src in self.ur_const:
                     ugd = ("c", (self.ur_const[src], ug))
                 elif src in self.ur_or:
                     ugd = ("o", (self.ur_or[src], ug))
+                # a word or pair written under the same guard (same version): those lanes hold it
+                elif src in self.ur_or_g and self.ur_or_g[src][1] == ug:
+                    ugd = ("o", (self.ur_or_g[src][0], ug))
+                elif src in self.ur_const_g and self.ur_const_g[src][1] == ug:
+                    ugd = ("c", (self.ur_const_g[src][0], ug))
             # @Pg R2UR of a handle Ra holds unguarded or under that guard: held for the lanes of Pg (@!P0 R2UR, @!P0 TEX)
             rgd = None
             if i.op == "R2UR" and self._cur_guard is not None and i.v("Pu", PT) == PT and i.has("Ra"):

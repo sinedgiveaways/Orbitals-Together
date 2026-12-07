@@ -28,12 +28,12 @@ class TexOps:
             # negated and either made by VOTEU.ANY from the predicate this TEX is guarded by, or copied into that
             # predicate by a PLOP3 (mem.py track_ssbo)
             if i.has(n) and i.v(n) in self.ur_or_g:
-                pair, (up, up_not) = self.ur_or_g[i.v(n)]
-                if self.up_holds(i, up, up_not):
+                pair, (up, up_not, uv) = self.ur_or_g[i.v(n)]
+                if self.up_holds(i, up, up_not, uv):
                     return self.or_key(i, pair)
             if i.has(n) and i.v(n) in self.ur_const_g:
-                (bank, byte), (up, up_not) = self.ur_const_g[i.v(n)]
-                if self.up_holds(i, up, up_not):
+                (bank, byte), (up, up_not, uv) = self.ur_const_g[i.v(n)]
+                if self.up_holds(i, up, up_not, uv):
                     return bank, byte // 4
             if i.has(n) and i.v(n) in self.ur_pg:
                 (kind, val), gv = self.ur_pg[i.v(n)]
@@ -63,27 +63,30 @@ class TexOps:
             why = f" ({self._sel_why})"   # which condition the trace stopped at, in failed-setup.tsv
         raise Unsupported(f"{i.cls}: texture handle in a register not traced to a constant bank{why}")
 
-    def implies(self, g, kind: str, p: int, neg: int) -> bool:
-        """The guard g = (P, negated) of a running lane implies the literal (kind "P" or "U", p, negated): the same guard,
-        a PLOP3 copy (p_is_up), or what a PLOP3's table says of its output (p_implies), all with current versions."""
+    def implies(self, g, kind: str, p: int, neg: int, ver: int | None = None) -> bool:
+        """The guard g = (P, negated) of a running lane implies the literal (kind "P" or "U", p, negated, at version ver:
+        the current one when None): the same guard, a PLOP3 copy (p_is_up), or what a PLOP3's table says of its output
+        (p_implies); the guard's own predicate at its current version."""
         if g is None:
             return False
-        if kind == "P" and (g[0], g[1]) == (p, neg):
+        if ver is None:
+            ver = (self.up_ver if kind == "U" else self.p_ver).get(p, 0)
+        if kind == "P" and (g[0], g[1]) == (p, neg) and ver == self.p_ver.get(p, 0):
             return True
-        if kind == "U" and g[1] == neg and self.p_is_up.get(g[0]) == p:
+        if kind == "U" and g[1] == neg and self.p_is_up.get(g[0]) == (p, ver):
             return True
-        ver = (self.up_ver if kind == "U" else self.p_ver).get(p, 0)
         return (kind, p, neg, ver) in self.p_implies.get((g[0], g[1], self.p_ver.get(g[0], 0)), ())
 
-    def up_holds(self, i: Insn, up: int, up_not: int) -> bool:
-        """A write made under the uniform guard UPup (negated: !UPup) ran for every lane of this instruction: its guard
-        implies that literal, or UPup = VOTEU.ANY Q with the guard implying Q (the vote was true where Q is), or
-        (negated) UPup = VOTEU.ALL Q with the guard implying !Q (the vote was false where Q is not)."""
+    def up_holds(self, i: Insn, up: int, up_not: int, uv: int) -> bool:
+        """A write made under the uniform guard UPup (negated: !UPup) at version uv ran for every lane of this
+        instruction: its guard implies that literal, or (UPup not written since) UPup = VOTEU.ANY Q with the guard implying
+        Q (the vote was true where Q is), or (negated) UPup = VOTEU.ALL Q with the guard implying !Q."""
         g = self.pred_of(i)
-        if self.implies(g, "U", up, up_not):
+        if self.implies(g, "U", up, up_not, uv):
             return True
         q = (self.up_all if up_not else self.up_any).get(up)
-        return q is not None and self.implies(g, "P", q[0], 1 - q[1] if up_not else q[1])
+        return (q is not None and self.up_ver.get(up, 0) == uv
+                and self.implies(g, "P", q[0], 1 - q[1] if up_not else q[1]))
 
     def ur_why(self, i: Insn, n: str) -> str:
         """What the uniform handle register of a refused texture instruction held, for failed-setup.tsv."""
@@ -91,10 +94,10 @@ class TexOps:
         g = self.pred_of(i)
         tex = "unguarded" if g is None else f"under {'!' * g[1]}P{g[0]}"
         if u in self.ur_or_g:
-            _, (up, up_not) = self.ur_or_g[u]
+            _, (up, up_not, _) = self.ur_or_g[u]
             votes = [f"VOTEU.{k} {'!' * q[1]}P{q[0]}" for k, t in (("ANY", self.up_any), ("ALL", self.up_all))
                      if (q := t.get(up)) is not None]  # fmt: skip
-            if up in self.p_is_up.values():
+            if any(v[0] == up for v in self.p_is_up.values()):
                 votes.append("PLOP3 copy")
             return f"{n} pair under {'!' * up_not}UP{up} ({', '.join(votes) or 'no vote'}), {i.op} {tex}"
         return f"{n} written by {self.ur_op.get(u, 'nothing seen')}, {i.op} {tex}"
