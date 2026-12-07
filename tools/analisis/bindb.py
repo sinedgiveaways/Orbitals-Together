@@ -72,8 +72,16 @@ def sext(v: np.ndarray, bits: int) -> np.ndarray:
 
 
 def demangle(names: list[str]) -> dict[str, str]:
-    res = subprocess.run(["c++filt"], input="\n".join(names), capture_output=True, text=True, check=True)
-    return dict(zip(names, res.stdout.split("\n"), strict=False))
+    """Readable C++ names by c++filt, else llvm-cxxfilt; without either (a player's Windows PC: the setup ships neither)
+    the names stay mangled, and the rest of the database is the same."""
+    for tool in ("c++filt", "llvm-cxxfilt"):
+        try:
+            res = subprocess.run([tool], input="\n".join(names), capture_output=True, text=True, check=True)
+        except (FileNotFoundError, subprocess.CalledProcessError):
+            continue
+        return dict(zip(names, res.stdout.split("\n"), strict=False))
+    print("bindb: no c++filt or llvm-cxxfilt: symbol names stay mangled", file=sys.stderr)
+    return {n: n for n in names}
 
 
 def owner(starts: np.ndarray, sites: np.ndarray) -> np.ndarray:
