@@ -18,7 +18,7 @@ end's regression test runs over captures instead (`tools/test/`).
 | `test_cfg.py` | Every setting the in-game menu writes to `orbitals.ini` is a key `runtime/core/base/cfg.c` reads back (#168: `HDR` was dropped as unknown) |
 | `test_defaults.py` | The memory caps a player gets with nothing set (`runtime/gfx/vk/device/vk_defaults.c`), built alone and checked on the GPUs players reported: the Radeon 660M keeps its measured caps, a large discrete GPU is not held to them (issue #31) |
 | `test_shared_fence.py` | `sm86/translate/glsl/shared_fence.py`: where the implicit shared-memory fences go along the control flow |
-| `test_uldc_guard.py` | `sm86/translate/glsl/mem.py` `uldc` and `tex.py` `tex_key`: a texture handle loaded by a guarded ULDC (`@UP4 ULDC`) is not the texture of an unguarded TEX, and is that of a TEX whose guard is a copy of UP4 |
+| `test_uldc_guard.py` | `sm86/translate/glsl/mem.py` `uldc` and `tex.py` `tex_key`: the texture a TEX takes from a handle a guarded ULDC (`@UP4 ULDC`) loaded: that of a TEX whose guard is a copy of UP4; an unguarded TEX takes it too, also where UP4 is false (a known issue, pinned; the refusal it should get is an `xfail`) |
 | `test_sts_subword.py` | `sm86/translate/glsl/mem.py` `shared_mem`: the compare-and-swap loop of an STS of 8 or 16 bits, run as Python by threads that each store a half of one word: both halves stay |
 | `test_discover.py` | Function discovery (`recomp/gen.py` `discover`) on made-up words: an ADR followed by a tail call names the function after the padding (`main+0x452f240`, 29/11/2026), a jump-table ADR is still no start |
 

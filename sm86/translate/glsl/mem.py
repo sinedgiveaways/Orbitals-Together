@@ -145,19 +145,10 @@ class MemOps:
             tmp = ", ".join(f"lw{k} = {w}" for k, w in enumerate(loads))
             return f"{{ uint {tmp}; {' '.join(f'ur{n + k} = lw{k};' for k in range(size))} }}"
         sb = size == 2 and (bank == 0 or self.SB_BANKS[0] <= bank < self.SB_BANKS[1])
-        # @UPg ULDC: the word only where UPg held (its version kept, as a guarded UMOV's, tex.py up_holds); recorded as
-        # unguarded, an unguarded TEX after `ULDC UR4, c[3][0x8]; @UP4 ULDC UR4, c[3][0x10]` took c[3][0x10] also
-        # where UP4 was false (tests/test_uldc_guard.py, 07/12/2026)
-        ug = None
-        if i.v("UPg", PT) != PT or i.v("UPg@not", 0):
-            ug = (i.v("UPg"), i.v("UPg@not", 0), self.up_ver.get(i.v("UPg"), 0))
         for k in range(size):
             self.uregs.add(n + k)
             out.append(f"ur{n + k} = {self.const(bank, addr + 4 * k, spec=not sb)};")
-            if ug is None:
-                self.ur_const[n + k] = (bank, addr + 4 * k)   # a texture handle read through URc (tex.py tex_key)
-            else:
-                self.ur_const_g[n + k] = ((bank, addr + 4 * k), ug)
+            self.ur_const[n + k] = (bank, addr + 4 * k)   # a texture handle read through URc (tex.py tex_key)
         if sb:
             # A storage buffer address: the driver keeps one per binding in bank 0. A user uniform block may hold one
             # too: Orbitals (Unreal) loads LDG/STG bases with ULDC.64 c[3][...] in 50 programs it dumped (title,
@@ -466,21 +457,12 @@ class MemOps:
             lut, c = i.v("imm8", 0), i.v("URc", URZ)
             if i.op == "ULOP3" and (lut == 0xFC or (c == URZ and lut & 0x55 == 0x54)):
                 a, b = i.v("URa", URZ), i.v("URb", URZ)
-                ug = None
-                if i.v("UPg", PT) != PT or i.v("UPg@not", 0):
-                    ug = (i.v("UPg"), i.v("UPg@not", 0), self.up_ver.get(i.v("UPg"), 0))
-
-                def word(r):   # an unguarded ULDC word, or one written under this ULOP3's own guard
-                    if r in self.ur_const:
-                        return self.ur_const[r]
-                    g = self.ur_const_g.get(r)
-                    return g[0] if g is not None and ug is not None and g[1] == ug else None
-                if word(a) is not None and word(b) is not None:
-                    pair = (word(a), word(b))
-                    if ug is None:
+                if a in self.ur_const and b in self.ur_const:
+                    pair = (self.ur_const[a], self.ur_const[b])
+                    if i.v("UPg", PT) == PT and not i.v("UPg@not", 0):
                         combo = pair
                     else:   # @UPg: the pair only where the guard held (tex_key asks for a TEX guard implying it)
-                        guarded = (pair, ug)
+                        guarded = (pair, (i.v("UPg"), i.v("UPg@not", 0), self.up_ver.get(i.v("UPg"), 0)))
             # R2UR URd, Ra of a handle Ra holds in every lane (unguarded): 4 tex_scr_urc_ programs of the 0.6.10 report
             # took their handle this way ("URc written by R2UR", 06/12/2026)
             if (i.op == "R2UR" and i.v("Pg", PT) == PT and not i.v("Pg@not", 0) and i.v("Pu", PT) == PT
