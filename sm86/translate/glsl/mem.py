@@ -494,6 +494,10 @@ class MemOps:
                     rgd = (("c", self.r_const[ra][0]), self._cur_guard)
                 elif ra in self.r_or and self.r_or[ra][1] in (None, pg):
                     rgd = (("o", self.r_or[ra][0]), self._cur_guard)
+                elif ra in self.r_sel:   # what the guarded-write history leaves for these lanes (10 programs, 07/12/2026)
+                    (val, _), = self.sel_under(self.r_sel[ra], self._cur_guard)
+                    if val[0] in ("c", "o"):
+                        rgd = (val, self._cur_guard)
             if i.op == "UMOV" and i.v("UPg", PT) == PT and not i.v("UPg@not", 0):
                 src = next((i.v(r) for r in ("URb", "URa") if i.has(r) and i.v(r) != URZ), None)
                 if src is not None and (src in self.ur_const or src in self.ur_or):

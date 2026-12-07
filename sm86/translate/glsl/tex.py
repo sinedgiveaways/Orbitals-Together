@@ -165,9 +165,19 @@ class TexOps:
         jump back over pc repeats, up to that jump, or up to a jump back into that code (nested and chained loops); any
         later write when a jump whose target is not known comes after pc (core.py gathers the jumps and writes). A write
         past the loops' end cannot come back: refusing those refused 20 programs (06/12/2026)."""
+        # a subroutine called before pc and placed after it runs before pc is reached (RET returns after the CALL):
+        # its writes come back. Counting every RET as a jump to anywhere refused 25 programs (07/12/2026).
+        for c, s in self.calls:
+            if c < pc < s:
+                e = max((r for r in self.rets if r >= s and not any(s < s2 <= r for _, s2 in self.calls)), default=None)
+                e = float("inf") if e is None else e
+                w = next((p for p in self.gpr_writes.get(h, ()) if s <= p <= e), None)
+                if w is not None:
+                    self._sel_why = f"{self.gpr_write_ops.get((h, w), '?')} at {w:#x} in a subroutine called at {c:#x}"
+                    return True
         ind = next((p for p in self.indirect_pcs if p > pc), None)
         if ind is not None:
-            end, how = float("inf"), f"indirect jump at {ind:#x}"
+            end, how = float("inf"), f"{self.indirect_ops.get(ind, 'jump')} at {ind:#x}"
         else:
             loops = [(t, j) for t, j in self.back_jumps if t <= pc < j]
             if not loops:
