@@ -28,8 +28,8 @@ def sections(dll: bytes) -> list[int]:
     pe = struct.unpack_from("<I", dll, 0x3C)[0]
     if dll[pe : pe + 4] != b"PE\0\0":
         raise SystemExit("not a PE file")
-    nsec, = struct.unpack_from("<H", dll, pe + 6)
-    opt, = struct.unpack_from("<H", dll, pe + 20)
+    (nsec,) = struct.unpack_from("<H", dll, pe + 6)
+    (opt,) = struct.unpack_from("<H", dll, pe + 20)
     first = pe + 24 + opt
     return [struct.unpack_from("<I", dll, first + 40 * k + 12)[0] for k in range(nsec)]
 
@@ -42,7 +42,7 @@ def streams(pdb: bytes) -> list[bytes]:
     ndir = (dir_bytes + bs - 1) // bs
     dir_blocks = struct.unpack_from(f"<{ndir}I", pdb, map_addr * bs)
     directory = b"".join(pdb[b * bs : (b + 1) * bs] for b in dir_blocks)[:dir_bytes]
-    n, = struct.unpack_from("<I", directory, 0)
+    (n,) = struct.unpack_from("<I", directory, 0)
     sizes = struct.unpack_from(f"<{n}I", directory, 4)
     pos, out = 4 + 4 * n, []
     for size in sizes:
@@ -61,7 +61,7 @@ def publics(pdb: bytes, secs: list[int]) -> list[tuple[int, str]]:
     st = streams(pdb)
     if len(st) < 4 or len(st[3]) < 22:
         raise SystemExit("the PDB has no DBI stream")
-    sym_stream, = struct.unpack_from("<H", st[3], 20)   # DBI header: SymRecordStream
+    (sym_stream,) = struct.unpack_from("<H", st[3], 20)  # DBI header: SymRecordStream
     rec, pos, out = st[sym_stream], 0, []
     while pos + 4 <= len(rec):
         length, kind = struct.unpack_from("<HH", rec, pos)
@@ -80,7 +80,9 @@ def main() -> None:
     ap.add_argument("--pdb", type=Path, help="default: <dll>.pdb, else <dll stem>.pdb")
     ap.add_argument("--out", type=Path, help="default: standard output")
     a = ap.parse_args()
-    pdb = a.pdb or next((p for p in (a.dll.with_name(a.dll.name + ".pdb"), a.dll.with_suffix(".pdb")) if p.is_file()), None)
+    pdb = a.pdb or next(
+        (p for p in (a.dll.with_name(a.dll.name + ".pdb"), a.dll.with_suffix(".pdb")) if p.is_file()), None
+    )
     if pdb is None or not pdb.is_file():
         raise SystemExit(f"no PDB next to {a.dll} ({a.dll.name}.pdb or {a.dll.stem}.pdb): pass --pdb")
     syms = publics(pdb.read_bytes(), sections(a.dll.read_bytes()))
