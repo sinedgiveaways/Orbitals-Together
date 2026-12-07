@@ -562,6 +562,11 @@ void pin_subgroup32(VkPipelineShaderStageCreateInfo *st, VkPipelineShaderStageRe
 }
 
 VkShaderModule make_module(const uint32_t *w, uint64_t words) {
+    // OpCapability SampleRateShading (35) on a device without the feature: an invalid module, refused here (vk_caps.c)
+    if (!vk_caps.sample_shading && declares_capability(w, words, 35)) {
+        LOG_ONCE("vk_pipeline: a shader reads the sample index and the GPU has no sampleRateShading: not built");
+        return VK_NULL_HANDLE;
+    }
     uint64_t fixed_n = 0;
     uint32_t *fixed = spirv_fixup(w, words, &fixed_n);
     if (fixed) w = fixed, words = fixed_n;

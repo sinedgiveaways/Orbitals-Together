@@ -245,6 +245,17 @@ int uses_subgroup_ops(const uint32_t *w, uint64_t words) {
     return 0;
 }
 
+// The module declares OpCapability cap (the capabilities come first: the scan stops at the first other instruction).
+int declares_capability(const uint32_t *w, uint64_t words, uint32_t cap) {
+    for (uint64_t i = 5; i < words;) {
+        uint32_t op = w[i] & 0xffff, n = w[i] >> 16;
+        if (!n || i + n > words || op != 17) return 0;
+        if (w[i + 1] == cap) return 1;
+        i += n;
+    }
+    return 0;
+}
+
 // NVN's alpha test (nvnColorStateSetAlphaTest, nvnCommandBufferSetAlphaRef): a fragment whose colour output 0 alpha
 // fails `alpha FUNC ref` is discarded. The countdown's numbers enter with blending off and the alpha test on; without
 // it their transparent texels (white, alpha 0) drew a white square (sq5, 06/11/2026). As eden-nx2 does (idea only,

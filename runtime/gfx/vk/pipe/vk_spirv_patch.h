@@ -23,3 +23,4 @@ uint32_t *spirv_fixup(const uint32_t *w, uint64_t n, uint64_t *out_n);
 uint32_t *spirv_clamp_shared(const uint32_t *w, uint64_t n, uint32_t limit, uint64_t *out_n, uint32_t *from,
                              uint32_t *to);
 int uses_subgroup_ops(const uint32_t *w, uint64_t words);
+int declares_capability(const uint32_t *w, uint64_t words, uint32_t cap);

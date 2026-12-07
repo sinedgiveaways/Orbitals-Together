@@ -66,6 +66,7 @@ typedef struct {
     VkShaderStageFlags sg_pin_stages;  // 0: no pin, stages run at the device's subgroupSize
     uint32_t cs_wide;                  // requiredSubgroupSize for game compute shaders without the pin (0: none)
     int gpl;                           // VK_EXT_graphics_pipeline_library enabled with fast linking (ORBITALS_GPL=0: off)
+    int sample_shading;                // sampleRateShading enabled: fragment shaders that read gl_SampleID (PIXLD)
     VkDriverId driver_id;              // VkPhysicalDeviceDriverProperties.driverID
 } VkCaps;
 extern VkCaps vk_caps;
