@@ -405,7 +405,7 @@ class MemOps:
         rd = i.v("Rd") if i.has("Rd") else None
         for d in self.gpr_dests(i, exact=True):
             if d != rd:
-                self.sel_write(d, [(("?", i.op), self._cur_guard)], self._cur_guard)
+                self.sel_write(d, [(("?", self.op_name(i)), self._cur_guard)], self._cur_guard)
         # up_any: a write of a predicate ends what a vote said of it (Pu/Pv, UPu/UPv are the predicate destinations;
         # 7 is PT/UPT, no write). Then VOTEU.ANY UPu, Pp records UPu <- Pp.
         implied = self.plop3_implies(i) if i.op == "PLOP3" and self.pred_of(i) is None else []
@@ -653,7 +653,15 @@ class MemOps:
     # lanes holds nothing a texture instruction can mean there (tex.py handle_alternatives)
     # lanes holding a float result: no texture meant there. TEX too (a filtered sample is a float; "lanes hold TEX", 6
     # programs, 06/12/2026), not TLD/TLD4, which may read an integer texture
-    JUNK_OPS: ClassVar[frozenset] = frozenset(("FADD", "FFMA", "FMUL", "MUFU", "FMNMX", "FRND", "F2F", "FSET", "TEX"))
+    # IPA too unless .CONSTANT: an interpolated attribute is a float; a flat one passes raw bits, a handle maybe (4
+    # programs of the 0.6.10 report held an IPA.PASS result in the lanes no handle covers, 07/12/2026)
+    JUNK_OPS: ClassVar[frozenset] = frozenset(("FADD", "FFMA", "FMUL", "MUFU", "FMNMX", "FRND", "F2F", "FSET", "TEX",
+                                               "IPA"))
+
+    @staticmethod
+    def op_name(i: Insn) -> str:
+        """The op as JUNK_OPS judges it: IPA.CONSTANT apart from the interpolating IPA."""
+        return "IPA.CONSTANT" if i.op == "IPA" and i.sym("ipaop") == "CONSTANT" else i.op
 
     @classmethod
     def gpr_dests(cls, i: Insn, exact: bool = False) -> list[int]:
@@ -791,11 +799,12 @@ class MemOps:
               and not i.v("Rc@not", 0) and self.const_operand(i) is not None and i.v("Ra", RZ) in self.r_sel):  # fmt: skip
             c = self.const_operand(i)
             for val, sg in self.sel_under(self.r_sel[i.v("Ra")], gv):
-                entries.append(((("o", (val[1], c)), sg) if val[0] == "c" else (("?", i.op, self.write_desc(i, gv)), sg)))
+                entries.append(((("o", (val[1], c)), sg) if val[0] == "c" else (("?", self.op_name(i), self.write_desc(i, gv)), sg)))
         elif src is not None and src in self.r_sel:
             entries = self.sel_under(self.r_sel[src], gv)
         if not entries:
-            entries = [(("?", i.op) if i.op in self.JUNK_OPS else ("?", i.op, self.write_desc(i, gv)), gv)]
+            op = self.op_name(i)
+            entries = [(("?", op) if op in self.JUNK_OPS else ("?", op, self.write_desc(i, gv)), gv)]
         self.sel_write(n, entries, gv)
 
     def sel_write(self, n: int, entries: list, gv) -> None:
