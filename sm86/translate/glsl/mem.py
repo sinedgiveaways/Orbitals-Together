@@ -701,15 +701,25 @@ class MemOps:
         return res
 
     def reg_desc(self, r: int, gv) -> str:
-        """What register r holds for the lanes of guard gv, in a word, for refusal messages (failed-setup.tsv)."""
+        """What register r holds for the lanes of guard gv, in a word, for refusal messages (failed-setup.tsv).
+        sel_under gives one entry under a guard but the whole history when gv is None: none, one, or several. Several
+        are not resolved here, the message says "N possible writes" (unpacking one entry raised ValueError, which
+        translate.py records as an error of the program, in ce3d174)."""
         if r == RZ:
             return "RZ"
+        # the history first: r_const and r_or keep only the latest write and its guard (a ladder read "pair under !P4"
+        # for the lanes of P4 too)
+        if r in self.r_sel:
+            entries = self.sel_under(self.r_sel[r], gv)
+            if not entries:
+                return "no write seen"
+            if len(entries) > 1:
+                return f"{len(entries)} possible writes"
+            val = entries[0][0]
+            return {"c": "word", "o": "pair"}.get(val[0]) or str(val[1])
         if r in self.r_const or r in self.r_or:
             t = self.r_const.get(r) or self.r_or.get(r)
             return ("word" if r in self.r_const else "pair") + ("" if t[1] is None else f" under {'!' * t[1][1]}P{t[1][0]}")
-        if r in self.r_sel:
-            (val, _), = self.sel_under(self.r_sel[r], gv)
-            return {"c": "word", "o": "pair"}.get(val[0]) or str(val[1])
         return "no write seen"
 
     def write_desc(self, i: Insn, gv) -> str:
