@@ -478,7 +478,7 @@ def translate(
     b = Builder(sph, stage)
     insns = inline_single_call(insns)
     for i in insns:   # the writes and jumps of the whole program (tex.py loop_reaches)
-        if i.op not in b.JUNK_OPS:
+        if b.op_name(i) not in b.JUNK_OPS:
             for d in b.gpr_dests(i):
                 b.gpr_writes.setdefault(d, []).append(i.pc)
                 b.gpr_write_ops[(d, i.pc)] = i.op
