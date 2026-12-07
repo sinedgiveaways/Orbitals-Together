@@ -26,6 +26,10 @@
 #define ORBITALS_READBACK_PROBE_PAGE_SLOT 0x110
 #define ORBITALS_READBACK_PROBE_LIMIT 24
 
+#define ORBITALS_NATIVE_OODLE_PAGE_SLOT 0x118   // native-oodle: sdk/fs/oodle_native.c
+void oodle_native_call(Cpu *c);
+void oodle_native_init(int verify);
+
 // vk_exec_bind.c, vk_mem_wback.c, vk_mem_capture.c (gfx/vk/device/vk.h)
 int vk_unsized_written_find(int kind, uint64_t addr, uint64_t size, uint64_t *baddr, uint64_t *bsize, uint64_t *submit,
                             uint64_t *key, int *stage);
@@ -234,6 +238,17 @@ void rt_patches_init(void) {
     const RtGame *g = rt_game();
     const char *trace_entries = cfg_get("ORBITALS_TRACE_RECORD_SOURCE");
     g_orbitals_entry_probe = trace_entries && *trace_entries && strcmp(trace_entries, "0") != 0;
+    // ORBITALS_OODLE_VERIFY=1: decode every eligible block with both the game's Oodle and ooz, give the game the
+    // original's output, log the first difference (sdk/fs/oodle_native.c). It needs the native-oodle set, so it turns
+    // it on.
+    const char *ov = cfg_get("ORBITALS_OODLE_VERIFY");
+    int oodle_verify = ov && *ov && strcmp(ov, "0") != 0, oodle_set = -1;
+    oodle_native_init(oodle_verify);
+    for (int i = 0; i < g->npatch_sets; i++)
+        if (!strcmp(g->patch_sets[i].name, "native-oodle")) oodle_set = i;
+    const char *on = cfg_get("ORBITALS_PATCH_NATIVE_OODLE");   // the native-oodle set's switch (default 0)
+    if (oodle_set < 0 && (oodle_verify || (on && *on && strcmp(on, "0") != 0)))
+        rt_log("patches: native Oodle asked for, but the game code has no native-oodle set: run the setup again");
     if (!g->npatch_sets) return;
     if (!plat_mem_commit(g->patch_page, 0x1000))
         rt_fatal("patches: cannot commit the patch page at %#llx", (unsigned long long)g->patch_page);
@@ -245,6 +260,7 @@ void rt_patches_init(void) {
         const char *e = cfg_get(s->env);
         // a set with a row in the settings table takes its default from there; the generated default serves the rest
         g->patch_on[i] = (uint8_t)(cfg_meta(s->env) ? cfg_bool(s->env) : e && *e ? strcmp(e, "0") != 0 : s->on);
+        if (i == oodle_set && oodle_verify) g->patch_on[i] = 1;
         n += (size_t)snprintf(list + n, sizeof list - n, "%s%s %s", i ? ", " : "", s->name, g->patch_on[i] ? "on" : "off");
         if (n >= sizeof list) n = sizeof list - 1;
     }
@@ -253,7 +269,8 @@ void rt_patches_init(void) {
 
 // The host entry points on the patch page, before the dispatch table is built (hostfn.c).
 // The vcall probe at main+0x1d761cc uses slot +0x100; the record-source probe at
-// main+0x17505b8/+0x17505e0 uses slot +0x108; the readback probe at main+0x1583df0 slot +0x110.
+// main+0x17505b8/+0x17505e0 uses slot +0x108; the readback probe at main+0x1583df0 slot +0x110; the native Oodle calls
+// at main+0x4823c/+0x482b4 slot +0x118.
 void rt_patch_hosts(void) {
     const RtGame *g = rt_game();
     // The page is in main's data, mapped once ldr_load placed the modules. Probes that seal the host functions without
@@ -266,6 +283,7 @@ void rt_patch_hosts(void) {
     ST64(g->patch_page + ORBITALS_RECORD_SOURCE_PROBE_PAGE_SLOT, record_probe);
     uint64_t readback_probe = hostfn_register("orbitals_readback_probe", orbitals_readback_probe);
     ST64(g->patch_page + ORBITALS_READBACK_PROBE_PAGE_SLOT, readback_probe);
+    ST64(g->patch_page + ORBITALS_NATIVE_OODLE_PAGE_SLOT, hostfn_register("orbitals_native_oodle", oodle_native_call));
 }
 
 void rt_patch_switch(int set, int on) {

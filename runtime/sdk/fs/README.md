@@ -9,4 +9,5 @@ Files, saves and RomFS, and the RomFS overlay with the internal resolution.
 | `nup.c`, `nup.h` | `.nup` packages: the table of contents, and each file in place or zstd-decompressed whole |
 | `nx.cpp` | `.nx` packages (NXFormat) through its reader (`third_party/nxformat`): any range of a file, decoding only its blocks |
 | `pack_unpack.c` | `mkw --unpack PACKAGE DEST [PREFIX...]`: a package's files written out, for the setup (exefs, the shader archives, a copied RomFS) |
+| `oodle_native.c` | Native Oodle (patch set `native-oodle`, `ORBITALS_PATCH_NATIVE_OODLE`, off by default): the game's two `OodleLZ_Decompress` calls decode a 64 KiB Kraken block with ooz, everything else with the game's decoder; `ORBITALS_OODLE_VERIFY=1` runs both and compares; counters in the log |
 | `oodle_batch.c` | `orbitals-together --oodle-batch IN OUT`: Oodle streams (the IoStore's blocks and shader groups) decompressed in a batch with ooz (`third_party/ooz`), for `tools/shaders/iostore.py` |

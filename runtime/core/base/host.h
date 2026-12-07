@@ -228,6 +228,7 @@ void impcensus_hit(uint64_t addr, uint64_t lr);            // from fnprof_hit (i
 void impcensus_write(void);                                // the census file, at exit (prof_write)
 extern volatile int impcensus_on;
 void hostfn_time_report(uint64_t frame);                   // ORBITALS_HOST_TIME=1: host functions by time, every 600 presents
+void oodle_native_frame(void);                             // native Oodle counters, at most once a second (oodle_native.c)
 void hostfn_time_window(uint64_t frame);                   // the same since the last report, now
 uint64_t ldr_symbol(const char *name);                     // exported definition, 0 if none
 uint64_t ldr_plt_stub(const char *module, const char *name); // PLT stub whose GOT slot holds name, 0 if none

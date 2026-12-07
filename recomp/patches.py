@@ -5,6 +5,8 @@ Lifted code cannot be byte-patched when the game runs, so a patch is applied whe
 
   set  <name> <env> <default>               a patch set: a run-time switch <env>=0/1, <default> when it is unset
   site <set> <module> <address> <original> <replacement> [<replacement> ...]
+  build <module> <build id>                 the module's NSO build id (hex, a prefix of it is enough): the generator
+                                            stops on another build before it reads a site
 
   spin <module> <head> <back-edge> [<back-edge> ...]
 
@@ -15,8 +17,9 @@ of the 2 MiB-aligned module slot free); the runtime commits it and owns its cont
 
 The replacement words are lifted at the site's address in place of the original instruction, and the generated C reads
 `if (rt_patch_on[<set>]) { replacement } else { original }`: one byte load and a branch per executed site. Replacement
-words must not branch except a final `bl` (lifted with the site's return address); the original must not be a branch
-other than `bl`. So the function's control flow, labels and jump tables are the original's. The generator writes
+words must not branch except a final `bl` (lifted with the site's return address), or a final `blr` when the original
+is a `bl` (a call through a register with the same return address: a host function stored on the patch page); the
+original must not be a branch other than `bl`. So the function's control flow, labels and jump tables are the original's. The generator writes
 patches.h (set names, switches, the page address) next to layout.h for the runtime.
 
 A `spin` line names a spin wait found by tools/spin_waits.py: a loop with head <head> that only another thread can end,
@@ -53,6 +56,7 @@ class Table:
         self.spans = spans or {}   # {module: {offset: (set index, [words])}}
         self.sources = {}          # {(module, offset): mod name or "table"}: who patched the site
         self.image = []            # [(module, offset, bytes)]: enabled code mods' bytes, lifted in place (load_image)
+        self.builds = {}           # {module: build id prefix, hex}: the build the sites were read from (`build`)
 
     def spins_for(self, name, base):
         """{absolute back-edge address: absolute head address}."""
@@ -74,7 +78,7 @@ class Table:
 
 def load(path, mods):
     """Table from a patch file; mods is layout() output [(name, base, size)]."""
-    sets, index, sites, spins, spans, sources = [], {}, {}, {}, {}, {}
+    sets, index, sites, spins, spans, sources, builds = [], {}, {}, {}, {}, {}, {}
     bases = {n: (b, s) for n, b, s in mods}
     for no, raw in enumerate(Path(path).read_text().splitlines(), 1):
         f = raw.split('#', 1)[0].split()
@@ -128,6 +132,16 @@ def load(path, mods):
                     raise PatchError(f'{where}: {f[2]}+{o:#x} is both a site and in a span')
             mod[off] = (index[f[1]], words)
             sources[(f[2], off)] = 'table'
+        elif f[0] == 'build' and len(f) == 3:
+            if f[1] not in bases:
+                raise PatchError(f'{where}: module {f[1]} not in the layout')
+            if f[1] in builds:
+                raise PatchError(f'{where}: build of {f[1]} given twice')
+            try:
+                bytes.fromhex(f[2])
+            except ValueError:
+                raise PatchError(f'{where}: build id {f[2]} is not hex')
+            builds[f[1]] = f[2].lower()
         elif f[0] == 'spin' and len(f) >= 4:
             if f[1] not in bases:
                 raise PatchError(f'{where}: module {f[1]} not in the layout')
@@ -146,6 +160,7 @@ def load(path, mods):
         raise PatchError(f'no room for the patch page after main ({page:#x})')
     table = Table(sets, sites, page, spins, spans)
     table.sources = sources
+    table.builds = builds
     return table
 
 
@@ -253,7 +268,13 @@ def load_mods(table, mods_dir, bases):
 
 
 def check(table, mod, name):
-    """Stops on a site whose original word differs from the module's."""
+    """Stops on a module of another build than the table's (`build`), and on a site whose original word differs from
+    the module's."""
+    want = table.builds.get(name)
+    if want is not None:
+        have = mod.nso.build_id
+        if not have.startswith(want):
+            raise PatchError(f'{name}: build id {have}, the patch table is for {want}')
     for off, (_, _, want) in table.sites.get(name, {}).items():
         a = mod.base + off
         if not mod.in_text(a):

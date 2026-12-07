@@ -80,12 +80,27 @@
 #       ldr x6, [x6, #0x110]                          ; the probe
 #   main+0x1583df4: d61f00c0  br x6                   ; unchanged: jumps to the probe, which calls the lock
 # Words read from the 25/11 minidump's guest memory and decoded with Capstone.
+#
+# native-oodle: the two calls of OodleLZ_Decompress (main+0x6620370, statically linked: no symbol, no GOT entry) in
+# Unreal's IoStore block decoder go to a host function (runtime/sdk/fs/oodle_native.c) that decodes the common case
+# with ooz and calls the game's own decoder, with its 14 arguments untouched, for everything else. Off by default
+# until a run shows identical output (ORBITALS_OODLE_VERIFY=1) and a gain of at least 100 ms on the load pause.
+#   main+0x4823c: 9597604d  bl 0x7006620370          ; replaced with:
+#   main+0x482b4: 9597602f  bl 0x7006620370          ; replaced with:
+#       adrp x16, patch_page
+#       ldr  x16, [x16, #0x118]                       ; f9408e10: the host function
+#       blr  x16                                      ; d63f0200: same return address as the bl
+# x16 is free there: the original callee may clobber it (AAPCS64 IP0). Words read from exefs/main of build
+# d6efcc0a51c1c792e1a83d986077ce97 and decoded with Capstone; main+0x14f7160, upstream, is the loading job.
 
 set  rec-null-guard     ORBITALS_PATCH_REC_NULL_GUARD  1
 set  rec-null-guard-vector ORBITALS_PATCH_REC_NULL_GUARD_VECTOR 1
 set  orbitals-vcall-probe ORBITALS_TRACE_VCALL          1
 set  orbitals-record-source-probe ORBITALS_TRACE_RECORD_SOURCE 1
 set  orbitals-readback-probe ORBITALS_TRACE_READBACK 1
+set  native-oodle        ORBITALS_PATCH_NATIVE_OODLE    0
+
+build main d6efcc0a51c1c792e1a83d986077ce97
 
 site rec-null-guard main 0x175a030 b9405f29 cb0903ed aa0901ad d37ffdad d10005ad d101736e 8a2d0330 8a0d01d1 aa100239 b9405f29
 site rec-null-guard-vector main 0x175dbec f9400008 f9400008 cb0803ee aa0801ce d37ffdce d10005ce @page:x15 8a0e01ef aa0f0108
@@ -93,3 +108,5 @@ site orbitals-vcall-probe main 0x1d761cc f9400508 f9400510 @page:x8 f9408108
 site orbitals-record-source-probe main 0x17505b8 f9400508 f9400510 @page:x8 f9408508
 site orbitals-record-source-probe main 0x17505e0 f9400508 f9400510 @page:x8 f9408508
 site orbitals-readback-probe main 0x1583df0 f9408106 f9408110 @page:x6 f94088c6
+site native-oodle main 0x4823c 9597604d @page:x16 f9408e10 d63f0200
+site native-oodle main 0x482b4 9597602f @page:x16 f9408e10 d63f0200
