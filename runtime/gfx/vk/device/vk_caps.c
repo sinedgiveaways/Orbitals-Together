@@ -37,6 +37,10 @@ void vk_caps_features(VkPhysicalDeviceFeatures *f) {
     f64_supported = f->shaderFloat64;
     if (env_u32("ORBITALS_VK_NO_FLOAT64", 0)) f->shaderFloat64 = VK_FALSE;
     vk_caps.float64 = f->shaderFloat64;
+    // gl_SampleID (the translator's PIXLD.MY_INDEX, sm86/translate/glsl/thread.py) needs SampleRateShading. Desktop
+    // GPUs have it; without it only the modules that declare it are refused (vk_pipeline.c make_module), not the GPU.
+    vk_caps.sample_shading = f->sampleRateShading;
+    if (!f->sampleRateShading) rt_log("vk: no sampleRateShading: fragment shaders that read the sample index are not built");
 }
 
 int vk_caps_gpl(const VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT *f,
