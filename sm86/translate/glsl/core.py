@@ -104,6 +104,9 @@ class Builder(AluOps, MemOps, TexOps, ThreadOps, GeomOps):
         self.gpr_write_ops: dict[tuple[int, int], str] = {}   # (register, pc) -> op, for the refusal's reason
         self.back_jumps: list[tuple[int, int]] = []
         self.indirect_pcs: list[int] = []
+        self.indirect_ops: dict[int, str] = {}
+        self.calls: list[tuple[int, int]] = []   # (pc, target) of each CALL; pcs of the RETs (tex.py loop_reaches)
+        self.rets: list[int] = []
         # a uniform register a guarded UMOV copied one ULDC word into: (bank, byte), (UPg, negated), as ur_or_g for pairs;
         # one a guarded R2UR copied a handle into: (("c", (bank, byte)) | ("o", pair)), (Pg, negated, version)
         self.ur_const_g: dict[int, tuple] = {}
@@ -483,8 +486,13 @@ def translate(
             t = i.pc + 16 + 4 * i.sv("sImm" if i.op == "BRA" else "Sa")
             if t <= i.pc:
                 b.back_jumps.append((t, i.pc))
-        elif i.op in ("BRA", "CALL", "BRX", "BRXU", "JMX", "JMXU", "JMP", "RET"):
+            if i.op == "CALL":
+                b.calls.append((i.pc, t))
+        elif i.op == "RET":
+            b.rets.append(i.pc)
+        elif i.op in ("BRA", "CALL", "BRX", "BRXU", "JMX", "JMXU", "JMP"):
             b.indirect_pcs.append(i.pc)
+            b.indirect_ops[i.pc] = i.op
     fence_pcs = shared_load_fences(insns, brx_targets(insns, c1)) if any(i.op in ("BRX", "BRXU") for i in insns) else shared_load_fences(insns)
     writes = [i for i in insns if i.op == "ISBEWR"]
     # a VS header with payload writes only (no per-vertex SKEW writes, no index bytes) is a task program
