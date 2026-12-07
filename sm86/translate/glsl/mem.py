@@ -311,6 +311,11 @@ class MemOps:
             out += ["uint gld(uint lo, uint hi, uint k) {", "    int s; uint w = gfind(lo, hi, s), v = 0u;",
                     f"    {ld}", "    return v;", "}"]  # fmt: skip
         for op in sorted(self.gsearch_atom):
+            if op == "CAS":   # compare c, store v when equal (atom_global)
+                at = pick.replace("{X(", "o = atomicCompSwap(").replace(")}", ".d[w >> 2], c, v);")
+                out += ["uint gatm_CAS(uint lo, uint hi, uint c, uint v) {", "    int s; uint w = gfind(lo, hi, s), o = 0u;",
+                        f"    {at}", "    return o;", "}"]  # fmt: skip
+                continue
             at = pick.replace("{X(", "o = " + self.ATOM[op] + "(").replace(")}", ".d[w >> 2], v);")
             out += [f"uint gatm_{op}(uint lo, uint hi, uint v) {{", "    int s; uint w = gfind(lo, hi, s), o = 0u;",
                     f"    {at}", "    return o;", "}"]  # fmt: skip
@@ -325,10 +330,19 @@ class MemOps:
 
     def atom_global(self, i: Insn) -> str:
         """ATOMG / RED on a storage buffer word: GLSL atomics on its uint array, 32-bit unsigned or ADD/EXCH of any
-        32-bit kind (signed MIN/MAX would need an int view: not handled). RED keeps no result."""
+        32-bit kind (signed MIN/MAX would need an int view: not handled). RED keeps no result.
+        ATOMG.CAS (class atomg_cas_, no op field): Rd = the old word, replaced by Rc when it equals Rb (compare in Rb, data
+        in Rc: Mesa NAK's OpAtom encoding, src/nouveau/compiler/nak/sm70_encode.rs, MIT); 32-bit only. Unreal's spin
+        locks take it (compare 0, then test the old value: 3 Orbitals compute programs, 07/12/2026)."""
         op, sz = i.sym("op"), i.sym("sz")
-        if op not in self.ATOM or sz not in ("U32", "32", "S32") or (sz == "S32" and op in ("MIN", "MAX")):
+        cas = "atomg_cas" in i.cls
+        if cas:
+            op = "CAS"
+            if sz not in ("U32", "32", "S32"):
+                raise Unsupported(f"{i.op}.CAS.{sz}")
+        elif op not in self.ATOM or sz not in ("U32", "32", "S32") or (sz == "S32" and op in ("MIN", "MAX")):
             raise Unsupported(f"{i.op}.{op}.{sz}")
+        vals = f"{self.src_u(i, 'b')}, {self.src_u(i, 'c')}" if cas else self.src_u(i, "b")
         if i.has("Pu") and i.v("Pu") != PT:
             raise Unsupported(f"{i.op} with predicate out")
         try:
@@ -342,14 +356,15 @@ class MemOps:
             self.regs.update((ra, ra + 1))
             self.gsearch_atom.add(op)
             addr = f"uint gc, gl = uaddCarry(r{ra}, {off:#x}u, gc), gh = r{ra + 1} + gc;"
-            call = f"gatm_{op}(gl, gh, {self.src_u(i, 'b')})"
+            call = f"gatm_{op}(gl, gh, {vals})"
             if i.op == "RED" or i.v("Rd", RZ) == RZ:
                 return f"{{ {addr} {call}; }}"
             n = i.v("Rd")
             self.regs.add(n)
             return f"{{ {addr} r{n} = {call}; }}"
         self.ssbos_written.add(slot)
-        e = f"{self.ATOM[op]}(sb{slot:x}.d[{rel} >> 2], {self.src_u(i, 'b')})"
+        fn = "atomicCompSwap" if cas else self.ATOM[op]
+        e = f"{fn}(sb{slot:x}.d[{rel} >> 2], {vals})"
         return f"{e};" if i.op == "RED" else self.dst(i, e)
 
     def atoms(self, i: Insn) -> str:
@@ -912,13 +927,34 @@ class MemOps:
     def local_mem(self, i: Insn) -> str:
         """LDL/STL: thread-private memory (register spills, indexed arrays) as a uint array of the size the SPH gives
         (word 1, low 24 bits: 0x10-0x200 bytes in the 22 programs that use it, 31/10/2026, each at least the furthest
-        constant access). Byte address Ra + offset; a register index is clamped to the array."""
-        words = {"32": 1, "64": 2, "128": 4}.get(i.sym("sz"))
+        constant access). Byte address Ra + offset; a register index is clamped to the array. 8 and 16 bits: the byte or
+        halfword of the word holding it, zero- or sign-extended for LDL; STL replaces only those bits (the memory is the
+        thread's own: no other invocation writes the rest). STL.S16 in 1 Orbitals pixel program, 07/12/2026."""
+        sub = {"U8": (8, False), "S8": (8, True), "U16": (16, False), "S16": (16, True)}.get(i.sym("sz"))
+        words = {"32": 1, "64": 2, "128": 4}.get(i.sym("sz"), 1 if sub else None)
         if words is None:
             raise Unsupported(f"{i.op}.{i.sym('sz')}")
         off = i.sv("Ra_offset") if "sImm" in i.cls else i.v("Ra_offset")
-        self.lmem_bytes = max(self.lmem_bytes, off + 4 * words, 4)
+        self.lmem_bytes = max(self.lmem_bytes, (off & ~3) + 4 * words, 4)
         ra, out = i.v("Ra"), []
+        if sub:
+            bits, signed = sub
+            if ra == RZ:
+                w, sh = f"lmem[{off // 4}]", f"{(off & 3) * 8}"
+            else:
+                ad = f"({self.src_u(i, 'a')} + {off & 0xFFFFFFFF:#x}u)"
+                w, sh = f"lmem[min({ad} >> 2, LMEM_WORDS - 1u)]", f"int(({ad} & 3u) * 8u)"
+            if i.op == "LDL":
+                n = i.v("Rd")
+                if n == RZ:
+                    return ""
+                self.regs.add(n)
+                v = f"uint(bitfieldExtract(int({w}), {sh}, {bits}))" if signed else f"bitfieldExtract({w}, {sh}, {bits})"
+                return f"r{n} = {v};"
+            n = i.v("Rb")
+            if n != RZ:
+                self.regs.add(n)
+            return f"{w} = bitfieldInsert({w}, {reg(n)}, {sh}, {bits});"
         for k in range(words):
             if ra == RZ:
                 w = f"lmem[{off // 4 + k}]"

@@ -457,6 +457,41 @@ def brx_targets(insns: list[Insn], c1: bytes) -> set[int]:
     return found
 
 
+def reachable_pcs(insns: list[Insn], brx: set[int] | None = None) -> set[int] | None:
+    """The pcs control can reach from the entry, or None (every one) when a computed jump makes the targets unknown:
+    JMX, JMXU, JMP, or a BRX / BRXU without brx, its resolved targets (brx_targets). Successors: BRA and CALL targets,
+    every brx target from a BRX, and the next instruction unless the instruction is an unconditional BRA, BRX, EXIT or
+    RET (a RET goes back to after its CALL, which the CALL already reaches).
+    Why: a program's own constants (c[1], a BRX's jump table) follow its code and the NOP padding in the blob, and the
+    decoder reads them as instructions: an "FLO with a predicate" there refused 2 programs whose code has none
+    (184208de6f14763f's table 0x300 0x490 0x600 ..., 07/12/2026)."""
+    if any(i.op in ("JMX", "JMXU", "JMP") for i in insns):
+        return None
+    if brx is None and any(i.op in ("BRX", "BRXU") for i in insns):
+        return None
+    index = {i.pc: k for k, i in enumerate(insns)}
+    seen, todo = set(), [0] if insns else []
+    while todo:
+        k = todo.pop()
+        if k in seen or k >= len(insns):
+            continue
+        seen.add(k)
+        i = insns[k]
+        if i.op == "BRA":
+            t = index.get(i.pc + 16 + 4 * i.sv("sImm"))
+            if t is not None:
+                todo.append(t)
+        elif i.op == "CALL":
+            t = index.get(i.pc + 16 + 4 * i.sv("Sa"))
+            if t is not None:
+                todo.append(t)
+        elif i.op in ("BRX", "BRXU"):
+            todo.extend(index[t] for t in brx or () if t in index)
+        if not (i.op in ("BRA", "BRX", "BRXU", "EXIT", "RET") and subroutines._plain(i)):
+            todo.append(k + 1)
+    return {insns[k].pc for k in seen}
+
+
 def compute_shape(control: bytes) -> tuple[int, int, int, int]:
     """Workgroup size (x, y, z) and shared memory bytes of a compute program: words 0x58-0x64 of its 0xd8-byte NVN2
     control section (measured 31/10/2026 over the 728 compute stages: sizes 64x1x1, 32x1x1, 8x8x1, 4x4x4..., and no
@@ -537,6 +572,9 @@ def translate(
         for k, i in enumerate(insns)
     )
     index = {i.pc: k for k, i in enumerate(insns)}
+    # a BRX's targets when its jump table was found (brx_targets gives every pc when it was not)
+    brx = brx_targets(insns, c1) if any(i.op in ("BRX", "BRXU") for i in insns) else set()
+    reach = reachable_pcs(insns, brx if brx != {i.pc for i in insns} else None)
     for i in insns:
         if i.pc in targets:
             body.append(f"    case {i.pc}u:")
@@ -596,7 +634,13 @@ def translate(
                     structurable = False  # into the middle of nothing known
         else:
             b.fold_new.clear()
-            stmt = b.insn(i)
+            try:
+                stmt = b.insn(i)
+            except Unsupported:
+                # a form the translator lacks where control never goes (data after the padding): nothing to run
+                if reach is None or i.pc in reach:
+                    raise
+                stmt = ""
             if i.pc in fence_pcs:
                 stmt = "groupMemoryBarrier(); " + stmt
             b.track_ssbo(i)

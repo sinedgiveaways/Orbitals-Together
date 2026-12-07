@@ -318,10 +318,18 @@ class TexOps:
         return f"{op}({img}, {vec}, {reg(b)});"
 
     def suatom(self, i: Insn) -> str:
-        """SUATOM: SURED that also writes the texel's old value to Rd (Ryujinx SuAtom), 32-bit only."""
+        """SUATOM: SURED that also writes the texel's old value to Rd (Ryujinx SuAtom), 32-bit only. .EXCH is
+        imageAtomicExchange (Ryujinx SuatomOp.Exchange): 4 Orbitals compute programs, on a 1D buffer image, 07/12/2026."""
         if i.v("Pu", PT) != PT:
             raise Unsupported("SUATOM with predicate out")
-        call = self.sured(i).removesuffix(";")
+        if i.sym("op") == "EXCH" and i.sym("sz") in ("32", "U32"):
+            img, vec, _ = self.image(i)
+            b = i.v("Rb")
+            if b != RZ:
+                self.regs.add(b)
+            call = f"imageAtomicExchange({img}, {vec}, {reg(b)})"
+        else:
+            call = self.sured(i).removesuffix(";")
         d = i.v("Rd")
         if d == RZ:
             return f"{call};"
@@ -513,10 +521,16 @@ class TexOps:
     def tld(self, i: Insn) -> str:
         """TLD (texelFetch): integer coordinates and array index, same register packing as TEX; .LZ lod 0, .LL lod
         in group 1. .MS: the sample index last in group 1 (Mesa NAK nak_nir_lower_tex.c:377-378), on a 2D or 2D array
-        multisample texture, whose fetch takes the sample instead of a lod. Offsets are not handled."""
+        multisample texture, whose fetch takes the sample instead of a lod. .AOFFI with .LZ and no .MS: the packed
+        offsets (4-bit signed per axis, as TEX's) are the only source of group 1, and texelFetch takes them added to
+        the coordinates (GLSL's texelFetchOffset wants constants); with a lod or a sample index their order in group 1
+        is not checked, so those stay refused. 1 Orbitals pixel program, 3 fetches around one texel, 07/12/2026."""
         dim = i.sym("paramA")
         ms = i.sym("ms") == "MS"
-        if dim not in self.DIMS or i.sym("aoffi") == "AOFFI" or "Cube" in self.DIMS[dim][0] or (ms and "2D" not in dim):
+        aoffi = i.sym("aoffi") == "AOFFI"
+        if aoffi and (ms or i.sym("lodlc") != "LZ"):
+            raise Unsupported(f"TLD {dim} {i.sym('ms')} {i.sym('aoffi')} {i.sym('lodlc')}")
+        if dim not in self.DIMS or "Cube" in self.DIMS[dim][0] or (ms and "2D" not in dim):
             raise Unsupported(f"TLD {dim} {i.sym('ms')} {i.sym('aoffi')}")
         name, ncoord, is_array = self.DIMS[dim]
         lod = i.sym("lodlc")
@@ -525,7 +539,7 @@ class TexOps:
             if lod == "LL":
                 raise Unsupported("TLD.MS with a lod")
         g0 = (["idx"] if is_array else []) + [f"c{k}" for k in range(ncoord)]
-        g1 = (["lod"] if lod == "LL" else []) + (["ms"] if ms else [])
+        g1 = (["lod"] if lod == "LL" else []) + (["off"] if aoffi else []) + (["ms"] if ms else [])
         a, b = i.v("Ra"), i.v("Rb")
         if i.sym("scr") == "SCR":
             seq = g0 + g1
@@ -535,9 +549,10 @@ class TexOps:
         else:
             regs = {n: a + k for k, n in enumerate(g0)} | {n: b + k for k, n in enumerate(g1)}
         self.regs.update(r for r in regs.values() if r != RZ)
-        ints = [f"int({reg(regs[f'c{k}'])})" for k in range(ncoord)] + (
-            [f"int({reg(regs['idx'])})"] if is_array else []
-        )
+        ints = [f"int({reg(regs[f'c{k}'])})" for k in range(ncoord)]
+        if aoffi:
+            ints = [f"({v} + bitfieldExtract(int({reg(regs['off'])}), {4 * k}, 4))" for k, v in enumerate(ints)]
+        ints += [f"int({reg(regs['idx'])})"] if is_array else []
         vec = ints[0] if len(ints) == 1 else f"ivec{len(ints)}({', '.join(ints)})"
         key = self.tex_key(i)
         self.set_tex(key, f"sampler{name}", keep=True)

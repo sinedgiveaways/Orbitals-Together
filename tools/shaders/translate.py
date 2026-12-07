@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT / "sm86/translate"))
 sys.path.insert(0, str(ROOT / "tools/shaders"))
 
 import glsl
-from extract import sph_stage, trim
+from extract import constants, sph_stage, trim
 from program import Decoder
 from shaderc_lib import Shaderc
 
@@ -71,7 +71,8 @@ COMPILER_VERDICTS = ("glslc:", "spirv-val:")  # compile_check's failures, as opp
 def work(job: tuple[str, str, str, str, bool, str]) -> tuple[str, str]:
     """(sha1, 'ok' or the reason it failed)."""
     sha, stage, shaders, out, full, th = job
-    code = trim(Path(shaders, f"{sha}.code").read_bytes(), stage)  # a no-op on extract.py's output; cuts dumps
+    blob = Path(shaders, f"{sha}.code").read_bytes()
+    code = trim(blob, stage)  # a no-op on extract.py's output; cuts dumps
     # File name = the key the runtime computes (runtime/gfx/nvn/procs/nvn2.c nvn2_program_key): sha256 of the 0xd8-byte
     # control section and the code as extract.py cut it.
     ctl = Path(shaders, f"{sha}.ctl").read_bytes()
@@ -88,10 +89,12 @@ def work(job: tuple[str, str, str, str, bool, str]) -> tuple[str, str]:
             or (why != "ok" and not why.startswith(COMPILER_VERDICTS))
         ):
             return sha, why
-    c1 = Path(shaders, f"{sha}.c1")
-    why, glsl_sum = translate_one(
-        sha, stage, code, key, out, full, ctl, c1.read_bytes() if c1.exists() else b"", prev_sum
-    )
+    # the program's own constants (c[1], a BRX's jump table): extract.py's <sha1>.c1, or, for a dumped program (the
+    # setup's IoStore programs, the runtime's dumps), where the control section says they are in the untrimmed blob.
+    # Without them every pc of a BRX program was a target (07/12/2026: 354 of the 23 432 programs have constants)
+    c1p = Path(shaders, f"{sha}.c1")
+    c1 = c1p.read_bytes() if c1p.exists() else constants(ctl, blob)
+    why, glsl_sum = translate_one(sha, stage, code, key, out, full, ctl, c1, prev_sum)
     done.write_text(f"{th}\n{why}\n{glsl_sum}")
     return sha, why
 
