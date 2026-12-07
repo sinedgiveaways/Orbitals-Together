@@ -335,11 +335,59 @@ static int thaw_fault(uint64_t a) {
     return st == PLAT_PROT_RW;
 }
 
+// ---- commit map: one bit per page of the heap (HEAP_CAP from its base) and of the alias region, set by commit() and
+// cleared by decommit(), which are the only commits and decommits there. The lazy commit (lazy_fault,
+// owned_commit_locked) reads it instead of asking Windows: a VirtualQuery per fault, and one per run of a 2 MiB chunk
+// before committing it, were 17 % of the async loading thread's samples during the 1.6 s load pause of the first minute
+// (99 of 572, profile of 07/12/2026). ORBITALS_LAZY_VERIFY=1 asks Windows too at each fault and logs a disagreement.
+static uint8_t *cmap_heap, *cmap_alias;
+static int lazy_verify;
+
+static uint8_t *cmap_of(uint64_t a, uint64_t *page) {   // the map holding page a, or NULL outside both ranges
+    if (cmap_heap && a - L.heap.base < HEAP_CAP) return *page = (a - L.heap.base) / PAGE, cmap_heap;
+    if (cmap_alias && a - L.alias.base < ALIAS_SIZE) return *page = (a - L.alias.base) / PAGE, cmap_alias;
+    return NULL;
+}
+
+static int cmap_get(uint64_t a) {   // a inside one of the ranges
+    uint64_t i;
+    uint8_t *m = cmap_of(a, &i);
+    return m && (__atomic_load_n(&m[i / 8], __ATOMIC_RELAXED) >> (i % 8) & 1);
+}
+
+// frz_lock held (commit, decommit): the pages of [a, a+n) inside the ranges marked committed or not
+static void cmap_mark(uint64_t a, uint64_t n, int on) {
+    for (uint64_t p = a & ~(PAGE - 1); p < a + n; p += PAGE) {
+        uint64_t i;
+        uint8_t *m = cmap_of(p, &i);
+        if (!m) continue;
+        if (on) __atomic_fetch_or(&m[i / 8], (uint8_t)(1u << (i % 8)), __ATOMIC_RELAXED);
+        else __atomic_fetch_and(&m[i / 8], (uint8_t)~(1u << (i % 8)), __ATOMIC_RELAXED);
+    }
+}
+
+// The first page at or after a, below hi, whose map bit is want (hi when none); [a, hi) inside one range.
+static uint64_t cmap_next(uint64_t a, uint64_t hi, int want) {
+    uint64_t i;
+    uint8_t *m = cmap_of(a, &i);
+    if (!m) return hi;
+    for (uint64_t p = a & ~(PAGE - 1); p < hi; p += PAGE, i++) {
+        uint8_t b = __atomic_load_n(&m[i / 8], __ATOMIC_RELAXED);
+        if (i % 8 == 0 && b == (want ? 0x00 : 0xff) && p + 8 * PAGE <= hi) {   // a byte with no page wanted
+            p += 7 * PAGE, i += 7;
+            continue;
+        }
+        if ((b >> (i % 8) & 1) == want) return p;
+    }
+    return hi;
+}
+
 // Mapping changes thaw the regions they touch and run under frz_lock, so no freeze sees them half done.
 static void commit(uint64_t a, uint64_t n, const char *what) {
     plat_mutex_lock(&frz_lock);
     thaw_range_locked(a, n, 3);
     int ok = !n || plat_mem_commit(a, n);
+    if (ok) cmap_mark(a, n, 1);
     plat_mutex_unlock(&frz_lock);
     if (!ok) rt_fatal("memory: commit %s %#llx+%#llx failed", what, (unsigned long long)a, (unsigned long long)n);
 }
@@ -357,33 +405,56 @@ static int lazy;
 // lock held: commits the still-reserved pages of [a, a+n) that the game owns (its heap below heap_size, the mapped
 // pages of the alias region).
 static void owned_commit_locked(uint64_t a, uint64_t n) {
-    uint64_t e = a + n, lo, hi, end;
+    uint64_t e = a + n, lo, hi;
     lo = a > L.heap.base ? a : L.heap.base, hi = e < L.heap.base + heap_size ? e : L.heap.base + heap_size;
-    for (uint64_t x = lo; x < hi; x = end)
-        if (plat_mem_state(x, hi, &end) == PLAT_MEM_RESERVED) commit(x, end - x, "heap");
+    for (uint64_t x = lo; x < hi;) {   // the runs still reserved, from the commit map
+        x = cmap_next(x, hi, 0);
+        if (x >= hi) break;
+        uint64_t y = cmap_next(x, hi, 1);
+        commit(x, y - x, "heap");
+        x = y;
+    }
     lo = a > L.alias.base ? a : L.alias.base, hi = e < L.alias.base + ALIAS_SIZE ? e : L.alias.base + ALIAS_SIZE;
     for (uint64_t p = lo & ~(PAGE - 1); p < hi;) {
         if (!alias_pages[(p - L.alias.base) / PAGE]) { p += PAGE; continue; }
         uint64_t q = p;
         while (q < hi && alias_pages[(q - L.alias.base) / PAGE]) q += PAGE;
-        for (uint64_t x = p; x < q; x = end)
-            if (plat_mem_state(x, q, &end) == PLAT_MEM_RESERVED) commit(x, end - x, "physical memory");
+        for (uint64_t x = p; x < q;) {
+            x = cmap_next(x, q, 0);
+            if (x >= q) break;
+            uint64_t y = cmap_next(x, q, 1);
+            commit(x, y - x, "physical memory");
+            x = y;
+        }
         p = q;
     }
+}
+
+// ORBITALS_LAZY_VERIFY: the commit map against Windows' own state of the page at p (one line each, at most 20)
+static void cmap_check(uint64_t p, const char *when) {
+    static volatile int32_t told;
+    uint64_t end;
+    int st = plat_mem_state(p, p + PAGE, &end), win = st >= PLAT_PROT_NONE, map = cmap_get(p);
+    if (win != map && __atomic_add_fetch(&told, 1, __ATOMIC_RELAXED) <= 20)
+        rt_log("mem: commit map says %s, Windows %s (state %d) at %#llx, %s (ORBITALS_LAZY_VERIFY)",
+               map ? "committed" : "reserved", win ? "committed" : "not committed", st, (unsigned long long)p, when);
 }
 
 // The platform's lazy hook (plat_mem_lazy_hook), for reads and writes: 1 when the page at a was owned and is now
 // committed, so the access is retried.
 static int lazy_fault(uint64_t a) {
     if (!lazy || !watched(a, 1)) return 0;
-    uint64_t end, p = a & ~(PAGE - 1);
+    uint64_t end, i, p = a & ~(PAGE - 1);
+    int mapped = cmap_of(p, &i) != NULL;   // the heap and the alias region: the commit map knows; elsewhere Windows
+    if (mapped && lazy_verify) cmap_check(p, "at a fault");
     // only a page still reserved: a committed one faulted for another reason (a frozen region's write, a guard)
-    if (plat_mem_state(p, p + PAGE, &end) != PLAT_MEM_RESERVED) return 0;
+    if (mapped ? cmap_get(p) : plat_mem_state(p, p + PAGE, &end) != PLAT_MEM_RESERVED) return 0;
     plat_mutex_lock(&lock);
     owned_commit_locked(a & ~(LAZY_CHUNK - 1), LAZY_CHUNK);
-    int st = plat_mem_state(p, p + PAGE, &end);
+    int ok = mapped ? cmap_get(p) : plat_mem_state(p, p + PAGE, &end) >= PLAT_PROT_NONE;
+    if (mapped && lazy_verify) cmap_check(p, "after the lazy commit");
     plat_mutex_unlock(&lock);
-    return st >= PLAT_PROT_NONE;   // not the game's page: still reserved, the fault goes on to the crash handler
+    return ok;   // not the game's page: still reserved, the fault goes on to the crash handler
 }
 
 void mem_commit_range(uint64_t a, uint64_t n) {
@@ -423,6 +494,7 @@ static void decommit(uint64_t a, uint64_t n, const char *what) {
     plat_mutex_lock(&frz_lock);
     thaw_range_locked(a, n, 3);
     int ok = !n || plat_mem_decommit(a, n);
+    if (ok) cmap_mark(a, n, 0);
     plat_mutex_unlock(&frz_lock);
     if (!ok) rt_fatal("memory: decommit %s %#llx+%#llx failed", what, (unsigned long long)a, (unsigned long long)n);
 }
@@ -485,9 +557,15 @@ void mem_init(void) {
         .pool = pool ? strtoull(pool, NULL, 0) : DEFAULT_POOL,
     };
     if (!L.pool) rt_fatal("memory: ORBITALS_APP_POOL is 0");
+    // after L: cmap_of reads its ranges. Nothing is committed in them yet: every bit says reserved.
+    cmap_heap = calloc(HEAP_CAP / PAGE / 8, 1), cmap_alias = calloc(ALIAS_PAGES / 8, 1);
+    if (!cmap_heap || !cmap_alias) rt_fatal("memory: cannot allocate the commit map");
 #ifdef _WIN32
     const char *lz = cfg_get("ORBITALS_LAZY_COMMIT");
     lazy = !lz || atoi(lz) != 0;
+    const char *lv = cfg_get("ORBITALS_LAZY_VERIFY");
+    lazy_verify = lazy && lv && atoi(lv) != 0;
+    if (lazy_verify) rt_log("mem: lazy commit map checked against VirtualQuery at each fault (ORBITALS_LAZY_VERIFY)");
 #endif
     plat_mem_lazy_hook(lazy_fault);   // a no-op on Linux
 }
