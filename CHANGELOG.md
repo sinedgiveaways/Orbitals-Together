@@ -43,6 +43,8 @@ code does not build again.
   unchanged), and the 17 compile with glslang and pass `spirv-val` for Vulkan 1.3.
 - Windows (07/12/2026), the CI builds of these changes, RTX 4080: the setup translated everything again with 59
   refused; the trip to the asteroid and the ship's repair looked right.
+- The 94 programs refused in 0.6.10, replayed by the owner with this release's translator: 35 translate and pass
+  `spirv-val` for Vulkan 1.3, and the other 59 stop on the reasons of the last setup log.
 - The load pause, same trip, profiled the same way (`ORBITALS_CRIT`, `ORBITALS_PROFILE`): 1638.7 and 1642.4 ms before,
   1341.5 and 1353.4 ms after; the loading thread's CPU in it 1007 and 1049 ms before, 817 and 824 ms after. One run
   with `ORBITALS_LAZY_VERIFY=1` logged no disagreement between the runtime's page state and Windows'.
@@ -53,10 +55,11 @@ code does not build again.
 
 ### Known issues
 
-- 59 of the game's shaders are not translated (the Game files page says how many): 31 stop on something other than a
-  texture handle (`SUATOM.EXCH`, `ATOMG`, `FLO` with a predicate, global accesses without a storage buffer, others
-  alone); 14 read a handle register that holds only floating-point results; the others build their handle in ways the
-  translator does not follow yet (an immediate, an offset added to it, a guard a branch sets rather than a predicate).
+- 59 of the game's shaders are not translated (the Game files page says how many): 16 stop on something other than a
+  texture handle (`SUATOM.EXCH` 4, `ATOMG` 3, `FLO` with a predicate 2, global accesses without a storage buffer 2,
+  five others alone); 14 read a handle register that holds only floating-point results; the other 29 build their
+  handle in ways the translator does not follow yet (an immediate, an offset added to it, a guard a branch sets rather
+  than a predicate).
 - A shader that loads a texture handle under a uniform guard (`@UP4 ULDC`) and samples it without one takes that
   texture also where the guard is false. Refusing it would also refuse 12 shaders that are right today, where a branch
   keeps those lanes away; `tests/test_uldc_guard.py` pins it.
