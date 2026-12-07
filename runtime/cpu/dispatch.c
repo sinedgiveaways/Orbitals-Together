@@ -53,29 +53,25 @@ static TpidrTraceEntry tpidr_trace_ring[TPIDR_TRACE_CAP];
 static uint64_t tpidr_trace_next;
 static int rt_tpidr_trace;
 
-/* Capture the guest arguments at the entry to nn::os::GetTlsValue. The ring is
- * matched by RtThread in the crash handler, so another guest thread cannot
- * overwrite the evidence we need. */
-#define TLS_CALL_TRACE_CAP 64u
+/* Capture the guest arguments at the entry to nn::os::GetTlsValue, for the crash handler, which runs on the crashed
+ * thread and prints that guest thread's last entry (main.c). One small ring per host thread: a ring shared by every
+ * thread took an atomic add on one counter at each call, and GetTlsValue is called all the time: 4 % of the async
+ * loading thread's samples during the 1.6 s load pause of the first minute, more on the task workers (profile of
+ * 07/12/2026). Four entries, as fibers can run several guest threads on one host thread; the dump picks this guest
+ * thread's newest and says when there is none. */
+#define TLS_CALL_TRACE_CAP 4u
 typedef struct {
     uint64_t seq, thread, pc, x0, x27, tpidr, tpidrro, lr;
 } TlsCallTraceEntry;
-static TlsCallTraceEntry tls_call_trace[TLS_CALL_TRACE_CAP];
-static uint64_t tls_call_trace_next;
+static _Thread_local TlsCallTraceEntry tls_call_trace[TLS_CALL_TRACE_CAP];
+static _Thread_local uint64_t tls_call_trace_next;
 uint64_t g_get_tls_value_pc __attribute__((visibility("hidden")));
 
 static void tls_call_trace_record(Cpu *c) {
-    uint64_t seq = __atomic_add_fetch(&tls_call_trace_next, 1, __ATOMIC_RELAXED);
+    uint64_t seq = ++tls_call_trace_next;
     TlsCallTraceEntry *e = &tls_call_trace[(seq - 1) % TLS_CALL_TRACE_CAP];
-    __atomic_store_n(&e->seq, 0, __ATOMIC_RELAXED);
-    __atomic_store_n(&e->thread, (uint64_t)(uintptr_t)c->thread, __ATOMIC_RELAXED);
-    __atomic_store_n(&e->pc, g_get_tls_value_pc, __ATOMIC_RELAXED);
-    __atomic_store_n(&e->x0, c->x[0], __ATOMIC_RELAXED);
-    __atomic_store_n(&e->x27, c->x[27], __ATOMIC_RELAXED);
-    __atomic_store_n(&e->tpidr, c->tpidr, __ATOMIC_RELAXED);
-    __atomic_store_n(&e->tpidrro, c->tpidrro, __ATOMIC_RELAXED);
-    __atomic_store_n(&e->lr, c->x[30], __ATOMIC_RELAXED);
-    __atomic_store_n(&e->seq, seq, __ATOMIC_RELEASE);
+    *e = (TlsCallTraceEntry){seq, (uint64_t)(uintptr_t)c->thread, g_get_tls_value_pc, c->x[0], c->x[27], c->tpidr,
+                             c->tpidrro, c->x[30]};
 }
 
 void rt_tls_call_trace_entry(Cpu *c) {
@@ -85,20 +81,12 @@ void rt_tls_call_trace_entry(Cpu *c) {
 void rt_tls_call_trace_dump(Cpu *c) {
     if (!c) return;
     uint64_t thread = (uint64_t)(uintptr_t)c->thread;
-    uint64_t end = __atomic_load_n(&tls_call_trace_next, __ATOMIC_ACQUIRE);
+    uint64_t end = tls_call_trace_next;   // this host thread's ring: the crash handler runs on the crashed thread
     uint64_t begin = end > TLS_CALL_TRACE_CAP ? end - TLS_CALL_TRACE_CAP + 1 : 1;
     for (uint64_t seq = end; seq >= begin && seq; seq--) {
         TlsCallTraceEntry *e = &tls_call_trace[(seq - 1) % TLS_CALL_TRACE_CAP];
-        if (__atomic_load_n(&e->seq, __ATOMIC_ACQUIRE) != seq) continue;
-        uint64_t seen_thread = __atomic_load_n(&e->thread, __ATOMIC_RELAXED);
-        if (seen_thread != thread) continue;
-        uint64_t pc = __atomic_load_n(&e->pc, __ATOMIC_RELAXED);
-        uint64_t x0 = __atomic_load_n(&e->x0, __ATOMIC_RELAXED);
-        uint64_t x27 = __atomic_load_n(&e->x27, __ATOMIC_RELAXED);
-        uint64_t tpidr = __atomic_load_n(&e->tpidr, __ATOMIC_RELAXED);
-        uint64_t tpidrro = __atomic_load_n(&e->tpidrro, __ATOMIC_RELAXED);
-        uint64_t lr = __atomic_load_n(&e->lr, __ATOMIC_RELAXED);
-        if (__atomic_load_n(&e->seq, __ATOMIC_ACQUIRE) != seq) continue;
+        if (e->seq != seq || e->thread != thread) continue;
+        uint64_t pc = e->pc, x0 = e->x0, x27 = e->x27, tpidr = e->tpidr, tpidrro = e->tpidrro, lr = e->lr;
         rt_logf("  GetTlsValue entry: thread=%#llx pc=%#llx x0=%#llx x27=%#llx TPIDR_EL0=%#llx TLR=%#llx lr=%#llx\n",
                 (unsigned long long)thread, (unsigned long long)pc, (unsigned long long)x0,
                 (unsigned long long)x27, (unsigned long long)tpidr, (unsigned long long)tpidrro,
