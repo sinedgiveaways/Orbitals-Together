@@ -102,6 +102,10 @@ class Builder(AluOps, MemOps, TexOps, ThreadOps, GeomOps):
         # gpr_dests, JUNK_OPS left out); (target, pc) of each jump back; pcs of the jumps whose target is not known
         self.gpr_writes: dict[int, list[int]] = {}
         self.gpr_write_ops: dict[tuple[int, int], str] = {}   # (register, pc) -> op, for the refusal's reason
+        # local memory words (byte offset / 4) a STL with a constant address writes: what each held (r_sel's entries, as
+        # STL stored them) and the pcs of every such STL (mem.py lmem_store / lmem_load: a handle spilled and reloaded)
+        self.lmem_sel: dict[int, list] = {}
+        self.lmem_writes: dict[int, list[int]] = {}
         self.back_jumps: list[tuple[int, int]] = []
         self.indirect_pcs: list[int] = []
         self.indirect_ops: dict[int, str] = {}
@@ -306,7 +310,7 @@ class Builder(AluOps, MemOps, TexOps, ThreadOps, GeomOps):
             return self.dst_f(i, f"({pred(i.v('Pp'), i.v('Pp@not'))} ? {self.src_f(i, 'a')} : {self.src_f(i, 'b')})")
         if op in ("FSETP", "ISETP", "UISETP"):
             return self.setp(i)
-        if op in ("F2FP", "R2UR", "I2F", "UP2UR", "P2R", "TXQ", "FLO", "SGXT", "IABS", "UBREV", "BREV", "PRMT", "UFLO",
+        if op in ("F2F", "F2FP", "R2UR", "I2F", "UP2UR", "P2R", "TXQ", "FLO", "SGXT", "IABS", "UBREV", "BREV", "PRMT", "UFLO",
                   "R2P", "ULEA", "USEL", "UPLOP3", "SUST", "SULD", "SURED", "SUATOM"):  # fmt: skip
             return getattr(self, op.lower())(i)
         if op == "IPA":
@@ -519,6 +523,9 @@ def translate(
             for d in b.gpr_dests(i):
                 b.gpr_writes.setdefault(d, []).append(i.pc)
                 b.gpr_write_ops[(d, i.pc)] = i.op
+        if i.op == "STL" and i.v("Ra") == RZ:
+            for w in b.lmem_words(i):
+                b.lmem_writes.setdefault(w, []).append(i.pc)
         if i.op in ("BRA", "CALL") and i.has("sImm" if i.op == "BRA" else "Sa"):
             t = i.pc + 16 + 4 * i.sv("sImm" if i.op == "BRA" else "Sa")
             if t <= i.pc:
