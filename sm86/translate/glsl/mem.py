@@ -510,6 +510,8 @@ class MemOps:
                 self.ur_pg[n] = rgd
             g = (i.v("UPg", PT), i.v("UPg@not", 0))
             self.ur_op[n] = i.op + ("" if g == (PT, 0) else f" under {'!' * g[1]}UP{g[0]}")   # for tex.py ur_why
+            if i.op == "R2UR" and i.has("Ra"):   # what the copied register held, for the refusal
+                self.ur_op[n] += f" of R{i.v('Ra')} ({self.reg_desc(i.v('Ra'), self._cur_guard)})"
             if combo is not None and n != URZ:
                 self.ur_or[n] = combo
             if guarded is not None and n != URZ:
@@ -698,6 +700,28 @@ class MemOps:
                     res.append(((d, 1 - val), lits))
         return res
 
+    def reg_desc(self, r: int, gv) -> str:
+        """What register r holds for the lanes of guard gv, in a word, for refusal messages (failed-setup.tsv)."""
+        if r == RZ:
+            return "RZ"
+        if r in self.r_const or r in self.r_or:
+            t = self.r_const.get(r) or self.r_or.get(r)
+            return ("word" if r in self.r_const else "pair") + ("" if t[1] is None else f" under {'!' * t[1][1]}P{t[1][0]}")
+        if r in self.r_sel:
+            (val, _), = self.sel_under(self.r_sel[r], gv)
+            return {"c": "word", "o": "pair"}.get(val[0]) or str(val[1])
+        return "no write seen"
+
+    def write_desc(self, i: Insn, gv) -> str:
+        """The form of a write that left no known handle: class, table, constant operand, what each source held."""
+        parts = [i.cls]
+        if i.has("imm8"):
+            parts.append(f"lut {i.v('imm8'):#x}")
+        if self.const_operand(i) is not None:
+            parts.append("c[%d][%#x]" % self.const_operand(i))
+        parts += [f"{f}={self.reg_desc(i.v(f), gv)}" for f in ("Ra", "Rb", "Rc") if i.has(f)]
+        return " ".join(parts)
+
     def guard_ver(self, i: Insn) -> tuple[int, int, int] | None:
         """The guard of i as (P, negated, how many times P was written so far), None when it always runs."""
         g = self.pred_of(i)
@@ -731,11 +755,11 @@ class MemOps:
               and not i.v("Rc@not", 0) and self.const_operand(i) is not None and i.v("Ra", RZ) in self.r_sel):  # fmt: skip
             c = self.const_operand(i)
             for val, sg in self.sel_under(self.r_sel[i.v("Ra")], gv):
-                entries.append(((("o", (val[1], c)), sg) if val[0] == "c" else (("?", i.op), sg)))
+                entries.append(((("o", (val[1], c)), sg) if val[0] == "c" else (("?", i.op, self.write_desc(i, gv)), sg)))
         elif src is not None and src in self.r_sel:
             entries = self.sel_under(self.r_sel[src], gv)
         if not entries:
-            entries = [(("?", i.op), gv)]
+            entries = [(("?", i.op) if i.op in self.JUNK_OPS else ("?", i.op, self.write_desc(i, gv)), gv)]
         self.sel_write(n, entries, gv)
 
     def sel_write(self, n: int, entries: list, gv) -> None:

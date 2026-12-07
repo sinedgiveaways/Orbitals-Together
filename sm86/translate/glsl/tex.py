@@ -121,7 +121,8 @@ class TexOps:
                     if g is None or g == use:
                         break   # the rest of the lanes
                     continue
-                self._sel_why = f"lanes hold {val[1]}" + ("" if g is None else f" under {'!' * g[1]}P{g[0]}")
+                self._sel_why = (f"lanes hold {val[1]}" + ("" if g is None else f" under {'!' * g[1]}P{g[0]}")
+                                 + (f" [{val[2]}]" if len(val) > 2 else ""))
                 return None
             if g is None or g == use:
                 chain.append((None, val))
