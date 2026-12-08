@@ -135,8 +135,9 @@ static void load(Cpu *c, const char *name) {
     uint64_t fname = *(const uint64_t *)(uintptr_t)at;
     uint64_t ok = rt_call(c, m->base + LOAD_FN, 3, viewport, fname, (uint64_t)0) & 1;
     c->sp = sp;
-    rt_log("zone: %s: LoadCheckpointWithTransition(viewport %#llx, FName %#llx) returned %s", name,
-           (unsigned long long)viewport, (unsigned long long)fname, ok ? "true" : "false (no such checkpoint, or no world)");
+    // its bool came back false for each of 12 zones that did load (owner's run, 08/12/2026): what it means is not known
+    rt_log("zone: %s: LoadCheckpointWithTransition(viewport %#llx, FName %#llx) called, returned %d", name,
+           (unsigned long long)viewport, (unsigned long long)fname, (int)ok);
 }
 
 void zone_hostcall(Cpu *c, const char *fn) {
