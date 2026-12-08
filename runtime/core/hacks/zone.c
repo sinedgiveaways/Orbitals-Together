@@ -360,7 +360,9 @@ void zone_present(void) {
     const RtLoaded *m = ldr_module(0);
     uint64_t got = m ? rd64(m->base + GENGINE_GOT) : 0, engine = rd64(got), viewport = engine ? rd64(engine + GAME_VIEWPORT) : 0;
     uint64_t w = rd64(viewport + VIEWPORT_WORLD), g = w ? rd64(w + WORLD_GAME_STATE) : 0, gc = g ? rd64(g + OBJECT_CLASS) : 0;
-    int there = viewport && w && gc && w != front_menu_world && gc != front_menu_gs_class;
+    // the world object is the menus' one again after the Continue (same address, owner's run 08/12/2026): only the game
+    // state's class tells the game from the menus
+    int there = viewport && w && gc && gc != front_menu_gs_class;
     static uint64_t logged;   // what the wait sees, every 10 s: why it did not end, if it does not
     if (now - logged > 10000000000ull) {
         logged = now;
