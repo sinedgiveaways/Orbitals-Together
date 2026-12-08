@@ -199,6 +199,12 @@ def declarations(b, stage: str, shape: tuple[int, int, int, int] | None) -> list
             sz = f"(textureSize(t{bank}_{idx}, 0) <= 1 ? textureSize(tb{bank}_{idx}) : {sz})"
         v = sz if n == 3 else f"ivec3({sz}, 1)" if n == 2 else f"ivec3({sz}, 1, 1)"
         head.append(f"ivec3 txqsz_{bank}_{idx}(int l) {{ return {v}; }}")
+    for bank, idx in sorted(b.txq_ms):
+        # the sample count of a texture TXQ TEX_HEADER_TEXTURE_TYPE read (tex.py txq_type): textureSamples needs a
+        # multisample type, and a non-multisample texture (or one whose type a TEX corrected) has one sample
+        t = b.textures.get((bank, idx), "").replace("Shadow", "")
+        ms = t in ("sampler2DMS", "sampler2DMSArray")
+        head.append(f"int txqms_{bank}_{idx}() {{ return {'textureSamples(t' + str(bank) + '_' + str(idx) + ')' if ms else 1}; }}")
     # Specialization constants of the fixed-address constant words (Builder.const); "spec" lists each k's [bank, byte].
     for (bank, byte), k in b.spec.items():
         head.append(f"layout(constant_id = {2 * k}) const bool SCU{k} = false;")

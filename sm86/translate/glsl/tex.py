@@ -225,9 +225,36 @@ class TexOps:
         self.txq_guess.discard(key)
 
     def txq(self, i: Insn) -> str:
-        """TXQ TEX_HEADER_DIMENSION: width, height, depth/layers, levels of the texture at lod Ra."""
+        """TXQ: TEX_HEADER_DIMENSION (width, height, depth/layers, levels of the texture at lod Ra) and
+        TEX_HEADER_TEXTURE_TYPE (the sample count, txq_type)."""
+        if i.sym("query") == "TEX_HEADER_TEXTURE_TYPE":
+            return self.txq_type(i)
         if i.sym("query") != "TEX_HEADER_DIMENSION":
             raise Unsupported(f"TXQ {i.sym('query')}")
+
+    def txq_type(self, i: Insn) -> str:
+        """TXQ TEX_HEADER_TEXTURE_TYPE: the texture's sample count. Its only use seen (d4d47854, the setup's dump,
+        08/12/2026) compares it to 1 and loops TLD.2D.MS fetches of the same texture around them: the header field
+        answers the sample count there (1 = not multisample); the field's exact meaning on the console is not
+        confirmed, a non-multisample texture reads 1 either way. Guessed multisample (txq_guess) like txq's sampler2D:
+        a later TEX/TLD corrects the type, and head.py's txqms_ answers 1 where the type is not 2DMS
+        (textureSamples needs it)."""
+        key = self.tex_key(i)
+        if key not in self.textures:
+            self.textures[key] = "sampler2DMS"
+            self.txq_guess.add(key)
+        self.txq_ms.add(key)
+        rd, rd2 = i.v("Rd"), i.v("Rd2")
+        dests = [rd, rd + 1 if rd != RZ else RZ, rd2, rd2 + 1 if rd2 != RZ else RZ]
+        outs, comp, mask = [], 0, i.v("wmsk", 0xF)
+        for c in range(4):
+            if mask >> c & 1:
+                d = dests[comp]
+                comp += 1
+                if d != RZ:
+                    self.regs.add(d)
+                    outs.append(f"r{d} = txqms_{key[0]}_{key[1]}();")
+        return f"{{ {' '.join(outs)} }}" if outs else ""
         key = self.tex_key(i)
         # TXQ does not name a dimension: sampler2D is a guess (txq_guess) that a later TEX/TLD/TMML of the handle
         # replaces, and that head.py drops for the image of the same handle (a compute program's bounds check on its
