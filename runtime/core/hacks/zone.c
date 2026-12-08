@@ -39,11 +39,19 @@
 // The checkpoints are the checkpoint subsystem's (GameInstance subsystem of class main+0x44182b0, GetSubsystem
 // main+0x34745c0 on GameInstance + 0x100, as LoadCheckpointWithTransition finds it): its data assets at +0x48 (TArray),
 // each with its checkpoints at +0x30 (TArray of CheckpointData), as its checkpoint load (main+0x4531b40) reads them.
+//
+// From the game's menus (its front-end level) nothing loaded (owner, 08/12/2026): there is no game state of the game's
+// class there, and no players in a level. Then the chapter is written into the save as where Continue resumes
+// (sdk/fs/fs_host.c fs_save_set_checkpoint) and the game's LoadLastSavedCheckpointWithTransition (main+0x4530f10) is
+// called; once the world has the game's game state (IsA main+0x3e5fd0 against the class main+0x43e10e0, as
+// LoadCheckpointWithTransition checks it) for FRONT_SETTLE_NS, the chapter is loaded as above, with its flags, tools
+// and modules. Whether that Continue starts a game without the character select is what the owner's run tells.
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "cfg.h"
+#include "fs.h"
 #include "host.h"
 #include "platform/platform.h"
 #include "zone.h"
@@ -68,6 +76,12 @@
 #define CP_PREVIOUS 0x60
 #define CP_MODULES 0x68
 #define CP_FLAGS 0x88
+#define LOAD_LAST_FN 0x4530f10ull
+#define GS_CLASS_FN 0x43e10e0ull
+#define ISA_FN 0x3e5fd0ull
+#define FRONT_SETTLE_NS 8000000000ull    // in the game this long after the Continue before the chapter's own load
+#define FRONT_GIVE_UP_NS 180000000000ull
+#define FRONT_POLL_NS 250000000ull
 
 static const struct { uint64_t off; uint32_t words[4]; } SIGS[] = {
     {LOAD_FN, {0xd503237f, 0xa9bc7bfd, 0xa9015ff8, 0xa90257f6}},
@@ -80,16 +94,23 @@ static const struct { uint64_t off; uint32_t words[4]; } SIGS[] = {
     {EQUIP_FN, {0xd503237f, 0xd101c3ff, 0xf9400008, 0xa9027bfd}},
     {FLAGS_SET_FN, {0xd503237f, 0xa9bd7bfd, 0xf9400008, 0xf9000bf5}},
     {FLAGS_ADD_FN, {0xd503237f, 0xa9bd7bfd, 0xf9400008, 0xf9000bf5}},
+    {LOAD_LAST_FN, {0xd503237f, 0xa9bd7bfd, 0xf9000bf5, 0xa9024ff4}},
+    {GS_CLASS_FN, {0xf002c948, 0xf9456d00, 0xb4000040, 0xd65f03c0}},
+    {ISA_FN, {0xf9400008, 0xb4000128, 0x2a1f03e0, 0xb4000101}},
 };
 
 static PlatMutex lock = PLAT_MUTEX_INIT;
 static char pending[200];
 volatile int32_t zone_hot;   // a zone waits: hostfn_entry calls zone_hostcall
+// From the menus (load): 0 none, 1 Continue called, waiting for the game; since: in the game from then (0: not yet)
+static int front_stage;
+static uint64_t front_started, front_since, front_polled;
 
 int zone_request(const char *name) {
     if (!name || !*name || strlen(name) >= sizeof pending) return 0;
     plat_mutex_lock(&lock);
     snprintf(pending, sizeof pending, "%s", name);
+    front_stage = 0;
     __atomic_store_n(&zone_hot, 1, __ATOMIC_RELEASE);
     plat_mutex_unlock(&lock);
     rt_log("zone: %s requested; loaded at the GameThread's next polling call", name);
@@ -214,15 +235,16 @@ static void apply_progress(Cpu *c, uint64_t base, uint64_t world, uint64_t fname
            maki ? "found" : "none", omura ? "found" : "none", mods ? rd32(mods + 8) : 0);
 }
 
-static void load(Cpu *c, const char *name) {
+// 1 when done (loaded, or nothing to do), 0 to be called again later (from the menus, until the game is there).
+static int load(Cpu *c, const char *name) {
     const RtLoaded *m = ldr_module(0);
-    if (!m || !build_matches(m->base)) return;
+    if (!m || !build_matches(m->base)) return 1;
     uint64_t got = *(const uint64_t *)(uintptr_t)(m->base + GENGINE_GOT);
     uint64_t engine = got ? *(const uint64_t *)(uintptr_t)got : 0;
     uint64_t viewport = engine ? *(const uint64_t *)(uintptr_t)(engine + GAME_VIEWPORT) : 0;
     if (!viewport) {
         rt_log("zone: %s: no game viewport yet (GEngine %#llx), nothing loaded", name, (unsigned long long)engine);
-        return;
+        return 1;
     }
     // the FName and its UTF-16 text below the game's stack pointer: guest memory the calls can read
     uint64_t sp = c->sp, at = (sp - 0x400) & ~15ull;
@@ -241,19 +263,59 @@ static void load(Cpu *c, const char *name) {
         // its bool came back false for each of 12 zones that did load (owner's run, 08/12/2026): what it means is not known
         rt_log("zone: %s: LoadCheckpointWithTransition(viewport %#llx, FName %#llx) called, returned %d", name,
                (unsigned long long)viewport, (unsigned long long)fname, (int)ok);
-        return;
+        return 1;
     }
     uint64_t world = rt_call(c, m->base + WORLD_FN, 3, engine, viewport, (uint64_t)1);
     uint64_t gs = world ? *(const uint64_t *)(uintptr_t)(world + WORLD_GAME_STATE) : 0;
+    uint64_t gs_class = gs ? rt_call(c, m->base + GS_CLASS_FN, 0) : 0;
+    int in_game = gs_class && (rt_call(c, m->base + ISA_FN, 2, world + WORLD_GAME_STATE, gs_class) & 1);
+    uint64_t now = plat_now_ns();
+    if (!in_game) {
+        front_since = 0;
+        if (front_stage == 0) {   // the menus: where Continue resumes, then Continue
+            int saved = fs_save_set_checkpoint(name) > 0;
+            rt_call(c, m->base + LOAD_LAST_FN, 1, viewport);
+            c->sp = sp;
+            front_stage = 1, front_started = now;
+            rt_log("zone: %s: in the menus (game state %#llx): %s, LoadLastSavedCheckpointWithTransition called; the "
+                   "chapter's own load follows once in the game", name, (unsigned long long)gs,
+                   saved ? "written into the save" : "NOT written into the save");
+            return 0;
+        }
+        c->sp = sp;
+        if (now - front_started > FRONT_GIVE_UP_NS) {
+            front_stage = 0;
+            rt_log("zone: %s: still in the menus %llu s after the Continue: given up", name,
+                   (unsigned long long)((now - front_started) / 1000000000ull));
+            return 1;
+        }
+        return 0;
+    }
+    if (front_stage == 1) {   // in the game after the Continue: let its level settle first
+        if (!front_since) front_since = now;
+        if (now - front_since < FRONT_SETTLE_NS) {
+            c->sp = sp;
+            return 0;
+        }
+        front_stage = 0;
+        rt_log("zone: %s: in the game %.1f s after the Continue: the chapter's own load", name,
+               (now - front_started) / 1e9);
+    }
     if (gs) apply_progress(c, m->base, world, fname, name);
     if (gs) rt_call(c, m->base + MULTICAST_FN, 4, gs, fname, (uint64_t)LOAD_DEBUG, (uint64_t)0);
     c->sp = sp;
     rt_log("zone: %s: %s (world %#llx, game state %#llx, FName %#llx)", name,
            gs ? "InitiateCheckpointLoad_Multicast as DebugLoad called" : "no game state, nothing loaded",
            (unsigned long long)world, (unsigned long long)gs, (unsigned long long)fname);
+    return 1;
 }
 
 void zone_hostcall(Cpu *c, const char *fn) {
+    // waiting for the game after a Continue from the menus: every host call of every thread comes here meanwhile, so
+    // the check runs FRONT_POLL_NS apart, before the thread's name and the lock
+    if (__atomic_load_n(&front_stage, __ATOMIC_RELAXED) &&
+        plat_now_ns() - __atomic_load_n(&front_polled, __ATOMIC_RELAXED) < FRONT_POLL_NS)
+        return;
     char thread[32];
     if (!self_name(c, thread, sizeof thread)) snprintf(thread, sizeof thread, "?");
     int game = !strcmp(thread, "GameThread");
@@ -268,16 +330,27 @@ void zone_hostcall(Cpu *c, const char *fn) {
         plat_mutex_unlock(&lock);
         return;
     }
+    uint64_t now = plat_now_ns();
+    if (front_stage && now - front_polled < FRONT_POLL_NS) {   // another thread got here first
+        plat_mutex_unlock(&lock);
+        return;
+    }
+    __atomic_store_n(&front_polled, now, __ATOMIC_RELAXED);
     int take = __atomic_exchange_n(&zone_hot, 0, __ATOMIC_ACQ_REL);
     char name[sizeof pending];
     snprintf(name, sizeof name, "%s", pending);
     n_seen = seen_logged = 0;
+    int first = !front_stage;
     plat_mutex_unlock(&lock);
     if (!take) return;
-    rt_log("zone: %s: loading from %s's call to %s", name, thread, fn);
+    if (first) rt_log("zone: %s: loading from %s's call to %s", name, thread, fn);
     // the host function this call was for runs after: it gets its arguments and registers back as they were
     Cpu saved = *c;
-    load(c, name);
+    if (!load(c, name)) {   // from the menus: again at a later polling call, unless another zone was asked for since
+        plat_mutex_lock(&lock);
+        if (!strcmp(pending, name) && front_stage) __atomic_store_n(&zone_hot, 1, __ATOMIC_RELEASE);
+        plat_mutex_unlock(&lock);
+    }
     memcpy(c->x, saved.x, sizeof c->x);
     memcpy(c->v, saved.v, sizeof c->v);
     c->nzcv = saved.nzcv, c->fpcr = saved.fpcr, c->fpsr = saved.fpsr, c->sp = saved.sp, c->pc = saved.pc;
