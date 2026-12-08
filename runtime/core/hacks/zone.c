@@ -323,20 +323,27 @@ static int load(Cpu *c, const char *name) {
     return 1;
 }
 
+// Whether the calling thread is the GameThread, once known: -1 not yet (no name yet), 0 no, 1 yes. While the chapter
+// waits for the game (front_stage) every host call of every thread comes through here for minutes; reading the thread's
+// name each time (plat_mem_readable is a system call on Windows) and taking the lock slowed the Continue's load until
+// it seemed stuck (owner, 08/12/2026: fine with ORBITALS_ZONE_FOLLOW=0).
+static _Thread_local int8_t tl_game = -1;
+
 void zone_hostcall(Cpu *c, const char *fn) {
-    // waiting for the game after a Continue from the menus: every host call of every thread comes here meanwhile, so
-    // the check runs FRONT_POLL_NS apart, before the thread's name and the lock
-    if (__atomic_load_n(&front_stage, __ATOMIC_RELAXED) &&
-        plat_now_ns() - __atomic_load_n(&front_polled, __ATOMIC_RELAXED) < FRONT_POLL_NS)
-        return;
+    int waiting = __atomic_load_n(&front_stage, __ATOMIC_RELAXED);
+    if (waiting && tl_game == 0) return;
+    if (waiting && plat_now_ns() - __atomic_load_n(&front_polled, __ATOMIC_RELAXED) < FRONT_POLL_NS) return;
     char thread[32];
-    if (!self_name(c, thread, sizeof thread)) snprintf(thread, sizeof thread, "?");
+    int named = self_name(c, thread, sizeof thread);
+    if (!named) snprintf(thread, sizeof thread, "?");
     int game = !strcmp(thread, "GameThread");
     if (!game) {
         uint64_t lo = 0, size = 0;   // unnamed: the main thread, Unreal's GameThread on the console
         kern_main_stack(&lo, &size);
-        game = !strcmp(thread, "?") && size && c->sp >= lo && c->sp <= lo + size;
+        game = !named && size && c->sp >= lo && c->sp <= lo + size;
     }
+    if (named || game) tl_game = (int8_t)game;
+    if (waiting && !game) return;
     plat_mutex_lock(&lock);
     if (!game || !polling(fn)) {
         note(thread, fn);
