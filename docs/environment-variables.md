@@ -379,4 +379,5 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_WB_UNSIZED` | `runtime/gfx/vk/exec/vk_exec_bind.c:276` | ORBITALS_WB_UNSIZED (stores into a storage buffer of unknown size, an address from a uniform block): "vram" (default) leaves them in the pool's VRAM mirror, where later GPU work reads them; "merge" merges them back to gu |
 | `ORBITALS_WINDOW_SIZE` | `runtime/gfx/nvn/host/gfx_present.c:90` | ORBITALS_WINDOW_SIZE and ORBITALS_FULLSCREEN, which the back end applies at start and whenever a cfg_set changes them (window_settings_live -> gfx_window_apply_settings). |
 | `ORBITALS_WRITE_WATCH` | `runtime/gfx/nvn/procs/nvn2.c:132` | ORBITALS_WRITE_WATCH=<addr>:<bytes> (diagnosis): who writes that guest range (the race's uniform rows holding NaN, run-race33). Its pages are made read-only at every present (nvn2_write_watch_arm); the first writes to ea |
-| `ORBITALS_ZONE_LOAD` | `runtime/core/hacks/zone.c:157` | "transition": the save's tools and modules, as before |
+| `ORBITALS_ZONE_FOLLOW` | `runtime/core/hacks/zone.c:305` | 0: only the save, no load of its own afterwards |
+| `ORBITALS_ZONE_LOAD` | `runtime/core/hacks/zone.c:287` | "transition": the save's tools and modules, as before |
