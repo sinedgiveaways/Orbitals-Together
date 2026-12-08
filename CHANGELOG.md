@@ -5,6 +5,31 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.14] - 2026-12-08
+
+The setup now writes the chapter list of the F1 menu's **Level** tab (`checkpoints.txt`): in 0.6.13 nothing wrote it,
+and the tab showed "No chapter list" for every player who had not run the tool by hand. The shaders and the game code
+do not build again.
+
+### Changes
+
+- The setup's last step runs `tools/save/checkpoints.py` on your game files and writes `checkpoints.txt` in the game
+  folder, once per version of the tool and of the game; the package now ships the tool. If it fails, the setup still
+  ends and `setup.log` says why. The Level tab then says to press **Prepare** again.
+
+### Tested
+
+- Windows, RTX 4080 (08/12/2026), the CI package unpacked over a 0.6.13 install with `checkpoints.txt` removed: the
+  setup ran without translating the shaders again, wrote `checkpoints.txt`, and the Level tab listed the 12 chapters.
+- The setup and menu-text tests pass.
+- Not run: a first install from scratch, another PC, Linux.
+
+### Known issues
+
+- As in 0.6.13: the sky turning orange and some wrong floors (occlusion; `occlusion = visible` works around it), the
+  Level tab writing the save and needing Continue from the menus, the first chapters keeping the save's tools, 38
+  shaders not translated, issue #25 on AMD to be measured.
+
 ## [0.6.13] - 2026-12-08
 
 Most of the shaders that were a `switch` on the program counter are now structured code (2 791 of them), 4 more
