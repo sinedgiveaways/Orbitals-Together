@@ -7,7 +7,8 @@ extern "C" {
 #endif
 
 int zone_request(const char *name);   // any thread: the checkpoint "Area - Name" to load; 0 for an empty or long name
-void zone_poll(Cpu *c);               // the game's input poll (sdk/ov/ov_input.c): loads a requested zone on the game thread
+extern volatile int32_t zone_hot;     // a zone waits (cpu/hostfn.c tests it at each host call)
+void zone_hostcall(Cpu *c, const char *fn);   // hostfn_entry while zone_hot: loads it from the GameThread's next polling call
 
 #ifdef __cplusplus
 }

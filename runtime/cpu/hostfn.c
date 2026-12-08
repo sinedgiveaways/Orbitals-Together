@@ -13,6 +13,7 @@
 #include "host.h"
 #include "prof.h"
 #include "platform/platform.h"
+#include "zone.h"
 
 #define MAX_HOSTFN 4096   // dispatch.c holds HOST_CAP / 2 host functions
 #define MAX_ADDED 64
@@ -225,6 +226,7 @@ static void hostfn_entry(Cpu *c) {
         char lr[96];
         rt_log("host call %s from %s", s->name, ldr_describe(c->x[30] - 4, lr, sizeof lr));
     }
+    if (__builtin_expect(zone_hot, 0)) zone_hostcall(c, s->name);   // testing: a zone the menu asked for (core/hacks/zone.c)
     if (s->blocking) {
         hostfn_blocking(c, s->fn);
         return;
