@@ -351,6 +351,10 @@ static int create_device(void) {
     // stays on: guest shaders index constant buffers freely and out-of-range reads must stay harmless).
     vkGetPhysicalDeviceFeatures2(g_vk.phys, &c->f2);
     vk_caps_features(&c->f2.features);
+    // A vertex stage that writes gl_Layer/gl_ViewportIndex (mem.py attr_word 0x64/0x68) needs both Vulkan 1.2
+    // features; a geometry stage writes them without (geom.py gs_attr). The chain above enables them where supported.
+    vk_caps.output_layer = c->f12.shaderOutputLayer && c->f12.shaderOutputViewportIndex;
+    if (!vk_caps.output_layer) rt_log("vk: no shaderOutputLayer: vertex shaders that write the layer are not built");
     if (gpl_link) {
         VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT gp = {
             .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_PROPERTIES_EXT};

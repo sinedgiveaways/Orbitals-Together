@@ -1037,6 +1037,12 @@ class MemOps:
             return f"{'out_attr' if out else 'in_attr'}{g}[{c}]"
         if addr == 0x6C and out:
             return "gl_PointSize"
+        if out and addr in (0x64, 0x68) and self.stage == "vs" and not (self.task or self.mesh):
+            # a vertex program writes the layer or viewport index, as the geometry programs do (geom.py gs_attr, the
+            # same addresses): Vulkan wants the shaderOutputLayer/shaderOutputViewportIndex features for it in the
+            # vertex stage (vk_device.c enables them, vk_pipeline.c refuses the module without them). A task or mesh
+            # program writes neither: gl_Layer there is not this register.
+            return "gl_Layer" if addr == 0x64 else "gl_ViewportIndex"
         if addr == 0x5C and out:
             # Not in Maxwell's map (Ryujinx); eden-nx2 meets it as "reserved attribute 23". Hypothesis: Ampere's
             # per-primitive shading rate, which goes with the first game's VRS calls; VRS is off, so the write is dropped.
@@ -1070,7 +1076,8 @@ class MemOps:
                 r = i.v("Rb") + k if i.v("Rb") != RZ else RZ
                 if r != RZ:
                     self.regs.add(r)
-                stmts.append(f"{target} = uintBitsToFloat({reg(r)});")
+                # the layer and viewport index are integers (gs_attr writes them with int() too), the rest floats
+                stmts.append(f"{target} = {'int' if target in ('gl_Layer', 'gl_ViewportIndex') else 'uintBitsToFloat'}({reg(r)});")
             else:
                 d = i.v("Rd") + k
                 if i.v("Rd") != RZ:

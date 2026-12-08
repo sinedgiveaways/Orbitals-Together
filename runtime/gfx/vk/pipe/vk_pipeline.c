@@ -561,10 +561,17 @@ void pin_subgroup32(VkPipelineShaderStageCreateInfo *st, VkPipelineShaderStageRe
     st->pNext = rq;
 }
 
-VkShaderModule make_module(const uint32_t *w, uint64_t words) {
+VkShaderModule make_module(const uint32_t *w, uint64_t words, int vs) {
     // OpCapability SampleRateShading (35) on a device without the feature: an invalid module, refused here (vk_caps.c)
     if (!vk_caps.sample_shading && declares_capability(w, words, 35)) {
         LOG_ONCE("vk_pipeline: a shader reads the sample index and the GPU has no sampleRateShading: not built");
+        return VK_NULL_HANDLE;
+    }
+    // OpCapability ShaderLayer (62) / ShaderViewportIndex (61) from a vertex stage (mem.py attr_word 0x64/0x68): the
+    // Vulkan 1.2 features must be on (vk_device.c). A geometry stage writes both without them, a task or mesh one
+    // neither (vs is 0 there).
+    if (vs && !vk_caps.output_layer && (declares_capability(w, words, 61) || declares_capability(w, words, 62))) {
+        LOG_ONCE("vk_pipeline: a vertex shader writes the layer and the GPU has no shaderOutputLayer: not built");
         return VK_NULL_HANDLE;
     }
     uint64_t fixed_n = 0;
@@ -777,7 +784,7 @@ static VkPipeline create_mesh(const VkPipeState *s, const GKey *k, const Layout 
         const uint32_t *code = gfx_shader_spirv(sh[i], &w);
         uint32_t *moved = offs[i] ? spirv_rebind(code, w, offs[i]) : NULL;
         if (offs[i] && !moved) goto out;
-        mods[i] = make_module(moved ? moved : code, w);   // same length
+        mods[i] = make_module(moved ? moved : code, w, 0);   // same length
         free(moved);
         if (!mods[i]) goto out;
         st[n] = (VkPipelineShaderStageCreateInfo){.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -1020,15 +1027,15 @@ VkPipeline create_graphics(const VkPipeState *s, const GKey *k, const Layout *l,
             free(fpatched), fpatched = NULL;
             fcode = solid_spv, fw = sizeof solid_spv / 4;
         }
-        if (fcode) fm = make_module(fcode, fw);
+        if (fcode) fm = make_module(fcode, fw, 0);
     }
-    vm = make_module(vcode, vw);
+    vm = make_module(vcode, vw, 1);
     free(vpatched), free(fpatched);
     VkShaderModule gm = VK_NULL_HANDLE;
     if (s->gs) {   // no resources (pipe_miss checks it) and no patching: its outputs are what the fragment stage reads
         uint64_t gw;
         const uint32_t *gcode = gfx_shader_spirv(s->gs, &gw);
-        if (gcode) gm = make_module(gcode, gw);
+        if (gcode) gm = make_module(gcode, gw, 0);
     }
     VkPipeline pipe = VK_NULL_HANDLE;
     if (!vm || (s->fs && !fm) || (s->gs && !gm)) goto out;

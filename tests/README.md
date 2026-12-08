@@ -20,6 +20,8 @@ end's regression test runs over captures instead (`tools/test/`).
 | `test_shared_fence.py` | `sm86/translate/glsl/shared_fence.py`: where the implicit shared-memory fences go along the control flow |
 | `test_uldc_guard.py` | `sm86/translate/glsl/mem.py` `uldc` and `tex.py` `tex_key`: the texture a TEX takes from a handle a guarded ULDC (`@UP4 ULDC`) loaded: that of a TEX whose guard is a copy of UP4; an unguarded TEX takes it too, also where UP4 is false (a known issue, pinned; the refusal it should get is an `xfail`) |
 | `test_sts_subword.py` | `sm86/translate/glsl/mem.py` `shared_mem`: the compare-and-swap loop of an STS of 8 or 16 bits, run as Python by threads that each store a half of one word: both halves stay |
+| `test_txq_type.py` | `sm86/translate/glsl/tex.py` `txq_type` and `head.py`: TXQ TEX_HEADER_TEXTURE_TYPE answers the texture's sample count (guessed multisample, corrected by a later TEX/TLD; `txqms_` answers 1 where the type is not 2DMS), an unknown query stays refused |
+| `test_vs_layer.py` | `sm86/translate/glsl/mem.py` `attr_word`: a vertex program's AST of the layer (a[0x64]) and viewport index (a[0x68]) writes gl_Layer/gl_ViewportIndex; a fragment or task program stays refused |
 | `test_discover.py` | Function discovery (`recomp/gen.py` `discover`) on made-up words: an ADR followed by a tail call names the function after the padding (`main+0x452f240`, 29/11/2026), a jump-table ADR is still no start |
 
 Usage: `uv run pytest tests`
