@@ -42,10 +42,11 @@
 //
 // From the game's menus (its front-end level) nothing loaded (owner, 08/12/2026): there is no game state of the game's
 // class there, and no players in a level. Then the chapter is written into the save as where Continue resumes
-// (sdk/fs/fs_host.c fs_save_set_checkpoint) and the game's LoadLastSavedCheckpointWithTransition (main+0x4530f10) is
-// called; once the world has the game's game state (IsA main+0x3e5fd0 against the class main+0x43e10e0, as
-// LoadCheckpointWithTransition checks it) for FRONT_SETTLE_NS, the chapter is loaded as above, with its flags, tools
-// and modules. Whether that Continue starts a game without the character select is what the owner's run tells.
+// (sdk/fs/fs_host.c fs_save_set_checkpoint) and a notice asks the player to choose Continue in the game's menu: the
+// game's LoadLastSavedCheckpointWithTransition (main+0x4530f10), called from here, started nothing there (owner's run,
+// 08/12/2026: the game stays in its menus; a game needs its lobby and character select). Once the world has the game's
+// game state (IsA main+0x3e5fd0 against the class main+0x43e10e0, as LoadCheckpointWithTransition checks it) for
+// FRONT_SETTLE_NS, the chapter is loaded as above, with its flags, tools and modules.
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -54,6 +55,8 @@
 #include "fs.h"
 #include "host.h"
 #include "platform/platform.h"
+#include "ui/menu/menu.h"
+#include "ui_text.h"
 #include "zone.h"
 
 #define LOAD_FN 0x4530b80ull
@@ -76,11 +79,10 @@
 #define CP_PREVIOUS 0x60
 #define CP_MODULES 0x68
 #define CP_FLAGS 0x88
-#define LOAD_LAST_FN 0x4530f10ull
 #define GS_CLASS_FN 0x43e10e0ull
 #define ISA_FN 0x3e5fd0ull
 #define FRONT_SETTLE_NS 8000000000ull    // in the game this long after the Continue before the chapter's own load
-#define FRONT_GIVE_UP_NS 180000000000ull
+#define FRONT_GIVE_UP_NS 600000000000ull    // the player goes through the game's menus meanwhile
 #define FRONT_POLL_NS 250000000ull
 
 static const struct { uint64_t off; uint32_t words[4]; } SIGS[] = {
@@ -94,7 +96,6 @@ static const struct { uint64_t off; uint32_t words[4]; } SIGS[] = {
     {EQUIP_FN, {0xd503237f, 0xd101c3ff, 0xf9400008, 0xa9027bfd}},
     {FLAGS_SET_FN, {0xd503237f, 0xa9bd7bfd, 0xf9400008, 0xf9000bf5}},
     {FLAGS_ADD_FN, {0xd503237f, 0xa9bd7bfd, 0xf9400008, 0xf9000bf5}},
-    {LOAD_LAST_FN, {0xd503237f, 0xa9bd7bfd, 0xf9000bf5, 0xa9024ff4}},
     {GS_CLASS_FN, {0xf002c948, 0xf9456d00, 0xb4000040, 0xd65f03c0}},
     {ISA_FN, {0xf9400008, 0xb4000128, 0x2a1f03e0, 0xb4000101}},
 };
@@ -272,20 +273,24 @@ static int load(Cpu *c, const char *name) {
     uint64_t now = plat_now_ns();
     if (!in_game) {
         front_since = 0;
-        if (front_stage == 0) {   // the menus: where Continue resumes, then Continue
+        if (front_stage == 0) {   // the menus: where Continue resumes; the player chooses Continue
             int saved = fs_save_set_checkpoint(name) > 0;
-            rt_call(c, m->base + LOAD_LAST_FN, 1, viewport);
             c->sp = sp;
+            menu_notice(menu_text(saved ? UI_NOTICE_LEVEL_CONTINUE : UI_NOTICE_LEVEL_NOT_SAVED), 12);
+            if (!saved) {
+                rt_log("zone: %s: in the menus (game state %#llx): could not be written into the save", name,
+                       (unsigned long long)gs);
+                return 1;
+            }
             front_stage = 1, front_started = now;
-            rt_log("zone: %s: in the menus (game state %#llx): %s, LoadLastSavedCheckpointWithTransition called; the "
-                   "chapter's own load follows once in the game", name, (unsigned long long)gs,
-                   saved ? "written into the save" : "NOT written into the save");
+            rt_log("zone: %s: in the menus (game state %#llx): written into the save; the chapter's own load follows "
+                   "once Continue has started the game", name, (unsigned long long)gs);
             return 0;
         }
         c->sp = sp;
         if (now - front_started > FRONT_GIVE_UP_NS) {
             front_stage = 0;
-            rt_log("zone: %s: still in the menus %llu s after the Continue: given up", name,
+            rt_log("zone: %s: still in the menus %llu s after it was written into the save: given up", name,
                    (unsigned long long)((now - front_started) / 1000000000ull));
             return 1;
         }
@@ -298,7 +303,7 @@ static int load(Cpu *c, const char *name) {
             return 0;
         }
         front_stage = 0;
-        rt_log("zone: %s: in the game %.1f s after the Continue: the chapter's own load", name,
+        rt_log("zone: %s: in the game, %.1f s after it was written into the save: the chapter's own load", name,
                (now - front_started) / 1e9);
     }
     if (gs) apply_progress(c, m->base, world, fname, name);

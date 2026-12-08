@@ -146,6 +146,7 @@ typedef enum {
     UI_MENU_FLIGHT_SPIKE_MS, UI_MENU_FLIGHT_SPIKE_MS_DESC,
     UI_MENU_INPUT_RECORD, UI_MENU_INPUT_RECORD_DESC,
     UI_MENU_LEVEL_WARNING, UI_MENU_LEVEL_NONE, UI_MENU_LEVEL_LOAD_DESC, UI_MENU_LEVEL_LOADING,   // the Level tab
+    UI_NOTICE_LEVEL_CONTINUE, UI_NOTICE_LEVEL_NOT_SAVED,   // core/hacks/zone.c, a chapter chosen in the game's menus
     UI_MENU_OPEN_LOG, UI_MENU_OPEN_LOG_DESC,
     UI_MENU_COPY_INFO, UI_MENU_COPY_INFO_DESC, UI_MENU_COPY_INFO_DONE,
     UI_MENU_ACTION_FAILED,    // beside a button whose action did not work (no clipboard, no folder)
