@@ -48,6 +48,9 @@ of any chapter, for testing. **The first setup after this update translates and 
 - The sky turns flat orange every few frames in some places (MusicHulk, the cargo ship) and some floors show wrong
   patches: the game's occlusion culling hides them, its queries reading 0 where the console's do not (`occlusion = log`
   counts them). `occlusion = visible` in `orbitals.ini` works around it, at some cost. Under study.
+- The Level tab needs `checkpoints.txt` in the game folder, which this version's setup does not write: run
+  `setup\python\python.exe` with `tools/save/checkpoints.py romfs --exe orbitals-together.exe > checkpoints.txt` from a
+  copy of the repository, or wait for 0.6.14, whose setup writes it.
 - The Level tab writes the save, and from the menus it needs Continue. For the first chapters, whose checkpoints set no
   tool, the characters keep the save's tools.
 - 38 of the game's shaders are not translated; none was used in the zones tried with `trace_refused`.

@@ -10,7 +10,7 @@ mismatch stops.
 Layout of build/dist/<target>/ (after build.py --dist):
     mkw, orbitalgame.id                 the runtime (orbitals-together.exe and its DLLs on Windows; orbitalgame.* comes from the setup)
     setup/python, setup/zig, setup/glslc
-    setup/src/                      recomp/, sm86/, tools/{build,prepare,romfs,shaders}, runtime/{cpu,core/boot/gamelib.h}
+    setup/src/                      recomp/, sm86/, tools/{build,prepare,romfs,save,shaders}, runtime/{cpu,core/boot/gamelib.h}
     setup/lib/liborbitals-together.dll.a          (Windows) the runtime's import library the game code library links against
     setup/lib/crt/                  (Windows) zig's C runtime for the target, prebuilt, and link.json: windows_crt()
 The desktop shortcut is the start screen's (a .desktop on Linux, a .lnk on Windows: platform.h).
@@ -122,6 +122,8 @@ SOURCES = ["recomp", "sm86", "tools/build/build.py", "tools/prepare",
            "tools/shaders/extract.py", "tools/shaders/iostore.py", "tools/shaders/translate.py", "tools/shaders/shaderc_lib.py",
            # a game this port has no version row for: its spin loops and NVN2 proc table, found at setup
            "tools/cpu/spin_waits.py", "tools/gpu/nvn2_procs.py",
+           # the F1 menu's Level tab: its chapter list, written at setup (tools/prepare/prepare.py chapter_list)
+           "tools/save/checkpoints.py",
            "runtime/cpu",
            "runtime/core/boot/gamelib.h",
            "tools/github/signatures.toml"]  # fmt: skip  (the known errors tools/prepare/lastrun.py names)

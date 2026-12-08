@@ -143,6 +143,40 @@ def code_key(files: list[Path]) -> str:
     return h.hexdigest()[:16]
 
 
+CHECKPOINTS = ROOT / "tools/save/checkpoints.py"
+
+
+def chapter_list(game: Path, romfs: Path, runtime: Path, work: Path, state: dict, version: Version) -> None:
+    """checkpoints.txt in the game folder: the chapters and checkpoints of the game's levels, which the F1 menu's Level
+    tab lists (ui/menu/settings_tabs.cpp). Written at the end of a setup when missing or made by another version of the
+    tool or game; the names are the game's, read from the player's files. Before 0.6.14 nothing wrote it: the player ran
+    the tool by hand, and others saw "No chapter list" (owner, 08/12/2026). A failure leaves the setup done (the tab
+    says so), with the reason in setup.log."""
+    out = game / "checkpoints.txt"
+    if version.shader_source != "iostore" or not CHECKPOINTS.is_file():
+        return
+    key = f"{version.name} {code_key([CHECKPOINTS, ROOT / 'tools/shaders/iostore.py'])}"
+    if state.get("levels") == key and out.is_file():
+        return
+    t0 = time.monotonic()
+    try:
+        src = loose_romfs(runtime, romfs, work, UNREAL_PAKS) if romfs.is_file() else romfs
+        r = subprocess.run([sys.executable, str(CHECKPOINTS), str(src), "--exe", str(runtime_exe(runtime))],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800)  # fmt: skip
+    except (OSError, subprocess.SubprocessError, Failed) as e:
+        print(f"setup: chapter list not written: {e}", file=sys.stderr)
+        return
+    chapters = sum(1 for line in r.stdout.splitlines() if line.startswith("chapter\t"))
+    if r.returncode or not chapters:
+        tail = (r.stderr.strip().splitlines() or ["?"])[-1]
+        print(f"setup: chapter list not written (exit {r.returncode}, {chapters} chapters): {tail}", file=sys.stderr)
+        return
+    out.write_text(r.stdout, encoding="utf-8")
+    state["levels"] = key
+    print(f"setup: checkpoints.txt: {chapters} chapters, {len(r.stdout.splitlines())} lines "
+          f"({time.monotonic() - t0:.1f} s)", file=sys.stderr)  # fmt: skip
+
+
 def shaders_complete(state: dict, failed: str) -> bool:
     """Whether the shader step may be marked done, failed being compile_failures' digest of the run (shaderstep.py).
     Programs that did not compile, not the same ones as at the last run: the compiler may have failed for the machine's
@@ -425,6 +459,7 @@ def main() -> None:
             elif step == "warm":
                 warm(game, work, runtime)
             elif step == "cleanup":
+                chapter_list(game, romfs, runtime, work, state, version)   # before the work folder empties
                 for p in work.glob("*"):
                     if p.is_dir() and p.name != "obj":
                         shutil.rmtree(p, ignore_errors=True)
