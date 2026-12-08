@@ -456,7 +456,7 @@ static void action_done(ActionNote &a, bool ok) { a = {plat_now_ns() + 300000000
 // written into the save as its checkpoint (sdk/fs/fs_host.c fs_save_set_checkpoint), then the presses that take the game
 // from play to the title screen and Continue are queued (the owner's recording of 30/11/2026, as tools/run/tour-sequence-
 // orbitals.txt of the earlier port had it: Pause, Quit, OK, title, Local play with both pads, Continue, the characters).
-// The names come from <game dir>/checkpoints.txt, which `iostore.py checkpoints romfs --exe ...` writes on the player's
+// The names come from <game dir>/checkpoints.txt, which `tools/save/checkpoints.py romfs --exe ...` writes on the player's
 // machine (they are the game's: none in the repository); its "checkpoint" lines, or one name per line.
 #define CHECKPOINTS_MAX 512
 static const char *const zone_presses[] = {
