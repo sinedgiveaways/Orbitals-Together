@@ -199,6 +199,8 @@ static void barrier_to(VkExec *ex, const VkImage *want, const VkImageAspectFlags
 
 void vk_exec_barrier(VkExec *ex) { barrier_to(ex, NULL, NULL, 0, 0); }
 
+static _Thread_local uint64_t pass_d0;   // vk_exec_frame.draws when the open pass began (ORBITALS_SHADOW_LOG)
+
 void vk_exec_pass_begin(VkExec *ex) {
     if (ex->in_pass) return;
     resolve_rt(ex);
@@ -246,6 +248,7 @@ void vk_exec_pass_begin(VkExec *ex) {
                                     ex->pass_color, ex->pass_depth ? ex->pass_depth : ex->pass_stencil);
     vkCmdBeginRendering(ex->cb, &ri);
     if (vk_dump_armed) vk_dump_pass_begin(ex);
+    pass_d0 = vk_exec_frame.draws;
     vk_exec_frame.passes++;
     ex->recorded++;
     ex->in_pass = 1;
@@ -275,7 +278,9 @@ void vk_exec_pass_end(VkExec *ex) {
             vk_texture_gpu_written(t->tex), tfr_note(t, stamp);
             vk_sparse_written(t->image, t->level, t->base_layer, t->layers, 0, 0, 0, 0);
         }
+    vk_exec_pass_draws = (int)(vk_exec_frame.draws - pass_d0);
     if (ex->depth.image) vk_texture_gpu_written(ex->depth.tex), tfr_note(&ex->depth, stamp);
+    vk_exec_pass_draws = -1;
     if (DC.pending && ex->depth.image == DC.img)   // the pass wrote those layers: not cleared ahead any more
         DC.pending &= ~(((ex->depth.layers >= 32 ? 0u : 1u << ex->depth.layers) - 1u) << ex->depth.base_layer);
 }

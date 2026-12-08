@@ -149,6 +149,8 @@ int vk_exec_targets_recent(VkExec *ex, int any);
 // The current pass's targets with their formats, extents and the frames they were last rendered in (diagnostics).
 void vk_exec_targets_describe(VkExec *ex, char *buf, size_t cap);
 
+extern _Thread_local int vk_exec_pass_draws;   // the draws of the pass vk_exec_pass_end is ending, -1 elsewhere (ORBITALS_SHADOW_LOG)
+
 // ORBITALS_TRACE=gfx: replay counters of the current frame, logged and reset at each present (vk_exec_frame_log).
 typedef struct {
     uint64_t passes, draws_seen, draws, clears, copies, dispatches, submits;
