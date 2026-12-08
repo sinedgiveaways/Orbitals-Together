@@ -11,6 +11,7 @@
 //                        one of these fragment shaders (hex, as passes.txt names them) and of the N passes after each
 //                        (after N), as ORBITALS_DUMP_FS and ORBITALS_DUMP_FS_AFTER; cs: the buffers of the dispatches by
 //                        those compute programs, as ORBITALS_DUMP_CS)
+//   checkpoint NAME      the save resumes at checkpoint NAME (fs_host.c fs_save_set_checkpoint): title screen, Continue
 //   flight               a flight dump around now (ORBITALS_FLIGHT=1), as F8
 //   press <ticks> <button> [hold]  /  press <ticks> LSTICK|RSTICK x y [hold]   input, <ticks> 60 Hz ticks from now
 //   tex ADDR             textures whose storage or pool-bound Vulkan image covers ADDR (0: every image larger than its storage)
@@ -30,6 +31,7 @@
 #include "cfg.h"
 #include "cap.h"
 #include "flight.h"
+#include "fs.h"
 #include "gfx_wsys.h"
 #include "hacks.h"
 #include "host.h"
@@ -119,6 +121,9 @@ void ctl_run(char *line) {
         vk_mem_relieve(mib << 20, "ctl trim");
         vram_log_now();
         rt_log("ctl: trim %llu MiB at frame %llu", (unsigned long long)mib, (unsigned long long)frame);
+    } else if (!strcmp(cmd, "checkpoint") && *arg) {
+        rt_log("ctl: checkpoint %s %s at frame %llu", arg, fs_save_set_checkpoint(arg) > 0 ? "written" : "not written",
+               (unsigned long long)frame);
     } else if (!strcmp(cmd, "frame")) {
         rt_log("ctl: frame %llu", (unsigned long long)frame);
     } else if (!strcmp(cmd, "focus") && (*arg == '0' || *arg == '1')) {

@@ -18,4 +18,5 @@ default, or `ORBITALS_GAME=<dir>`, with `exefs/` and `romfs/` inside) and write 
 | [prepare/](prepare/README.md) | Builds the game on the player's machine from their copy (started by the start screen) |
 | [run/](run/README.md) | Game runs (live with a control channel, to the race, under perf) and diagnostics: stacks, memory |
 | [test/](test/README.md) | Runtime tests without the game: frame captures replayed serially and in chunks |
+| [save/](save/README.md) | The checkpoint a save resumes at: show it and set it, for testing a later place without playing to it |
 | [shaders/](shaders/README.md) | Extraction of the GPU programs, SM86 opcode census and translation to SPIR-V |
