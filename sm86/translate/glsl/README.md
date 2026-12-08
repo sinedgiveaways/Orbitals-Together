@@ -9,6 +9,7 @@ The SM86 → GLSL 4.6 translator, split by responsibility. Used as `import glsl`
 | `core.py` | `Builder` (state, operands, dispatch by opcode in `insn`) and `translate()`: branches, structured form (`flow.py`) or a `switch` on the PC, `inline_single_call`, `compute_shape` |
 | `alu.py` | Integer, float, predicate and packing instructions (`IADD3`, `IMAD`, `LOP3`, `FSET`, `HADD2`…) |
 | `mem.py` | Memory: constant banks (`ULDC`, `LDC`), global as storage buffers (`LDG`/`STG`, atomics, base tracking), shared, local, attributes (`ALD`/`AST`) and `IPA` with its `w` fold |
+| `handle_flow.py` | A texture handle register found by the definitions that reach the TEX through the branches, when the trace in listing order cannot say (one texture and floats) |
 | `tex.py` | Textures and images (`TEX`, `TLD`, `TLD4`, `TMML`, `TXQ`, `SUST`/`SULD`/`SURED`) |
 | `thread.py` | Subgroups (`SHFL`, `VOTE`, `MATCH`, `REDUX`), system values (`S2R`), task/mesh outputs (`ISBEWR`/`ISBERD`) and `EXIT` |
 | `geom.py` | Geometry programs (NVN stage 2): per-vertex `ALD` (`gl_in`, `in_attrN[]`), `AST` to the layer and viewport index, `OUT.EMIT`/`CUT`, `ISBERD` and `S2R SR_INVOCATION_INFO` as Ryujinx reads them, the input/output layouts from the SPH (triangles in) |

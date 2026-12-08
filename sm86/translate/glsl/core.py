@@ -23,6 +23,7 @@ from glsl import subroutines
 from glsl.shared_fence import shared_load_fences
 from glsl.alu import AluOps
 from glsl.geom import GeomOps
+from glsl.handle_flow import HandleFlow
 from glsl.common import FMUL_SCALE, MUFU, PT, RZ, TURNS, URZ, Alternatives, Unsupported, pred, reg
 from glsl.head import (
     MESH_MAIN,
@@ -45,7 +46,7 @@ from glsl.thread import ThreadOps
 SPEC_ON = os.environ.get("SM86_SPEC", "0") == "1"
 
 
-class Builder(AluOps, MemOps, TexOps, ThreadOps, GeomOps):
+class Builder(AluOps, MemOps, TexOps, HandleFlow, ThreadOps, GeomOps):
     def __init__(self, sph: Sph | None, stage: str) -> None:
         self.sph, self.stage = sph, stage
         self.cbufs: set[int] = set()
@@ -518,6 +519,7 @@ def translate(
         raise Unsupported(f"stage {stage}")
     b = Builder(sph, stage)
     insns = inline_single_call(insns)
+    b.insns = insns   # handle_flow.py: the reaching definitions of a handle register
     for i in insns:   # the writes and jumps of the whole program (tex.py loop_reaches)
         if b.op_name(i) not in b.JUNK_OPS:
             for d in b.gpr_dests(i):
