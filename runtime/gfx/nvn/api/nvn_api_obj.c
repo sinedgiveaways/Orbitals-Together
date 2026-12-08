@@ -14,6 +14,7 @@
 #include "cfg.h"
 #include "gfx.h"
 #include "hacks.h"
+#include "zone.h"
 #include "host.h"
 #include "kernel.h"
 #include "nvn_api.h"
@@ -782,5 +783,6 @@ NVN_API(nvnQueuePresentTexture) {
     frame_step_present(slot, o->interval);   // game.c: the game clock counts presents
     rt_frame_presented(t, o->presents);
     freeze_present();   // core/hacks/freeze.c: the game waits here while frozen
+    zone_present();     // core/hacks/zone.c: a chapter chosen in the menus waits for the game
     nvn2_write_watch_arm();   // ORBITALS_WRITE_WATCH diagnosis
 }

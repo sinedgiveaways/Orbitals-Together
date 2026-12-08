@@ -239,7 +239,6 @@ static void apply_progress(Cpu *c, uint64_t base, uint64_t world, uint64_t fname
            maki ? "found" : "none", omura ? "found" : "none", mods ? rd32(mods + 8) : 0);
 }
 
-// 1 when done (loaded, or nothing to do), 0 to be called again later (from the menus, until the game is there).
 static int load(Cpu *c, const char *name) {
     const RtLoaded *m = ldr_module(0);
     if (!m || !build_matches(m->base)) return 1;
@@ -250,29 +249,10 @@ static int load(Cpu *c, const char *name) {
         rt_log("zone: %s: no game viewport yet (GEngine %#llx), nothing loaded", name, (unsigned long long)engine);
         return 1;
     }
-    // Waiting for the game after the chapter was written into the save from the menus: memory reads only, no call into
-    // the game while it loads (the first version called GetWorldFromContextObject and IsA every 250 ms, and the game
-    // stopped presenting during the Continue's load, owner 08/12/2026). In the game once the viewport's world has a game
-    // state of another class than the menus' one.
-    if (front_stage == 1) {
-        uint64_t now = plat_now_ns(), w = rd64(viewport + VIEWPORT_WORLD), g = w ? rd64(w + WORLD_GAME_STATE) : 0;
-        uint64_t gc = g ? rd64(g + OBJECT_CLASS) : 0;
-        int there = w && gc && w != front_menu_world && gc != front_menu_gs_class;
-        if (!there) {
-            front_since = 0;
-            if (now - front_started > FRONT_GIVE_UP_NS) {
-                front_stage = 0;
-                rt_log("zone: %s: still not in the game %llu s after it was written into the save: given up", name,
-                       (unsigned long long)((now - front_started) / 1000000000ull));
-                return 1;
-            }
-            return 0;
-        }
-        if (!front_since) front_since = now;
-        if (now - front_since < FRONT_SETTLE_NS) return 0;
+    if (front_stage == 2) {   // zone_present found the game settled after the Continue
         front_stage = 0;
         rt_log("zone: %s: in the game, %.1f s after it was written into the save: the chapter's own load", name,
-               (now - front_started) / 1e9);
+               (plat_now_ns() - front_started) / 1e9);
     }
     // the FName and its UTF-16 text below the game's stack pointer: guest memory the calls can read
     uint64_t sp = c->sp, at = (sp - 0x400) & ~15ull;
@@ -308,11 +288,12 @@ static int load(Cpu *c, const char *name) {
                    saved ? "written into the save (ORBITALS_ZONE_FOLLOW=0: nothing more)" : "could not be written into the save");
             return 1;
         }
-        front_stage = 1, front_started = now, front_since = 0;
         front_menu_world = world, front_menu_gs_class = gs ? rd64(gs + OBJECT_CLASS) : 0;
+        front_started = now, front_since = 0;
+        __atomic_store_n(&front_stage, 1, __ATOMIC_RELEASE);   // zone_present watches for the game from here
         rt_log("zone: %s: in the menus (game state %#llx): written into the save; the chapter's own load follows "
                "once Continue has started the game", name, (unsigned long long)gs);
-        return 0;
+        return 1;
     }
     if (gs) apply_progress(c, m->base, world, fname, name);
     if (gs) rt_call(c, m->base + MULTICAST_FN, 4, gs, fname, (uint64_t)LOAD_DEBUG, (uint64_t)0);
@@ -323,16 +304,18 @@ static int load(Cpu *c, const char *name) {
     return 1;
 }
 
-// Whether the calling thread is the GameThread, once known: -1 not yet (no name yet), 0 no, 1 yes. While the chapter
-// waits for the game (front_stage) every host call of every thread comes through here for minutes; reading the thread's
-// name each time (plat_mem_readable is a system call on Windows) and taking the lock slowed the Continue's load until
-// it seemed stuck (owner, 08/12/2026: fine with ORBITALS_ZONE_FOLLOW=0).
+// Whether the calling thread is the GameThread, once known: -1 not yet (no name yet), 0 no, 1 yes: while a zone waits
+// every host call of every thread comes through here, and reading the thread's name takes system calls on Windows
+// (plat_mem_readable). The wait for the game after the menus is not here but in zone_present.
 static _Thread_local int8_t tl_game = -1;
 
 void zone_hostcall(Cpu *c, const char *fn) {
-    int waiting = __atomic_load_n(&front_stage, __ATOMIC_RELAXED);
-    if (waiting && tl_game == 0) return;
-    if (waiting && plat_now_ns() - __atomic_load_n(&front_polled, __ATOMIC_RELAXED) < FRONT_POLL_NS) return;
+    if (tl_game == 0) {   // not the GameThread: only noted for the log
+        plat_mutex_lock(&lock);
+        note("?", fn);
+        plat_mutex_unlock(&lock);
+        return;
+    }
     char thread[32];
     int named = self_name(c, thread, sizeof thread);
     if (!named) snprintf(thread, sizeof thread, "?");
@@ -343,35 +326,58 @@ void zone_hostcall(Cpu *c, const char *fn) {
         game = !named && size && c->sp >= lo && c->sp <= lo + size;
     }
     if (named || game) tl_game = (int8_t)game;
-    if (waiting && !game) return;
     plat_mutex_lock(&lock);
     if (!game || !polling(fn)) {
         note(thread, fn);
         plat_mutex_unlock(&lock);
         return;
     }
-    uint64_t now = plat_now_ns();
-    if (front_stage && now - front_polled < FRONT_POLL_NS) {   // another thread got here first
-        plat_mutex_unlock(&lock);
-        return;
-    }
-    __atomic_store_n(&front_polled, now, __ATOMIC_RELAXED);
     int take = __atomic_exchange_n(&zone_hot, 0, __ATOMIC_ACQ_REL);
     char name[sizeof pending];
     snprintf(name, sizeof name, "%s", pending);
     n_seen = seen_logged = 0;
-    int first = !front_stage;
     plat_mutex_unlock(&lock);
     if (!take) return;
-    if (first) rt_log("zone: %s: loading from %s's call to %s", name, thread, fn);
+    rt_log("zone: %s: loading from %s's call to %s", name, thread, fn);
     // the host function this call was for runs after: it gets its arguments and registers back as they were
     Cpu saved = *c;
-    if (!load(c, name)) {   // from the menus: again at a later polling call, unless another zone was asked for since
-        plat_mutex_lock(&lock);
-        if (!strcmp(pending, name) && front_stage) __atomic_store_n(&zone_hot, 1, __ATOMIC_RELEASE);
-        plat_mutex_unlock(&lock);
-    }
+    load(c, name);
     memcpy(c->x, saved.x, sizeof c->x);
     memcpy(c->v, saved.v, sizeof c->v);
     c->nzcv = saved.nzcv, c->fpcr = saved.fpcr, c->fpsr = saved.fpsr, c->sp = saved.sp, c->pc = saved.pc;
+}
+
+// The game's present (gfx/nvn/api/nvn_api_obj.c), after a chapter was written into the save from the menus: every
+// FRONT_POLL_NS, memory reads only (the viewport's world and its game state's class against the menus' ones), and
+// once the game has been there for FRONT_SETTLE_NS, the chapter's own load at the GameThread's next polling call. The
+// wait was on the host-call hook before (zone_hot armed for minutes), and the Continue's load then never ended
+// (owner, 08/12/2026: two runs, fine with ORBITALS_ZONE_FOLLOW=0).
+void zone_present(void) {
+    if (__atomic_load_n(&front_stage, __ATOMIC_ACQUIRE) != 1) return;
+    uint64_t now = plat_now_ns();
+    if (now - front_polled < FRONT_POLL_NS) return;
+    front_polled = now;
+    const RtLoaded *m = ldr_module(0);
+    uint64_t got = m ? rd64(m->base + GENGINE_GOT) : 0, engine = rd64(got), viewport = engine ? rd64(engine + GAME_VIEWPORT) : 0;
+    uint64_t w = rd64(viewport + VIEWPORT_WORLD), g = w ? rd64(w + WORLD_GAME_STATE) : 0, gc = g ? rd64(g + OBJECT_CLASS) : 0;
+    int there = viewport && w && gc && w != front_menu_world && gc != front_menu_gs_class;
+    plat_mutex_lock(&lock);
+    if (front_stage != 1) {   // another zone asked for meanwhile
+        plat_mutex_unlock(&lock);
+        return;
+    }
+    if (!there) {
+        front_since = 0;
+        if (now - front_started > FRONT_GIVE_UP_NS) {
+            front_stage = 0;
+            rt_log("zone: %s: still not in the game %llu s after it was written into the save: given up", pending,
+                   (unsigned long long)((now - front_started) / 1000000000ull));
+        }
+    } else if (!front_since) {
+        front_since = now;
+    } else if (now - front_since >= FRONT_SETTLE_NS) {
+        front_stage = 2;
+        __atomic_store_n(&zone_hot, 1, __ATOMIC_RELEASE);
+    }
+    plat_mutex_unlock(&lock);
 }
