@@ -173,8 +173,9 @@ static uint32_t *oq_seg;                 // replay: slots closed since the last 
 static uint32_t oq_nseg, oq_capseg;
 static int oq_lost;                      // replay: the segment missed a draw (ring full)
 static uint64_t oq_count;                // completion thread: samples since the last reset
+static uint64_t oq_full;                 // draws the full ring left uncounted (ORBITALS_OCCLUSION=log)
 
-typedef struct { uint64_t addr; int reset, lost; uint32_t n; uint32_t q[]; } OqSegment;
+typedef struct { uint64_t addr, t_rec; int reset, lost; uint32_t n; uint32_t q[]; } OqSegment;   // t_rec: plat_now_ns at the hand-off
 
 static int oq_ready(void) {
     if (oq_state) return oq_state > 0;
@@ -219,6 +220,7 @@ void vk_exec_oq_draw(VkExec *ex) {
     uint32_t q = oq_next % OQ_N;
     if (__atomic_load_n(&oq_busy[q], __ATOMIC_ACQUIRE)) {
         warn_once(W_QUERY, "occlusion query ring full: draws left uncounted");
+        __atomic_fetch_add(&oq_full, 1, __ATOMIC_RELAXED);
         oq_lost = 1;
         return;
     }
@@ -244,21 +246,58 @@ void vk_exec_xfer_shutdown(void) {
 // ORBITALS_OCCLUSION=visible (diagnosis, default off): every samples-passed report adds 1024 samples to the running count,
 // so whatever a query tested counts as visible, by a reset (the count) or by two reports (their difference) alike. The
 // ship's smoke and flames vanished for 2-4 frames twice a second with their instance counts steady (logs72, IND_READ=1,
-// 26/11/2026): whether the game's occlusion culling hides them on those frames.
-static uint64_t oq_bias(void) {
-    static int on = -1;
-    if (on < 0) {
+// 26/11/2026): whether the game's occlusion culling hides them on those frames. It also took away the sky that turned
+// flat orange every few frames in MusicHulk and the ship (owner, 08/12/2026).
+// ORBITALS_OCCLUSION=log (diagnosis): the counts as usual, and every 10 s a line on the reports written: how many read 0,
+// how many of those were an address whose previous report was not 0 (a flicker), how many segments the full ring left a
+// draw out of, queries unavailable after their fence, and how long after the hand-off the count was written. Which of a
+// late write, the ring or a real 0 from the GPU hides the sky.
+static int oq_mode(void) {   // 0 off, 1 visible, 2 log
+    static int mode = -1;
+    if (mode < 0) {
         const char *e = cfg_get("ORBITALS_OCCLUSION");
-        on = e && !strcmp(e, "visible");
-        if (on) rt_log("vk: samples-passed reports count 1024 samples more: every occlusion query passes (ORBITALS_OCCLUSION=visible)");
+        mode = e && !strcmp(e, "visible") ? 1 : e && !strcmp(e, "log") ? 2 : 0;
+        if (mode == 1) rt_log("vk: samples-passed reports count 1024 samples more: every occlusion query passes (ORBITALS_OCCLUSION=visible)");
+        if (mode == 2) rt_log("vk: occlusion counts logged every 10 s (ORBITALS_OCCLUSION=log)");
     }
-    return on ? 1024 : 0;
+    return mode;
+}
+static uint64_t oq_bias(void) { return oq_mode() == 1 ? 1024 : 0; }
+
+// ORBITALS_OCCLUSION=log, on the completion thread only
+#define OQ_ADDRS 8192
+static struct { uint64_t addr; uint8_t nonzero; } oq_last[OQ_ADDRS];   // the previous value at each report address
+static struct { uint64_t reports, zero, flips, lost, unavail, delay_ns, delay_max, t0, full0; } oq_st;
+
+static void oq_note(const OqSegment *s, uint64_t count, uint32_t unavail) {
+    uint64_t now = plat_now_ns(), d = now - s->t_rec;
+    if (!oq_st.t0) oq_st.t0 = now, oq_st.full0 = __atomic_load_n(&oq_full, __ATOMIC_RELAXED);
+    oq_st.reports++, oq_st.lost += (uint64_t)s->lost, oq_st.unavail += unavail, oq_st.delay_ns += d;
+    if (d > oq_st.delay_max) oq_st.delay_max = d;
+    uint32_t h = (uint32_t)((s->addr >> 4) * 0x9E3779B97F4A7C15ull >> 51), k = 0;
+    while (oq_last[h].addr && oq_last[h].addr != s->addr && k++ < 32) h = (h + 1) & (OQ_ADDRS - 1);
+    int seen = oq_last[h].addr == s->addr;
+    if (!count) {
+        oq_st.zero++;
+        if (seen && oq_last[h].nonzero) oq_st.flips++;
+    }
+    if (k <= 32) oq_last[h].addr = s->addr, oq_last[h].nonzero = count != 0;
+    if (now - oq_st.t0 < 10000000000ull) return;
+    uint64_t full = __atomic_load_n(&oq_full, __ATOMIC_RELAXED);
+    rt_log("vk: occlusion, last %.1f s: %llu reports, %llu read 0 (%llu after a non-zero one at the same address), "
+           "%llu segments missing a draw (ring full: %llu draws uncounted), %llu queries unavailable after their fence; "
+           "count written %.2f ms after the hand-off on average, %.2f ms at most",
+           (now - oq_st.t0) / 1e9, (unsigned long long)oq_st.reports, (unsigned long long)oq_st.zero,
+           (unsigned long long)oq_st.flips, (unsigned long long)oq_st.lost, (unsigned long long)(full - oq_st.full0),
+           (unsigned long long)oq_st.unavail, oq_st.delay_ns / 1e6 / (double)oq_st.reports, oq_st.delay_max / 1e6);
+    memset(&oq_st, 0, sizeof oq_st);
 }
 
 static void oq_cb(void *arg) {
     OqSegment *s = arg;
     VkDevice dev = vk_ctx()->device;
     uint64_t sum = 0, v[64 * 2];
+    uint32_t unavail = 0;
     for (uint32_t i = 0; i < s->n;) {
         uint32_t j = i + 1;
         while (j < s->n && j - i < 64 && s->q[j] == s->q[j - 1] + 1) j++;
@@ -272,6 +311,7 @@ static void oq_cb(void *arg) {
             if (v[2 * (k - i) + 1]) sum += v[2 * (k - i)];
             else {
                 sum += 1;
+                unavail++;
                 LOG_ONCE("vk: occlusion query slot %u not available after its fence, counted as visible", s->q[k]);
             }
             __atomic_store_n(&oq_busy[s->q[k]], 0, __ATOMIC_RELEASE);
@@ -283,6 +323,7 @@ static void oq_cb(void *arg) {
         oq_count += sum + oq_bias();
         if (s->lost && !oq_count) oq_count = 1;
         if (s->addr) write_counter(s->addr, oq_count);
+        if (s->addr && oq_mode() == 2) oq_note(s, oq_count, unavail);
     }
     free(s);
 }
@@ -292,7 +333,7 @@ static void oq_segment(VkExec *ex, uint64_t addr, int reset) {
     oq_close(ex);
     OqSegment *s = malloc(sizeof *s + sizeof *s->q * oq_nseg);
     if (!s) rt_fatal("vk: out of memory");
-    s->addr = addr, s->reset = reset, s->lost = oq_lost, s->n = oq_nseg;
+    s->addr = addr, s->t_rec = plat_now_ns(), s->reset = reset, s->lost = oq_lost, s->n = oq_nseg;
     memcpy(s->q, oq_seg, sizeof *s->q * oq_nseg);
     oq_nseg = 0, oq_lost = 0;
     vk_completion_add(ex->fence, oq_cb, s);
