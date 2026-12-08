@@ -11,8 +11,8 @@ an unconditional jump further on; a backward BRA at `back` to `i` becomes `do { 
 unconditional forward jump skips dead code. A jump out of its innermost loop to past the latch is a flag and a break;
 the code an unconditional jump then skips runs under `if (flag)` when only flagged jumps land in it (26/11/2026: the
 Niagara simulations that summed their group's particles in the switch form and added garbage to the counts).
-Anything else (a jump into or out of a range other than its own end, CALL, RET, BRX) raises Fail and the caller
-keeps the switch.
+Anything else (a jump into or out of a range other than its own end) goes to flow_flags.py, one flag per block; what
+that refuses too, and CALL, RET, BRX, raise Fail and the caller keeps the switch.
 """
 
 import flow_sim
@@ -48,6 +48,12 @@ def structure(stmts: list[str], branches: dict[int, tuple[int, str | None]]) -> 
                 return lines
         except Fail:
             pass
+    # the branches do not nest: each block under a flag (flow_flags.py), checked the same way
+    import flow_flags
+
+    lines = flow_flags.structure(stmts, branches)
+    if not flow_sim.diff(mk, nb, flow_flags.structure(mk, nb), SEEDS):
+        return lines
     raise Fail
 
 
