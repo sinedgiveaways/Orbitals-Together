@@ -149,6 +149,7 @@ int vk_exec_targets_recent(VkExec *ex, int any);
 // The current pass's targets with their formats, extents and the frames they were last rendered in (diagnostics).
 void vk_exec_targets_describe(VkExec *ex, char *buf, size_t cap);
 
+int vk_shadow_log_on(void);   // ORBITALS_SHADOW_LOG (vk_tex_alias.c)
 int vk_shadow_log_size(uint32_t w, uint32_t h);   // ORBITALS_SHADOW_LOG and a texture of that size is logged (vk_tex_alias.c)
 extern _Thread_local int vk_exec_pass_draws;   // the draws of the pass vk_exec_pass_end is ending, -1 elsewhere (ORBITALS_SHADOW_LOG)
 

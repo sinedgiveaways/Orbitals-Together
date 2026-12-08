@@ -10,8 +10,8 @@
 //   ORBITALS_FLIGHT=1, _SPIKE_MS=0, _DIR=<session>/flight   the last 600 frames' thumbnails, dumped by F9 (flight.c)
 //   ORBITALS_SHADOW_LOG=1        every GPU write of a depth texture up to 1024x1024 (vk_tex_alias.c)
 //   ORBITALS_PROFILE=<session>/profile.txt, _SLOW=90, _BUSY=1   the call chains of each frame over 90 ms (64 at most) (prof_win.c)
-// and these over orbitals.ini, as only the environment can: ORBITALS_SUBMIT_CATCHUP=ab with ORBITALS_AB=30, submits
-// that wait for their replay and GPU work and submits that do not, in turns of 30 s (nvn_api_core.c), the frame times of both in one run.
+// and these over orbitals.ini, as only the environment can: ORBITALS_OCCLUSION=log: the game's occlusion
+// culling as on a player's PC, with its counts logged (vk_exec_xfer.c), and depthalias: lines (vk_tex_alias.c), the frame times of both in one run.
 // F9 (menu_sdl.cpp) takes capture N: the next presented picture as <game>/captures/<start time>/cap-N.png and the next
 // frame's passes as dump-N/ (vk_dump.c: passes.txt, images.txt, the targets as PNGs, occlusion.txt; a pass with the
 // targets of the one before is listed without its images, ORBITALS_DUMP_SKIP_RUNS, so the copies last the whole frame), and a log line
@@ -63,13 +63,10 @@ void diag_defaults(void) {
         plat_setenv(def[i][0], def[i][1]);
         rt_log("diag build: %s=%s", def[i][0], def[i][1]);
     }
-    // Set over orbitals.ini (the environment wins): submits that wait for their replay and GPU work (B blocks) against
-    // submits that let the game run ahead (A blocks), in blocks of 30 s of one run (ORBITALS_SUBMIT_CATCHUP,
-    // nvn_api_core.c). In the ice cave the render thread spent 252 of 593 samples in that wait, and the replay sat idle
-    // 28 ms of a 70 ms frame between the game's submits (owner's run of 08/12/2026, 4th build). The 3rd build's texel
-    // view index and the 4th's remembered lookups stay on (3.82 -> 3.06 -> 2.17 us a draw in the heavy submissions). The occlusion A/B of the 2nd build answered (the ice cave is as slow with the game's
-    // own culling): orbitals.ini's occlusion setting applies again.
-    static const char *const force[][2] = {{"ORBITALS_SUBMIT_CATCHUP", "ab"}, {"ORBITALS_AB", "30"}};
+    // Set over orbitals.ini (the environment wins): the game's own occlusion results, logged, for the floors and skies
+    // they hide (the owner's ini has occlusion = visible, which hides the bug). The 5th build's A/B of
+    // ORBITALS_SUBMIT_CATCHUP answered (off by default in main since PR #50).
+    static const char *const force[][2] = {{"ORBITALS_OCCLUSION", "log"}};
     for (unsigned i = 0; i < sizeof force / sizeof *force; i++) {
         if (cfg_from_env(force[i][0])) continue;
         plat_setenv(force[i][0], force[i][1]);

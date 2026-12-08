@@ -208,6 +208,24 @@ Tex *entry_of(const tex_t *t) {
             nx = p->next_at;
             if (p->released) { destroy_idle(p); continue; }
             alias = 1;
+            if ((e->f.depth || e->f.stencil || p->f.depth || p->f.stencil) && vk_shadow_log_on()) {
+                // Diagnostic build: a depth texture next to a live entry at its address. alias_compatible never shares
+                // depth content, so whatever the GPU drew into p, e starts without it. The occlusion boxes are tested
+                // against the scene's depth: if they get another descriptor of it, they test an empty or stale image
+                // (the floors and skies Orbitals hides on and off, 3 928 of 4 047 boxes reading 0 in the ice cave).
+                static volatile int32_t n_da;
+                if (plat_inc32(&n_da) <= 200)
+                    rt_log("depthalias: f%llu %#llx new %ux%ux%u fmt %#x flags %#x target %d levels %u swz %u%u%u%u "
+                           "image %p; live %ux%ux%u fmt %#x flags %#x target %d levels %u swz %u%u%u%u image %p gpu %d "
+                           "(written %c@f%u): not shared",
+                           (unsigned long long)__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) + 1,
+                           (unsigned long long)k.addr, t->d.width, t->d.height, t->d.depth, t->d.format, t->d.flags,
+                           t->d.target, t->d.levels, t->d.swizzle_r, t->d.swizzle_g, t->d.swizzle_b, t->d.swizzle_a,
+                           (void *)e->pub.image, p->t.d.width, p->t.d.height, p->t.d.depth, p->t.d.format,
+                           p->t.d.flags, p->t.d.target, p->t.d.levels, p->t.d.swizzle_r, p->t.d.swizzle_g,
+                           p->t.d.swizzle_b, p->t.d.swizzle_a, (void *)p->pub.image, p->pub.gpu_owned,
+                           p->lv_how[0] ? p->lv_how[0] : '-', p->lv_frame[0]);
+            }
             if (tex_alias && (!src || (same_but_swizzle(&p->key, &k) && !same_but_swizzle(&src->key, &k))) &&
                 alias_compatible(e, p) && alias_has_gpu_content(p))
                 src = p;
