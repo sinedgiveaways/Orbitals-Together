@@ -253,17 +253,20 @@ void vk_exec_xfer_shutdown(void) {
 // how many of those were an address whose previous report was not 0 (a flicker), how many segments the full ring left a
 // draw out of, queries unavailable after their fence, and how long after the hand-off the count was written. Which of a
 // late write, the ring or a real 0 from the GPU hides the sky.
-static int oq_mode(void) {   // 0 off, 1 visible, 2 log
+// ORBITALS_OCCLUSION=ab (diagnostic build): "visible" in the B blocks of ORBITALS_AB only, logged as "log" is, so one run
+// gives the frame time with the game's own culling and with every query passing (tools/run/ab.py).
+static int oq_mode(void) {   // 0 off, 1 visible, 2 log, 3 ab
     static int mode = -1;
     if (mode < 0) {
         const char *e = cfg_get("ORBITALS_OCCLUSION");
-        mode = e && !strcmp(e, "visible") ? 1 : e && !strcmp(e, "log") ? 2 : 0;
+        mode = e && !strcmp(e, "visible") ? 1 : e && !strcmp(e, "log") ? 2 : e && !strcmp(e, "ab") ? 3 : 0;
         if (mode == 1) rt_log("vk: samples-passed reports count 1024 samples more: every occlusion query passes (ORBITALS_OCCLUSION=visible)");
         if (mode == 2) rt_log("vk: occlusion counts logged every 10 s (ORBITALS_OCCLUSION=log)");
+        if (mode == 3) rt_log("vk: every occlusion query passes in the B blocks only, counts logged every 10 s (ORBITALS_OCCLUSION=ab)");
     }
     return mode;
 }
-static uint64_t oq_bias(void) { return oq_mode() == 1 ? 1024 : 0; }
+static uint64_t oq_bias(void) { return oq_mode() == 1 || (oq_mode() == 3 && rt_ab()) ? 1024 : 0; }
 
 // ORBITALS_OCCLUSION=log, on the completion thread only
 #define OQ_ADDRS 8192
@@ -286,11 +289,11 @@ static void oq_note(const OqSegment *s, uint64_t count, uint32_t unavail) {
     if (k <= 32) oq_last[h].addr = s->addr, oq_last[h].nonzero = count != 0;
     if (now - oq_st.t0 < 10000000000ull) return;
     uint64_t full = __atomic_load_n(&oq_full, __ATOMIC_RELAXED);
-    rt_log("vk: occlusion, last %.1f s: %llu reports, %llu read 0 (%llu after a non-zero one at the same address), "
+    rt_log("vk: occlusion (%s), last %.1f s: %llu reports, %llu read 0 (%llu after a non-zero one at the same address), "
            "%llu with no draw counted since the last report or reset, "
            "%llu segments missing a draw (ring full: %llu draws uncounted), %llu queries unavailable after their fence; "
            "count written %.2f ms after the hand-off on average, %.2f ms at most",
-           (now - oq_st.t0) / 1e9, (unsigned long long)oq_st.reports, (unsigned long long)oq_st.zero,
+           oq_bias() ? "every query passes" : "the game's culling", (now - oq_st.t0) / 1e9, (unsigned long long)oq_st.reports, (unsigned long long)oq_st.zero,
            (unsigned long long)oq_st.flips, (unsigned long long)oq_st.empty, (unsigned long long)oq_st.lost, (unsigned long long)(full - oq_st.full0),
            (unsigned long long)oq_st.unavail, oq_st.delay_ns / 1e6 / (double)oq_st.reports, oq_st.delay_max / 1e6);
     memset(&oq_st, 0, sizeof oq_st);
@@ -332,7 +335,7 @@ static void oq_cb(void *arg) {
         oq_count += sum + oq_bias();
         if (s->lost && !oq_count) oq_count = 1;
         if (s->addr) write_counter(s->addr, oq_count);
-        if (s->addr && oq_mode() == 2) oq_note(s, oq_count, unavail);
+        if (s->addr && oq_mode() >= 2) oq_note(s, oq_count, unavail);
     }
     if (s->dir) {   // completion thread only: nothing else writes the file
         char path[440];

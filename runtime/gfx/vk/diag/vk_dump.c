@@ -385,7 +385,7 @@ static void describe_bindings(Str *b, const VkExec *ex, const VkPipeInfo *info) 
             vk_texture_debug(t, &ups, &last, &wr);
             sp(b, " | addr %#llx image %p mirrored %d gpu_owned %d bound %d uploads %u last-check %d written-since %d",
                (unsigned long long)t->addr, (void *)t->image, t->mirrored, t->gpu_owned, t->bound, ups, last, wr);
-            if (t->levels > 1) {   // what last wrote each level (vk_tex_internal.h TEX_LV_*)
+            {   // what last wrote each level, and in which frame (vk_tex_internal.h TEX_LV_*)
                 char hist[1024];
                 vk_texture_level_history(t, hist, sizeof hist);
                 sp(b, " | levels %s", hist);
