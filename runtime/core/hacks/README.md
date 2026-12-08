@@ -8,4 +8,4 @@ removed on 27/11/2026 with the "Hacks" tab: they were of no use for Orbitals.
 |---|---|
 | `hacks.h` | The helpers' interface |
 | `freeze.c` | Freeze from the control pipe only (`ctl.sh NAME pause`, `step [N]`, `resume`): the game thread waits in its present |
-| `zone.c`, `zone.h` | Testing: a zone loaded straight away (F1 menu, Advanced tab, or the control pipe's `zone NAME`): the game's `LoadCheckpointWithTransition` called on the game thread from its input poll (`sdk/ov/ov_input.c`); the addresses are those of the 1.x executable, checked before the call |
+| `zone.c`, `zone.h` | Testing: a zone loaded straight away (F1 menu, Advanced tab, or the control pipe's `zone NAME`): the game's `LoadCheckpointWithTransition` called from the GameThread's next polling SDK call (`cpu/hostfn.c` asks while a zone waits); the addresses are those of the 1.x executable, checked before the call |
