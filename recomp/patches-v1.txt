@@ -80,12 +80,25 @@
 #       ldr x6, [x6, #0x110]                          ; the probe
 #   main+0x1583df4: d61f00c0  br x6                   ; unchanged: jumps to the probe, which calls the lock
 # Words read from the 25/11 minidump's guest memory and decoded with Capstone.
+#
+# ultrawide (experiment): the four calls of FParse::Resolution (main+0x35d2360, bool (const TCHAR *, uint32 &X, uint32 &Y,
+# int32 &Mode)) go to a host function (runtime/core/boot/ultrawide.c) that calls it unchanged, logs what it parsed and,
+# with ORBITALS_ASPECT, widens a parsed 1920x1080. The sites are the r.SetRes handler's two (main+0x34cadb0, +0x34cae14),
+# the game engine's resolution read (main+0x2d75f34) and main+0x35d2f3c; each BL becomes
+#       adrp x16, patch_page
+#       ldr  x16, [x16, #0x120]                       ; f9409210: the host function
+#       blr  x16                                      ; d63f0200: same return address as the bl
+# Words read from exefs/main of build d6efcc0a51c1c792e1a83d986077ce97 and decoded with Capstone; the callers are the
+# BL / B instructions to main+0x35d2360 (a scan of the whole text, 08/12/2026).
 
 set  rec-null-guard     ORBITALS_PATCH_REC_NULL_GUARD  1
 set  rec-null-guard-vector ORBITALS_PATCH_REC_NULL_GUARD_VECTOR 1
 set  orbitals-vcall-probe ORBITALS_TRACE_VCALL          1
 set  orbitals-record-source-probe ORBITALS_TRACE_RECORD_SOURCE 1
 set  orbitals-readback-probe ORBITALS_TRACE_READBACK 1
+set  ultrawide        ORBITALS_PATCH_ULTRAWIDE       1
+
+build main d6efcc0a51c1c792e1a83d986077ce97
 
 site rec-null-guard main 0x175a030 b9405f29 cb0903ed aa0901ad d37ffdad d10005ad d101736e 8a2d0330 8a0d01d1 aa100239 b9405f29
 site rec-null-guard-vector main 0x175dbec f9400008 f9400008 cb0803ee aa0801ce d37ffdce d10005ce @page:x15 8a0e01ef aa0f0108
@@ -93,3 +106,7 @@ site orbitals-vcall-probe main 0x1d761cc f9400508 f9400510 @page:x8 f9408108
 site orbitals-record-source-probe main 0x17505b8 f9400508 f9400510 @page:x8 f9408508
 site orbitals-record-source-probe main 0x17505e0 f9400508 f9400510 @page:x8 f9408508
 site orbitals-readback-probe main 0x1583df0 f9408106 f9408110 @page:x6 f94088c6
+site ultrawide main 0x2d75f34 9421710b @page:x16 f9409210 d63f0200
+site ultrawide main 0x34cadb0 94041d6c @page:x16 f9409210 d63f0200
+site ultrawide main 0x34cae14 94041d53 @page:x16 f9409210 d63f0200
+site ultrawide main 0x35d2f3c 97fffd09 @page:x16 f9409210 d63f0200

@@ -10,3 +10,4 @@ Boot: the program entry point, the game code tables, module loading, patches and
 | `game.c` | The game clock (`frame_step_*`, counts presents; totk-pc-recomp takes it from `frame_rate.c` and its patches); the world clock of A/B runs (`ORBITALS_AB`) counts from the first present |
 | `version.c`, `version.h` | The fixed values of each game build (Orbitals), chosen by `RtGame.version`: the NVN2 proc table (else the dump's), the NVN2 device table, the boot checkpoint and `init_array` sizes; a field at 0 turns its feature off |
 | `patches.c` | Patch sets by address: their switches at start and while the game runs |
+| `ultrawide.c` | Patch set `ultrawide` (experiment): the four calls of `FParse::Resolution` (`main+0x35d2360`) log the sizes the game parses, and with `ORBITALS_ASPECT` (21:9, 32:9, 2.37) a parsed 1920x1080 becomes wider |

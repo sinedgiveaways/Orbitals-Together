@@ -13,6 +13,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_ALLOW_PTRACE` | `runtime/core/boot/main.c:671` | ORBITALS_ALLOW_PTRACE=1: let a debugger attach (tools/run/stacks.py) under yama ptrace_scope 1, without root. |
 | `ORBITALS_ANISO` | `runtime/gfx/vk/tex/vk_tex_slots.c:345` | "game": 0 |
 | `ORBITALS_APP_POOL` | `runtime/core/memory/memory.c:477` | ORBITALS_APP_POOL. |
+| `ORBITALS_ASPECT` | `runtime/core/boot/ultrawide.c:26` | 21:9, 32:9 or a number: a parsed 1920x1080 gets that aspect (experiment) |
 | `ORBITALS_ASSUME_FOCUS` | `runtime/sdk/ov/ov_system.c:206` | ORBITALS_ASSUME_FOCUS=1                GetCurrentFocusState always reports in focus, whatever the window says; the window opens without taking focus (gfx_window_sdl.c), for scripted runs ORBITALS_SHARED_FONTS=<dir>       |
 | `ORBITALS_ASTC` | `runtime/gfx/vk/tex/vk_astc.c:348` | ORBITALS_ASTC knob, a compute decoder that turns raw blocks into the RGBA8 image the CPU decoder (tex_astc.c) would have written, and the native ASTC formats where the device samples them itself.  ORBITALS_ASTC = auto (d |
 | `ORBITALS_ASTC_BC1` | `runtime/gfx/vk/tex/vk_tex_image.c:392` | ORBITALS_ASTC_BC1 (default 1; 0 keeps BC7). On by default since 08/11/2026: the GPU the same on the 660M with 230-285 MiB less of textures (lb0a-lb1b), the 1920x1080 scene 17.6-18.3 -> 15.7 ms on a GTX 1050 Ti (wbc*, wms |
