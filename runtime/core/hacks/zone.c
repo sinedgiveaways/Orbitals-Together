@@ -84,6 +84,8 @@
 #define FRONT_SETTLE_NS 8000000000ull    // in the game this long after the Continue before the chapter's own load
 #define FRONT_GIVE_UP_NS 600000000000ull    // the player goes through the game's menus meanwhile
 #define FRONT_POLL_NS 250000000ull
+#define VIEWPORT_WORLD 0x70ull   // UGameViewportClient::World (reflection: between MaxSplitscreenPlayers and GameInstance)
+#define OBJECT_CLASS 0x10ull     // UObjectBase::ClassPrivate
 
 static const struct { uint64_t off; uint32_t words[4]; } SIGS[] = {
     {LOAD_FN, {0xd503237f, 0xa9bc7bfd, 0xa9015ff8, 0xa90257f6}},
@@ -106,6 +108,7 @@ volatile int32_t zone_hot;   // a zone waits: hostfn_entry calls zone_hostcall
 // From the menus (load): 0 none, 1 Continue called, waiting for the game; since: in the game from then (0: not yet)
 static int front_stage;
 static uint64_t front_started, front_since, front_polled;
+static uint64_t front_menu_world, front_menu_gs_class;   // the menus' world and game state class, told apart from the game's
 
 int zone_request(const char *name) {
     if (!name || !*name || strlen(name) >= sizeof pending) return 0;
@@ -247,6 +250,30 @@ static int load(Cpu *c, const char *name) {
         rt_log("zone: %s: no game viewport yet (GEngine %#llx), nothing loaded", name, (unsigned long long)engine);
         return 1;
     }
+    // Waiting for the game after the chapter was written into the save from the menus: memory reads only, no call into
+    // the game while it loads (the first version called GetWorldFromContextObject and IsA every 250 ms, and the game
+    // stopped presenting during the Continue's load, owner 08/12/2026). In the game once the viewport's world has a game
+    // state of another class than the menus' one.
+    if (front_stage == 1) {
+        uint64_t now = plat_now_ns(), w = rd64(viewport + VIEWPORT_WORLD), g = w ? rd64(w + WORLD_GAME_STATE) : 0;
+        uint64_t gc = g ? rd64(g + OBJECT_CLASS) : 0;
+        int there = w && gc && w != front_menu_world && gc != front_menu_gs_class;
+        if (!there) {
+            front_since = 0;
+            if (now - front_started > FRONT_GIVE_UP_NS) {
+                front_stage = 0;
+                rt_log("zone: %s: still not in the game %llu s after it was written into the save: given up", name,
+                       (unsigned long long)((now - front_started) / 1000000000ull));
+                return 1;
+            }
+            return 0;
+        }
+        if (!front_since) front_since = now;
+        if (now - front_since < FRONT_SETTLE_NS) return 0;
+        front_stage = 0;
+        rt_log("zone: %s: in the game, %.1f s after it was written into the save: the chapter's own load", name,
+               (now - front_started) / 1e9);
+    }
     // the FName and its UTF-16 text below the game's stack pointer: guest memory the calls can read
     uint64_t sp = c->sp, at = (sp - 0x400) & ~15ull;
     uint16_t *text = (uint16_t *)(uintptr_t)(at + 16);
@@ -271,40 +298,21 @@ static int load(Cpu *c, const char *name) {
     uint64_t gs_class = gs ? rt_call(c, m->base + GS_CLASS_FN, 0) : 0;
     int in_game = gs_class && (rt_call(c, m->base + ISA_FN, 2, world + WORLD_GAME_STATE, gs_class) & 1);
     uint64_t now = plat_now_ns();
-    if (!in_game) {
-        front_since = 0;
-        if (front_stage == 0) {   // the menus: where Continue resumes; the player chooses Continue
-            int saved = fs_save_set_checkpoint(name) > 0;
-            c->sp = sp;
-            menu_notice(menu_text(saved ? UI_NOTICE_LEVEL_CONTINUE : UI_NOTICE_LEVEL_NOT_SAVED), 12);
-            if (!saved) {
-                rt_log("zone: %s: in the menus (game state %#llx): could not be written into the save", name,
-                       (unsigned long long)gs);
-                return 1;
-            }
-            front_stage = 1, front_started = now;
-            rt_log("zone: %s: in the menus (game state %#llx): written into the save; the chapter's own load follows "
-                   "once Continue has started the game", name, (unsigned long long)gs);
-            return 0;
-        }
+    if (!in_game) {   // the menus: where Continue resumes; the player chooses Continue
+        int saved = fs_save_set_checkpoint(name) > 0;
         c->sp = sp;
-        if (now - front_started > FRONT_GIVE_UP_NS) {
-            front_stage = 0;
-            rt_log("zone: %s: still in the menus %llu s after it was written into the save: given up", name,
-                   (unsigned long long)((now - front_started) / 1000000000ull));
+        menu_notice(menu_text(saved ? UI_NOTICE_LEVEL_CONTINUE : UI_NOTICE_LEVEL_NOT_SAVED), 12);
+        const char *follow = cfg_get("ORBITALS_ZONE_FOLLOW");   // 0: only the save, no load of its own afterwards
+        if (!saved || (follow && !strcmp(follow, "0"))) {
+            rt_log("zone: %s: in the menus (game state %#llx): %s", name, (unsigned long long)gs,
+                   saved ? "written into the save (ORBITALS_ZONE_FOLLOW=0: nothing more)" : "could not be written into the save");
             return 1;
         }
+        front_stage = 1, front_started = now, front_since = 0;
+        front_menu_world = world, front_menu_gs_class = gs ? rd64(gs + OBJECT_CLASS) : 0;
+        rt_log("zone: %s: in the menus (game state %#llx): written into the save; the chapter's own load follows "
+               "once Continue has started the game", name, (unsigned long long)gs);
         return 0;
-    }
-    if (front_stage == 1) {   // in the game after the Continue: let its level settle first
-        if (!front_since) front_since = now;
-        if (now - front_since < FRONT_SETTLE_NS) {
-            c->sp = sp;
-            return 0;
-        }
-        front_stage = 0;
-        rt_log("zone: %s: in the game, %.1f s after it was written into the save: the chapter's own load", name,
-               (now - front_started) / 1e9);
     }
     if (gs) apply_progress(c, m->base, world, fname, name);
     if (gs) rt_call(c, m->base + MULTICAST_FN, 4, gs, fname, (uint64_t)LOAD_DEBUG, (uint64_t)0);
