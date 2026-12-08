@@ -7,10 +7,11 @@
 //   ORBITALS_TRACE=perf          the frame times (main.c parse_trace)
 //   ORBITALS_TRACE_REFUSED=1     the programs the translator refused, when a draw uses one (vk_exec_draw.c)
 //   ORBITALS_DUMP_TEX            2D textures of the shadow maps' sizes, copied in the F9 dumps (vk_dump.c)
+//   ORBITALS_FLIGHT=1, _SPIKE_MS=0, _DIR=<session>/flight   the last 600 frames' thumbnails, dumped by F9 (flight.c)
 //   ORBITALS_SHADOW_LOG=1        every GPU write of a depth texture up to 1024x1024 (vk_tex_alias.c)
 //   ORBITALS_PROFILE=<session>/profile.txt, _SLOW=90, _BUSY=1   the call chains of each frame over 90 ms (64 at most) (prof_win.c)
-// and these over orbitals.ini, as only the environment can: ORBITALS_BIND_MEMO=ab with ORBITALS_AB=30, the replay's
-// remembered lookups and the searches they skip in turns of 30 s (vk_exec_ops.c, vk_usnap.c), the frame times of both in one run.
+// and these over orbitals.ini, as only the environment can: ORBITALS_SUBMIT_CATCHUP=ab with ORBITALS_AB=30, submits
+// that wait for their replay and GPU work and submits that do not, in turns of 30 s (nvn_api_core.c), the frame times of both in one run.
 // F9 (menu_sdl.cpp) takes capture N: the next presented picture as <game>/captures/<start time>/cap-N.png and the next
 // frame's passes as dump-N/ (vk_dump.c: passes.txt, images.txt, the targets as PNGs, occlusion.txt; a pass with the
 // targets of the one before is listed without its images, ORBITALS_DUMP_SKIP_RUNS, so the copies last the whole frame), and a log line
@@ -22,6 +23,7 @@
 #include "host.h"
 #include "nvn_api.h"
 #include "capture.h"
+#include "flight.h"
 #include "vk.h"
 #include "vk_exec.h"
 #include "ui/menu/menu.h"
@@ -48,7 +50,10 @@ void diag_defaults(void) {
                                          // asteroid, 05/12/2026), copied where first sampled in an F9 dump
                                          {"ORBITALS_DUMP_TEX", "64x64,128x128,256x256,512x512"},
                                          {"ORBITALS_PROFILE_SLOW", "90"}, {"ORBITALS_PROFILE_BUSY", "1"},
-                                         {"ORBITALS_SHADOW_LOG", "1"}};
+                                         {"ORBITALS_SHADOW_LOG", "1"},
+                                         // the flight recorder: thumbnails of the last 600 presents, dumped by F9 as
+                                         // by F8 (a flickering glacier in the ice cave, 08/12/2026), not on spikes
+                                         {"ORBITALS_FLIGHT", "1"}, {"ORBITALS_FLIGHT_SPIKE_MS", "0"}};
     for (unsigned i = 0; i < sizeof def / sizeof *def; i++) {
         const char *v = cfg_get(def[i][0]);
         if (v && *v) {
@@ -58,15 +63,23 @@ void diag_defaults(void) {
         plat_setenv(def[i][0], def[i][1]);
         rt_log("diag build: %s=%s", def[i][0], def[i][1]);
     }
-    // Set over orbitals.ini (the environment wins): the remembered lookups (ORBITALS_BIND_MEMO, vk_exec_ops.c) against
-    // the searches, in blocks of 30 s of one run. The texel view index of the 3rd build stays on (measured: 3.82 ->
-    // 3.06 us a draw over the heavy frames, the frames over 90 ms gone but for loads). The occlusion A/B of the 2nd build answered (the ice cave is as slow with the game's
+    // Set over orbitals.ini (the environment wins): submits that wait for their replay and GPU work (B blocks) against
+    // submits that let the game run ahead (A blocks), in blocks of 30 s of one run (ORBITALS_SUBMIT_CATCHUP,
+    // nvn_api_core.c). In the ice cave the render thread spent 252 of 593 samples in that wait, and the replay sat idle
+    // 28 ms of a 70 ms frame between the game's submits (owner's run of 08/12/2026, 4th build). The 3rd build's texel
+    // view index and the 4th's remembered lookups stay on (3.82 -> 3.06 -> 2.17 us a draw in the heavy submissions). The occlusion A/B of the 2nd build answered (the ice cave is as slow with the game's
     // own culling): orbitals.ini's occlusion setting applies again.
-    static const char *const force[][2] = {{"ORBITALS_BIND_MEMO", "ab"}, {"ORBITALS_AB", "30"}};
+    static const char *const force[][2] = {{"ORBITALS_SUBMIT_CATCHUP", "ab"}, {"ORBITALS_AB", "30"}};
     for (unsigned i = 0; i < sizeof force / sizeof *force; i++) {
         if (cfg_from_env(force[i][0])) continue;
         plat_setenv(force[i][0], force[i][1]);
         rt_log("diag build: %s=%s (over orbitals.ini)", force[i][0], force[i][1]);
+    }
+    if (!cfg_get("ORBITALS_FLIGHT_DIR")) {
+        session_dir();
+        char p[400];
+        snprintf(p, sizeof p, "%s/flight", session);
+        plat_setenv("ORBITALS_FLIGHT_DIR", p);
     }
     // the sampling profiler: every thread's call chains of each frame over 90 ms, for where the replay's time goes
     if (!cfg_get("ORBITALS_PROFILE")) {
@@ -90,6 +103,7 @@ void capture_take(void) {
     shots = n;
     snprintf(png, sizeof png, "%s/cap-%d.png", session, n);
     vk_present_screen_shot(png);
+    if (flight_on) flight_request();   // the 600 frames before as thumbnails (<session>/flight)
     rt_log("capture %d at frame %llu: %s", n,
            (unsigned long long)__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED), session);
     snprintf(msg, sizeof msg, "Capture %d", n);
