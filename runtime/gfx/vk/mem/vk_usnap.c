@@ -370,7 +370,12 @@ int vk_usnap_find(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferI
 // (NULL without ORBITALS_SPEC or ORBITALS_CB_CENSUS: no such copy).
 const uint8_t *vk_usnap_peek(uint64_t addr, uint64_t n, uint64_t align) {
     if (!U.on || !n) return NULL;
-    int i = first_above(addr);
+    // The region found last first, as vk_usnap_find: the search was 221 of the replay thread's 3 407 busy samples in the
+    // ice cave's slow frames (owner's runs of 08/12/2026), mostly the uniform words bindings read (vk_exec_ubuf.c).
+    // Regions do not overlap, so one holding addr is the first whose end is above it. ORBITALS_BIND_MEMO=0: search always.
+    static _Thread_local int last;
+    int i = vk_bind_memo_on() && last < U.nreg && addr >= U.reg[last].lo && addr < U.reg[last].hi ? last : first_above(addr);
+    last = i;
     if (i >= U.nreg) return NULL;
     const Reg *r = &U.reg[i];
     if (__atomic_load_n(&r->drop_at, __ATOMIC_ACQUIRE) <= vk_exec_op_pos() || addr < r->lo || addr + n > r->hi) return NULL;
