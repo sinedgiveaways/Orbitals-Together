@@ -567,10 +567,12 @@ VkShaderModule make_module(const uint32_t *w, uint64_t words, int vs) {
         LOG_ONCE("vk_pipeline: a shader reads the sample index and the GPU has no sampleRateShading: not built");
         return VK_NULL_HANDLE;
     }
-    // OpCapability ShaderLayer (62) / ShaderViewportIndex (61) from a vertex stage (mem.py attr_word 0x64/0x68): the
-    // Vulkan 1.2 features must be on (vk_device.c). A geometry stage writes both without them, a task or mesh one
-    // neither (vs is 0 there).
-    if (vs && !vk_caps.output_layer && (declares_capability(w, words, 61) || declares_capability(w, words, 62))) {
+    // OpCapability ShaderLayer (69) / ShaderViewportIndex (70), or ShaderViewportIndexLayerEXT (5254), from a vertex
+    // stage (mem.py attr_word 0x64/0x68): the Vulkan 1.2 features must be on (vk_device.c). A geometry stage writes both
+    // without them, a task or mesh one neither (vs is 0 there). (61 and 62 are GroupNonUniform and ...Vote: a vertex
+    // stage may declare those on any GPU.)
+    if (vs && !vk_caps.output_layer && (declares_capability(w, words, 69) || declares_capability(w, words, 70) ||
+                                        declares_capability(w, words, 5254))) {
         LOG_ONCE("vk_pipeline: a vertex shader writes the layer and the GPU has no shaderOutputLayer: not built");
         return VK_NULL_HANDLE;
     }

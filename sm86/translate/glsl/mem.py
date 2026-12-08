@@ -1042,6 +1042,7 @@ class MemOps:
             # same addresses): Vulkan wants the shaderOutputLayer/shaderOutputViewportIndex features for it in the
             # vertex stage (vk_device.c enables them, vk_pipeline.c refuses the module without them). A task or mesh
             # program writes neither: gl_Layer there is not this register.
+            self.uses_vs_layer = True
             return "gl_Layer" if addr == 0x64 else "gl_ViewportIndex"
         if addr == 0x5C and out:
             # Not in Maxwell's map (Ryujinx); eden-nx2 meets it as "reserved attribute 23". Hypothesis: Ampere's
