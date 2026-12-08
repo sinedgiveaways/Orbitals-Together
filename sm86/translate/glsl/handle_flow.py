@@ -8,7 +8,9 @@ c[b][x], a copy of one, or the OR of two such words, `MOV R, c; LOP3 R |= c`), o
 lanes that hold one sample with a meaningless handle and cannot use the result, the same rule handle_alternatives
 applies to the lanes no write covers). When every reaching definition is one of those and the handles are one texture,
 that is the key. Anything else (a zero or immediate, an integer computed, a load, no write on a path, a program with a
-computed jump or a RET) is not decided here: the caller refuses as before.
+computed jump) is not decided here: the caller refuses as before. A CALL goes to its target and a RET to the instruction
+after every CALL (ptxas keeps one short helper after the last EXIT and calls it from several places, the return address
+a constant: glsl/subroutines.py): more paths than the program runs, which can only add definitions, never hide one.
 
 Prototype on Orbitals' dump (07/12/2026, scratch): 3 of the 42 refused programs end with one texture and floats.
 """
@@ -20,7 +22,7 @@ from glsl.common import RZ
 DEPTH = 8   # copies followed
 STEPS = 200000   # instructions visited in one search: a bound for the 80 000-instruction programs
 
-BRANCHY = {"BRX", "BRXU", "JMX", "JMXU", "JMP", "RET"}
+BRANCHY = {"BRX", "BRXU", "JMX", "JMXU", "JMP"}   # computed jumps: the graph is not known
 
 
 class HandleFlow:
@@ -39,6 +41,7 @@ class HandleFlow:
         index = {j.pc: k for k, j in enumerate(insns)}
         preds: list[list[int]] = [[] for _ in insns]
         n = len(insns)
+        returns = [k + 1 for k, j in enumerate(insns) if j.op == "CALL" and k + 1 < n]
         for k, j in enumerate(insns):
             guarded = j.v("Pg", 7) != 7 or bool(j.v("Pg@not", 0)) or j.v("UPg", 7) != 7
             succ = []
@@ -49,10 +52,14 @@ class HandleFlow:
                     succ.append(t)
                 if (guarded or pp) and k + 1 < n:
                     succ.append(k + 1)
-            elif j.op == "CALL":   # a program without RET: a plain jump
+            elif j.op == "CALL":
                 t = index.get(j.pc + 16 + 4 * j.sv("Sa"))
                 if t is not None:
                     succ.append(t)
+                if guarded and k + 1 < n:
+                    succ.append(k + 1)
+            elif j.op == "RET":
+                succ.extend(returns)
                 if guarded and k + 1 < n:
                     succ.append(k + 1)
             elif j.op == "EXIT":

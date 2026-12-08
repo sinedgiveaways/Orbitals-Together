@@ -127,10 +127,23 @@ def test_a_copy_and_an_or_of_two_words_are_followed():
     assert key is not None and key[0] == 3 and b.tex_h2[key] == 0x18 // 4   # the pair of words, as or_key makes it
 
 
-def test_a_computed_jump_or_a_ret_gives_up():
+def test_a_computed_jump_gives_up():
     prog = diamond(mov_c(0x10, 5, 3, 0x10), ffma(0x40, 5))
-    prog.insert(1, Insn(0x08, "RET", "ret_"))
+    prog.insert(1, Insn(0x08, "BRX", "brx_"))
     assert key_of(prog) is None
+
+
+def test_a_helper_called_from_two_places_is_followed():
+    # 0x00 MOV R5 = c; 0x10 CALL helper; 0x20 TEX; ... 0x40 helper: FFMA R5; RET.  The RET returns after the CALL
+    prog = [mov_c(0x00, 5, 3, 0x10), Insn(0x10, "CALL", "call_", Sa=(0x40 - 0x20) // 4), tex(0x20, 5), nop(0x30),
+            ffma(0x40, 5, Pg=0), Insn(0x50, "RET", "ret_")]
+    b = Builder(None, "ps")
+    b.insns = prog
+    assert b.flow_handle(prog[2], 5) == (3, 4)   # the helper writes a float under a guard: the handle or the float
+    prog[4] = Insn(0x40, "MOV", "mov__RI", Rd=5, Sb=7, Pg=0)   # an integer written there: not a float
+    b = Builder(None, "ps")
+    b.insns = prog
+    assert b.flow_handle(prog[2], 5) is None
 
 
 def test_an_instruction_that_may_write_the_register_without_surely_doing_so_gives_up():
