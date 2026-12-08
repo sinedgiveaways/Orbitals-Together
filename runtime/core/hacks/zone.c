@@ -16,10 +16,25 @@
 //   GEngine + 0xc10 UEngine::GameViewport (reflection: between LightMapDensityTextureName and DeferredCommands), whose
 //                   GetWorld is the world the function needs
 // The first words of each function are checked first: another build of the game logs the mismatch and loads nothing.
+//
+// LoadCheckpointWithTransition loads the checkpoint with the save's own tools, modules and flags: a chapter loaded
+// from the F1 menu missed abilities and prompts the game's episode select gives (owner, 08/12/2026: Y only in place of
+// Y, ZL and the lightning, no X prompt at the gunner's seat). The game's checkpoint load (main+0x4531b40) takes a load
+// type (ECheckpointLoadType, from its reflection: 3 LoadWithTransition, 6 PostSaveGameLoad, 7 DebugLoad) and passes
+// "debug" on to the level load for 7 only; its Blueprint entry LoadDebugCheckpoint is compiled out of this build (its
+// thunk calls main+0x20), but the multicast it starts is not:
+//   main+0x43dfae0  AOrbGameState::InitiateCheckpointLoad_Multicast(FName, uint8 LoadType, bool bMuteMusic), the call
+//                   LoadCheckpointWithTransition ends with, on the world's game state
+//   main+0x35e3fa0  UEngine::GetWorldFromContextObject(Object, EGetWorldErrorMode), its first call
+//   UWorld + 0x1d8  the game state it reads
+// So by default the zone is started as DebugLoad; ORBITALS_ZONE_LOAD=transition keeps LoadCheckpointWithTransition.
+// What the debug load gives (the checkpoint's own tools and modules, CheckpointData.Modules / MakiTool / OmuraTool) is
+// the hypothesis the owner's run tests.
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
+#include "cfg.h"
 #include "host.h"
 #include "platform/platform.h"
 #include "zone.h"
@@ -28,11 +43,17 @@
 #define FNAME_FN 0x2547e0ull
 #define GENGINE_GOT 0x8ffb758ull
 #define GAME_VIEWPORT 0xc10ull
+#define MULTICAST_FN 0x43dfae0ull
+#define WORLD_FN 0x35e3fa0ull
+#define WORLD_GAME_STATE 0x1d8ull
+#define LOAD_DEBUG 7
 
 static const struct { uint64_t off; uint32_t words[4]; } SIGS[] = {
     {LOAD_FN, {0xd503237f, 0xa9bc7bfd, 0xa9015ff8, 0xa90257f6}},
     {FNAME_FN, {0xd503237f, 0xa9be7bfd, 0xf9000bf3, 0x910003fd}},
     {0x441cfa0, {0xd503237f, 0xd10103ff, 0, 0}},
+    {MULTICAST_FN, {0xd503237f, 0xb002c968, 0xf81d0fe1, 0xa9017bfd}},
+    {WORLD_FN, {0xd503237f, 0xd10143ff, 0xa9037bfd, 0xa9044ff4}},
 };
 
 static PlatMutex lock = PLAT_MUTEX_INIT;
@@ -133,11 +154,22 @@ static void load(Cpu *c, const char *name) {
     c->sp = at;
     rt_call(c, m->base + FNAME_FN, 3, at, at + 16, (uint64_t)1);
     uint64_t fname = *(const uint64_t *)(uintptr_t)at;
-    uint64_t ok = rt_call(c, m->base + LOAD_FN, 3, viewport, fname, (uint64_t)0) & 1;
+    const char *how = cfg_get("ORBITALS_ZONE_LOAD");   // "transition": the save's tools and modules, as before
+    if (how && !strcmp(how, "transition")) {
+        uint64_t ok = rt_call(c, m->base + LOAD_FN, 3, viewport, fname, (uint64_t)0) & 1;
+        c->sp = sp;
+        // its bool came back false for each of 12 zones that did load (owner's run, 08/12/2026): what it means is not known
+        rt_log("zone: %s: LoadCheckpointWithTransition(viewport %#llx, FName %#llx) called, returned %d", name,
+               (unsigned long long)viewport, (unsigned long long)fname, (int)ok);
+        return;
+    }
+    uint64_t world = rt_call(c, m->base + WORLD_FN, 3, engine, viewport, (uint64_t)1);
+    uint64_t gs = world ? *(const uint64_t *)(uintptr_t)(world + WORLD_GAME_STATE) : 0;
+    if (gs) rt_call(c, m->base + MULTICAST_FN, 4, gs, fname, (uint64_t)LOAD_DEBUG, (uint64_t)0);
     c->sp = sp;
-    // its bool came back false for each of 12 zones that did load (owner's run, 08/12/2026): what it means is not known
-    rt_log("zone: %s: LoadCheckpointWithTransition(viewport %#llx, FName %#llx) called, returned %d", name,
-           (unsigned long long)viewport, (unsigned long long)fname, (int)ok);
+    rt_log("zone: %s: %s (world %#llx, game state %#llx, FName %#llx)", name,
+           gs ? "InitiateCheckpointLoad_Multicast as DebugLoad called" : "no game state, nothing loaded",
+           (unsigned long long)world, (unsigned long long)gs, (unsigned long long)fname);
 }
 
 void zone_hostcall(Cpu *c, const char *fn) {
