@@ -216,7 +216,7 @@ void pipe_test_stall(const GfxShader *vs, const GfxShader *fs);   // ORBITALS_PI
 int ensure_init(void);
 void pin_subgroup32(VkPipelineShaderStageCreateInfo *st, VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *rq,
                            const uint32_t *w, uint64_t words);
-VkShaderModule make_module(const uint32_t *w, uint64_t words);
+VkShaderModule make_module(const uint32_t *w, uint64_t words, int vs);
 uint32_t binding_span(const GfxShader *s);
 int add_stage(Bindings *B, const GfxShader *s, uint32_t off);
 int layout_covers(const VkPipeState *s, const Layout *l, uint32_t fs_off, char *why, size_t cap);
