@@ -173,6 +173,7 @@ def name_batches(data: bytes) -> list[str]:
 def cmd_checkpoints(utocs: list[Path], exe: Path, ext: str) -> int:
     """Every string shaped like a checkpoint name in the levels (.umap) of the containers, with the levels holding it."""
     found: dict[str, set[str]] = {}
+    chapters: dict[str, list[str]] = {}  # chapter assets (ChapterDataAsset): their names, a checkpoint among them
     for utoc in utocs:
         toc = Toc(utoc)
         try:
@@ -182,7 +183,7 @@ def cmd_checkpoints(utocs: list[Path], exe: Path, ext: str) -> int:
             continue
         entries = directory_entries(*toc.dir_parts)
         # the levels, and the assets whose path names checkpoints, saves or progress (their data tables)
-        hint = ("checkpoint", "savedata", "progress", "globalflag", "teleport")
+        hint = ("checkpoint", "savedata", "progress", "globalflag", "teleport", "chapter")
         wanted = [
             (p, i)
             for p, i in sorted(entries.items())
@@ -203,6 +204,8 @@ def cmd_checkpoints(utocs: list[Path], exe: Path, ext: str) -> int:
                         names = [m.group().decode("latin-1") for m in RAW_CHECKPOINT.finditer(data)]
                         print(f"iostore: {path}: no name batch, raw strings", file=sys.stderr)
                     asset = not path.lower().endswith(ext)
+                    if asset and "chapter" in path.lower():
+                        chapters[path] = names
                     for name in names:
                         # "On Checkpoint Loaded: X": a level reacts to checkpoint X, whatever its form
                         if name.startswith("On Checkpoint Loaded: "):
@@ -216,7 +219,17 @@ def cmd_checkpoints(utocs: list[Path], exe: Path, ext: str) -> int:
                         found.setdefault(key, set()).add(path.rsplit("/", 1)[-1])
     for key in sorted(found):  # kind, name, where
         print(f"{key}\t{', '.join(sorted(found[key]))}")
-    print(f"{len(found)} names", file=sys.stderr)
+    # The chapters the game's episode select offers: each chapter asset names the checkpoint it starts at (its
+    # SelectedChapterCheckpointName). Taken as the names of the asset that are checkpoints of the levels, in the order of
+    # the asset paths (the F1 menu's chapter list, ui/menu/settings_tabs.cpp). An asset with none or several is listed
+    # on stderr only, for a look by hand.
+    known = {k.split("\t", 1)[1] for k in found if k.startswith(("checkpoint\t", "name\t"))}
+    for path in sorted(chapters):
+        hits = sorted({n.strip() for n in chapters[path] if n.strip() in known})
+        if len(hits) == 1:
+            print(f"chapter\t{hits[0]}\t{path}")
+        print(f"chapters: {path}: {len(chapters[path])} names, checkpoints {hits}", file=sys.stderr)
+    print(f"{len(found)} names, {len(chapters)} chapter assets", file=sys.stderr)
     return 0
 
 

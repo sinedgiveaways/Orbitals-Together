@@ -1254,6 +1254,18 @@ msgctxt "UI_MENU_INPUT_RECORD_DESC"
 msgid "Writes your inputs to a file for bug reports."
 msgstr "將你的輸入寫入檔案，用於提交錯誤報告。"
 
+msgctxt "UI_MENU_CHAPTER"
+msgid "Chapter to load"
+msgstr ""
+
+msgctxt "UI_MENU_CHAPTER_DESC"
+msgid "The start of each chapter, in the game's order, to test them one after the other."
+msgstr ""
+
+msgctxt "UI_MENU_CHAPTER_SET"
+msgid "Load this chapter"
+msgstr ""
+
 msgctxt "UI_MENU_CHECKPOINT"
 msgid "Zone to load"
 msgstr ""
