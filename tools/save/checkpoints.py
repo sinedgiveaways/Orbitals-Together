@@ -1,7 +1,7 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""The checkpoints of Orbitals' levels, the names a save resumes at, for the F1 menu's zone list (checkpoints.txt).
+r"""The checkpoints of Orbitals' levels, the names a save resumes at, for the F1 menu's zone list (checkpoints.txt).
 
 Why apart from tools/shaders/iostore.py: iostore.py is part of the setup's shader key (tools/prepare/shaderstep.py
 translator_key), so a change there made every player's setup translate all the shaders again (owner, 08/12/2026). This
@@ -219,15 +219,19 @@ def cmd_checkpoints(utocs: list[Path], exe: Path, ext: str) -> int:
                         found.setdefault(key, set()).add(path.rsplit("/", 1)[-1])
     for key in sorted(found):  # kind, name, where
         print(f"{key}\t{', '.join(sorted(found[key]))}")
-    # The chapters the game's episode select offers: each chapter asset names the checkpoint it starts at (its
-    # SelectedChapterCheckpointName). Taken as the names of the asset that are checkpoints of the levels, in the order of
-    # the asset paths (the F1 menu's chapter list, ui/menu/settings_tabs.cpp). An asset with none or several is listed
-    # on stderr only, for a look by hand.
+    # The chapters the game's episode select offers. Orbitals keeps them in one data asset (DA_ChapterSelect_MainStoryLine:
+    # the 12 start checkpoints, the owner's game of 08/12/2026); each chapter asset's names that are checkpoints of the
+    # levels, in the order of its name batch, which is the order the asset serializes its list in. The assets with
+    # several are the chapter lists; one with a single checkpoint is listed too. Read by the F1 menu
+    # (ui/menu/settings_tabs.cpp), which then shows only these.
     known = {k.split("\t", 1)[1] for k in found if k.startswith(("checkpoint\t", "name\t"))}
     for path in sorted(chapters):
-        hits = sorted({n.strip() for n in chapters[path] if n.strip() in known})
-        if len(hits) == 1:
-            print(f"chapter\t{hits[0]}\t{path}")
+        hits: list[str] = []
+        for n in chapters[path]:
+            if n.strip() in known and n.strip() not in hits:
+                hits.append(n.strip())
+        for h in hits:
+            print(f"chapter\t{h}\t{path}")
         print(f"chapters: {path}: {len(chapters[path])} names, checkpoints {hits}", file=sys.stderr)
     print(f"{len(found)} names, {len(chapters)} chapter assets", file=sys.stderr)
     return 0
