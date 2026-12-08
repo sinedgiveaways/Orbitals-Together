@@ -90,6 +90,8 @@ def declarations(b, stage: str, shape: tuple[int, int, int, int] | None) -> list
         head.insert(2, "#extension GL_EXT_texture_shadow_lod : require")
     if getattr(b, "uses_demote", False):
         head.insert(2, "#extension GL_EXT_demote_to_helper_invocation : require")
+    if getattr(b, "uses_vs_layer", False):   # gl_Layer / gl_ViewportIndex in a vertex shader (glslang: ShaderLayer, ShaderViewportIndex)
+        head.insert(2, "#extension GL_ARB_shader_viewport_layer_array : require")
     if stage == "gs":   # per-vertex inputs, as arrays (glsl/geom.py)
         head += b.gs_head()
         head += [f"layout(location = {a}) in vec4 in_attr{a}[];" for a in sorted(b.in_attrs)]

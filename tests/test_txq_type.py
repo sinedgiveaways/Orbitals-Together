@@ -89,3 +89,12 @@ def test_unknown_query_refused():
     i = Insn("TXQ", "txq_scr_", sym={"query": "TEX_HEADER_LOD"}, bank5=5, tsPtrIdx=2, Rd=8, Rd2=RZ)
     with pytest.raises(Unsupported):
         b.txq(i)
+
+
+def test_txq_dimension_still_translates():
+    # the query that existed before: an earlier version of this change left txq without a body for it (it returned None)
+    b = Builder(None, "ps")
+    i = Insn("TXQ", "txq_scr_", sym={"query": "TEX_HEADER_DIMENSION"}, bank5=5, tsPtrIdx=2, Rd=8, Rd2=RZ, Ra=RZ, wmsk=0b0011)
+    out = b.txq(i)
+    assert out == "{ ivec3 sz = txqsz_5_2(int(0u)); r8 = uint(sz[0]); r9 = uint(sz[1]); }"
+    assert b.textures[(5, 2)] == "sampler2D" and (5, 2) in b.txq_tex and (5, 2) not in b.txq_ms

@@ -66,6 +66,7 @@ class Builder(AluOps, MemOps, TexOps, ThreadOps, GeomOps):
         self.tld1d: set[tuple[int, int]] = set()  # 1D textures TLD fetches from: they may be buffer textures (head.py)
         self.uses_shadow_lod = False
         self.uses_demote = False
+        self.uses_vs_layer = False   # a vertex program writes gl_Layer / gl_ViewportIndex (mem.py attr_word): head.py's extension
         self.lmem_bytes = 0  # local memory (LDL/STL): the furthest constant extent, 0 = none
         self.task = False  # a task program (VS header, ISBEWR to its payload): set by translate()
         self.mesh = False  # a mesh program (ISBEWR.SKEW per-vertex writes): set by translate()

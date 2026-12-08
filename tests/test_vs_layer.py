@@ -15,6 +15,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sm86/translate"))
 from glsl.common import RZ, Unsupported  # noqa: E402
 from glsl.core import Builder  # noqa: E402
+from glsl.head import declarations  # noqa: E402
 
 
 class Slot:
@@ -78,3 +79,12 @@ def test_a_task_program_stays_refused():
     b.task = True
     with pytest.raises(Unsupported):
         b.attr_mem(ast(0x64))
+
+
+def test_the_layer_write_asks_for_the_glsl_extension():
+    # glslang refuses gl_Layer in a vertex shader without GL_ARB_shader_viewport_layer_array (checked 08/12/2026)
+    b = Builder(None, "vs")
+    assert "#extension GL_ARB_shader_viewport_layer_array : require" not in declarations(b, "vs", None)
+    b.attr_mem(ast(0x64))
+    assert b.uses_vs_layer
+    assert "#extension GL_ARB_shader_viewport_layer_array : require" in declarations(b, "vs", None)
