@@ -453,96 +453,64 @@ static const char *action_value(const ActionNote &a, UiTextId done_text) {
 
 static void action_done(ActionNote &a, bool ok) { a = {plat_now_ns() + 3000000000ull, ok ? 1 : -1}; }
 
-// Testing: a zone of the game loaded straight away from the menu, to look for shader defects without playing up to it
-// (core/hacks/zone.c calls the game's LoadCheckpointWithTransition on the game thread). The names come from
-// <game dir>/checkpoints.txt, which `tools/save/checkpoints.py romfs --exe ...` writes on the player's machine (they are
-// the game's: none in the repository); its "checkpoint" lines, or one name per line.
-#define CHECKPOINTS_MAX 512
+// The Level tab (debug): the start of each chapter of the game's episode select, one row each, loaded at once by the
+// game's own LoadCheckpointWithTransition (core/hacks/zone.c). The chapters come from the "chapter" lines of
+// <game dir>/checkpoints.txt, which `tools/save/checkpoints.py romfs --exe ...` writes on the player's machine (the names
+// are the game's: none in the repository). The chapter that loads becomes the save's checkpoint, so the tab warns that
+// it may spoil the save. Replaced the Advanced tab's lists of every checkpoint and of the chapters (owner, 08/12/2026).
+#define CHAPTERS_MAX 64
+static const char *chapter_name[CHAPTERS_MAX];
+static char chapter_label[CHAPTERS_MAX][96];
+static int n_chapters = -1;
 
-// The chapters of the game's episode select: "chapter<TAB>checkpoint<TAB>asset" lines of checkpoints.txt
-// (tools/save/checkpoints.py), in their order; load_checkpoints fills them.
-static const char *chapter_list[CHECKPOINTS_MAX];
-static char chapter_label[CHECKPOINTS_MAX][96];
-static const char *chapter_labels[CHECKPOINTS_MAX];
-static int n_chapters;
-
-static int load_checkpoints(const char **names) {
-    static char *text;
-    static int n = -1;
-    static const char *list[CHECKPOINTS_MAX];
-    if (n < 0) {
-        n = 0;
-        char path[PLAT_PATH_MAX * 3];
-        snprintf(path, sizeof path, "%s/checkpoints.txt", cfg_game_dir());
-        uint64_t size = 0;
-        uint8_t *raw = plat_file_read(path, &size);
-        if (raw && size >= 2 && raw[0] == 0xff && raw[1] == 0xfe) {   // PowerShell's > writes UTF-16 LE: to ASCII
-            uint64_t k = 0;
-            for (uint64_t i = 2; i + 1 < size; i += 2) raw[k++] = raw[i + 1] ? '?' : raw[i];
-            size = k;
-        }
-        if (raw) {
-            text = (char *)realloc(raw, size + 1);
-            if (!text) text = (char *)raw;
-            text[size] = 0;
-            for (char *line = strtok(text, "\r\n"); line && n < CHECKPOINTS_MAX; line = strtok(NULL, "\r\n")) {
-                char *name = line;
-                if (!strncmp(line, "chapter\t", 8) && n_chapters < CHECKPOINTS_MAX) {
-                    char *cp = line + 8, *tab = strchr(cp, '\t');
-                    if (tab) *tab = 0;
-                    if (*cp) {
-                        snprintf(chapter_label[n_chapters], sizeof chapter_label[0], "%d. %s", n_chapters + 1, cp);
-                        chapter_labels[n_chapters] = chapter_label[n_chapters];
-                        chapter_list[n_chapters++] = cp;
-                    }
-                    continue;
-                }
-                if (!strncmp(line, "checkpoint\t", 11)) name = line + 11;
-                else if (strchr(line, '\t')) continue;   // the other kinds of iostore.py's lines
-                char *tab = strchr(name, '\t');
-                if (tab) *tab = 0;
-                if (*name) list[n++] = name;
-            }
-        }
-        rt_log("menu: %d checkpoints and %d chapters from %s", n, n_chapters, path);
+static void load_chapters(void) {
+    if (n_chapters >= 0) return;
+    n_chapters = 0;
+    char path[PLAT_PATH_MAX * 3];
+    snprintf(path, sizeof path, "%s/checkpoints.txt", cfg_game_dir());
+    uint64_t size = 0;
+    uint8_t *raw = plat_file_read(path, &size);
+    if (raw && size >= 2 && raw[0] == 0xff && raw[1] == 0xfe) {   // PowerShell's > writes UTF-16 LE: to ASCII
+        uint64_t k = 0;
+        for (uint64_t i = 2; i + 1 < size; i += 2) raw[k++] = raw[i + 1] ? '?' : raw[i];
+        size = k;
     }
-    for (int i = 0; i < n; i++) names[i] = list[i];
-    return n;
+    if (raw) {
+        char *text = (char *)realloc(raw, size + 1);   // kept: the names point into it
+        if (!text) text = (char *)raw;
+        text[size] = 0;
+        for (char *line = strtok(text, "\r\n"); line && n_chapters < CHAPTERS_MAX; line = strtok(NULL, "\r\n")) {
+            if (strncmp(line, "chapter\t", 8)) continue;
+            char *cp = line + 8, *tab = strchr(cp, '\t');
+            if (tab) *tab = 0;
+            if (!*cp) continue;
+            snprintf(chapter_label[n_chapters], sizeof chapter_label[0], "%d. %s", n_chapters + 1, cp);
+            chapter_name[n_chapters++] = cp;
+        }
+    }
+    rt_log("menu: %d chapters from %s", n_chapters, path);
 }
 
-static bool load_zone(const char *name) {
-    bool ok = zone_request(name);
-    if (ok && menu_is_open()) menu_toggle();   // the game gets its input back
-    return ok;
-}
-
-static void rows_checkpoint(ActionNote &note) {
-    static const char *names[CHECKPOINTS_MAX];
-    static ActionNote chapter_note;
-    int n = load_checkpoints(names);
-    if (!n) {
-        opt_text(UI_MENU_CHECKPOINT_NONE, false);
-        return;
+static void tab_level(float scale) {
+    static ActionNote notes[CHAPTERS_MAX];
+    load_chapters();
+    opt_begin("##level", scale);
+    opt_text(UI_MENU_LEVEL_WARNING, true);
+    if (!n_chapters) opt_text(UI_MENU_LEVEL_NONE, false);
+    for (int i = 0; i < n_chapters; i++) {
+        char id[24];
+        snprintf(id, sizeof id, "##chapter%d", i);
+        if (opt_button_text(id, chapter_label[i], UI_MENU_LEVEL_LOAD_DESC, action_value(notes[i], UI_MENU_LEVEL_LOADING))) {
+            bool ok = zone_request(chapter_name[i]);
+            action_done(notes[i], ok);
+            if (ok && menu_is_open()) menu_toggle();   // the game gets its input back
+        }
     }
-    // the chapter starts only, when checkpoints.txt has them: the places worth testing, in the game's order; the
-    // whole list (118 checkpoints, development ones among them) was too long to pick from (owner, 08/12/2026)
-    if (n_chapters) {
-        opt_choice_list("ORBITALS_TEST_CHAPTER", UI_MENU_CHAPTER, chapter_list, chapter_labels, n_chapters, UI_MENU_CHAPTER_DESC);
-        const char *ch = cfg_value("ORBITALS_TEST_CHAPTER");
-        if (opt_button("##chapter_set", UI_MENU_CHAPTER_SET, UI_MENU_CHECKPOINT_SET_DESC,
-                       action_value(chapter_note, UI_MENU_CHECKPOINT_SET_DONE)))
-            action_done(chapter_note, *ch && load_zone(ch));
-        return;
-    }
-    opt_choice_list("ORBITALS_TEST_CHECKPOINT", UI_MENU_CHECKPOINT, names, names, n, UI_MENU_CHECKPOINT_DESC);
-    const char *pick = cfg_value("ORBITALS_TEST_CHECKPOINT");
-    if (opt_button("##checkpoint_set", UI_MENU_CHECKPOINT_SET, UI_MENU_CHECKPOINT_SET_DESC,
-                   action_value(note, UI_MENU_CHECKPOINT_SET_DONE)))
-        action_done(note, *pick && load_zone(pick));
+    opt_end();
 }
 
 static void tab_advanced(float scale) {
-    static ActionNote copy_note, log_note, checkpoint_note;
+    static ActionNote copy_note, log_note;
     opt_begin("##advanced", scale);
     opt_text(UI_MENU_ADV_WARNING, true);
 
@@ -597,7 +565,6 @@ static void tab_advanced(float scale) {
         snprintf(rec_path, sizeof rec_path, "%s/input-record.txt", sysinfo_log_folder(dir, sizeof dir) ? dir : ".");
     }
     row_set_or_not("ORBITALS_INPUT_RECORD", UI_MENU_INPUT_RECORD, UI_MENU_INPUT_RECORD_DESC, rec_path);
-    rows_checkpoint(checkpoint_note);
     if (opt_button("##open_log", UI_MENU_OPEN_LOG, UI_MENU_OPEN_LOG_DESC, action_value(log_note, UI_MENU_OPEN_LOG))) {
         char dir[PLAT_PATH_MAX * 3];
         bool ok = sysinfo_log_folder(dir, sizeof dir) && plat_open_folder(dir);
@@ -643,12 +610,15 @@ static void tab_advanced(float scale) {
 
 static const UiTextId kTabNames[TAB_COUNT] = {UI_MENU_TAB_SCREEN, UI_MENU_TAB_GRAPHICS, UI_MENU_TAB_GAME,
                                               UI_MENU_TAB_SOUND, UI_MENU_TAB_CONTROLS, UI_MENU_TAB_MENU,
-                                              UI_MENU_TAB_ADVANCED};
+                                              UI_MENU_TAB_ADVANCED, UI_MENU_TAB_LEVEL};
 static int g_tab;               // the tab shown
 static int g_tab_request = -1;  // select this tab at the next layout; -1 none
 static int g_focus_page = -1;   // this tab's first row takes the cursor once it is shown; -1 none
 
+static bool g_game;             // drawn by the in-game menu: the Level tab exists only there (no game on the start screen)
+
 void settings_select(int tab) { g_tab_request = tab; }
+void settings_in_game(bool on) { g_game = on; }
 
 void settings_opened(void) {
     g_focus_page = g_tab_request >= 0 ? g_tab_request : g_tab;   // the first row has the cursor
@@ -662,11 +632,12 @@ void settings_tabs(float scale, float bottom) {
              : ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) || ImGui::IsKeyPressed(ImGuiKey_E, false) ? 1
              : ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) || ImGui::IsKeyPressed(ImGuiKey_Q, false) ? -1
                                                                                                          : 0;
-    if (step) g_tab_request = (g_tab + step + TAB_COUNT) % TAB_COUNT;
+    int tabs = g_game ? TAB_COUNT : TAB_LEVEL;
+    if (step) g_tab_request = (g_tab + step + tabs) % tabs;
     if (g_tab_request >= 0) g_focus_page = g_tab_request;   // the new page's first row takes the cursor
 
     if (ImGui::BeginTabBar("##tabs", ImGuiTabBarFlags_NoTabListScrollingButtons)) {
-        for (int k = 0; k < TAB_COUNT; k++) {
+        for (int k = 0; k < tabs; k++) {
             char label[128];
             snprintf(label, sizeof label, "  %s  ###tab%d", menu_text(kTabNames[k]), k);   // the id stays per language
             if (!ImGui::BeginTabItem(label, nullptr, g_tab_request == k ? ImGuiTabItemFlags_SetSelected : 0)) continue;
@@ -688,6 +659,7 @@ void settings_tabs(float scale, float bottom) {
             case TAB_CONTROLS: tab_controls(scale); break;
             case TAB_MENU: tab_menu(scale); break;
             case TAB_ADVANCED: tab_advanced(scale); break;
+            case TAB_LEVEL: tab_level(scale); break;
             }
             ImGui::EndTabItem();
         }
