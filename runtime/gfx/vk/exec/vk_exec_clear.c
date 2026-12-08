@@ -210,6 +210,13 @@ void clear_ds(VkExec *ex, const p_clear_ds *c) {
     if (!asp) return;
     float d = c->depth < 0.0f ? 0.0f : c->depth > 1.0f ? 1.0f : c->depth;
     VkClearDepthStencilValue v = {d, (uint32_t)c->stencil & 0xff};
+    if (vk_shadow_log_size(t->width, t->height)) {   // diagnostic build: the clears of the shadow maps, with the value
+        static volatile int32_t n_sl;
+        if (plat_inc32(&n_sl) <= 20000)
+            rt_log("shadowlog: f%llu clear depth %ux%u image %p value %g (game %g) aspects %#x whole %d in pass %d",
+                   (unsigned long long)__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) + 1, t->width, t->height,
+                   (void *)t->image, d, c->depth, asp, whole_target(ex, t), ex->in_pass);
+    }
     static int n_dslog;   // ORBITALS_PASS_TIMING: the first depth clears of large targets, for the fast-clear conditions
     if (pt_on > 0 && t->width >= 2048 && n_dslog < 12 && t->img)
         n_dslog++, rt_log("vk: depth clear %ux%u layers %u+%u of %u, level %u of %u, depth %g, stencil %s, whole %d",

@@ -324,18 +324,25 @@ void lv_note(Tex *e, unsigned nvn_level, uint8_t how) {
 
 // ORBITALS_SHADOW_LOG=1 (diagnostic build): every GPU write of a depth texture up to 1024x1024 (the shadow maps), with
 // the frame, the replay function that wrote it (caller: exe+offset, llvm-nm names it) and, for a render pass, its
-// draws (vk_exec_pass_draws); 3000 lines at most. The asteroid's shadow maps read as 0 or as small repeated blocks,
+// draws (vk_exec_pass_draws); 20 000 lines at most, clears (vk_exec_clear.c) with their value. The asteroid's shadow maps read as 0 or as small repeated blocks,
 // written 50-130 frames before the frame that samples them (owner's run of 08/12/2026): which write gives them that.
 _Thread_local int vk_exec_pass_draws = -1;
 
-static void shadow_log(const Tex *e, uint32_t levels, uintptr_t caller) {
+int vk_shadow_log_on(void) {
     static int on = -1;
-    static volatile int32_t n;
     if (on < 0) {
         const char *v = cfg_get("ORBITALS_SHADOW_LOG");
         on = v && *v && strcmp(v, "0") != 0;
     }
-    if (!on || e->t.d.width > 1024 || e->t.d.height > 1024 || plat_inc32(&n) > 3000) return;
+    return on;
+}
+
+// Textures under 16x16 are left out: a 1x1 depth texture cleared every frame took 2 924 of the first build's 3 000 lines.
+int vk_shadow_log_size(uint32_t w, uint32_t h) { return vk_shadow_log_on() && w >= 16 && h >= 16 && w <= 1024 && h <= 1024; }
+
+static void shadow_log(const Tex *e, uint32_t levels, uintptr_t caller) {
+    static volatile int32_t n;
+    if (!vk_shadow_log_size(e->t.d.width, e->t.d.height) || plat_inc32(&n) > 20000) return;
     rt_log("shadowlog: f%llu tex %#llx %ux%u layers %u fmt %#x levels %#x by exe+%#llx%s draws %d, image %p was %c@f%u",
            (unsigned long long)__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) + 1,
            (unsigned long long)e->pub.addr, e->t.d.width, e->t.d.height, e->t.d.depth, e->t.d.format, levels,
