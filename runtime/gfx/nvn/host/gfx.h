@@ -46,6 +46,7 @@ const GfxShader *gfx_shader_get(const uint8_t *control, const uint8_t *code, con
 // finished; a lookup that found nothing under an older count may find the program now
 void gfx_shader_auto_dumped(const char *dump_dir, const uint8_t key[32]);
 uint32_t gfx_shader_gen(void);
+uint64_t gfx_shader_key8(const uint8_t *control, const uint8_t *code);   // the first 8 bytes of the program key as the tools write it (16 hex digits); hashes the whole code
 // The integer variant of a prepared vertex or fragment shader for the attribute or target types in a, or s (pipeline
 // key records).
 const GfxShader *gfx_shader_int_variant(const GfxShader *s, const GfxShaderAnswers *a);
