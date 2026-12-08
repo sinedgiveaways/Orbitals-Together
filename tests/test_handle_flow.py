@@ -147,6 +147,15 @@ def test_a_helper_called_from_two_places_is_followed():
 
 
 def test_an_instruction_that_may_write_the_register_without_surely_doing_so_gives_up():
-    # an LDL of 32 bits into R4 may be a wider load as far as gpr_dests knows: R5 is "maybe" written
-    prog = [mov_c(0x00, 5, 3, 0x10), Insn(0x10, "LDL", "ldl__x", Rd=4, Ra=RZ, Ra_offset=0), tex(0x20, 5)]
+    # an op the translator does not know writes "R4 to R7" as far as gpr_dests can tell: R5 is "maybe" written
+    prog = [mov_c(0x00, 5, 3, 0x10), Insn(0x10, "XYZ", "xyz_", Rd=4), tex(0x20, 5)]
     assert key_of(prog) is None
+
+
+def test_a_load_writes_as_many_registers_as_its_size_says():
+    ldg = Insn(0x10, "LDG", "ldg_x", Rd=4, Ra=2, Ra_offset=0)
+    ldg.f["sz"] = Item(0, ["32"])
+    assert key_of([mov_c(0x00, 5, 3, 0x10), ldg, tex(0x20, 5)]) == (3, 4)   # R4 only: R5 still holds the handle
+    wide = Insn(0x10, "LDG", "ldg_x", Rd=4, Ra=2, Ra_offset=0)
+    wide.f["sz"] = Item(0, ["64"])
+    assert key_of([mov_c(0x00, 5, 3, 0x10), wide, tex(0x20, 5)]) is None   # R4 and R5: an integer now in R5

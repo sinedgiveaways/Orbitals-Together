@@ -22,6 +22,8 @@ from glsl.common import RZ
 DEPTH = 8   # copies followed
 STEPS = 200000   # instructions visited in one search: a bound for the 80 000-instruction programs
 
+LOADS = {"LDG", "LDL", "LDS", "LDC", "LD", "ALD", "ULDC", "LDGSTS"}   # one destination register per 32 bits of sz
+
 BRANCHY = {"BRX", "BRXU", "JMX", "JMXU", "JMP"}   # computed jumps: the graph is not known
 
 
@@ -72,6 +74,18 @@ class HandleFlow:
         self._flow_index, self._flow_preds = index, preds
         return index, preds
 
+    def _writes(self, j: Insn, r: int) -> int:
+        """0: j does not write register r, 1: it surely does, 2: it may (Builder.gpr_dests is generous with the ops it
+        does not know: Rd to Rd + 3). A load writes Rd and as many registers as its size says."""
+        if r not in self.gpr_dests(j):
+            return 0
+        if r in self.gpr_dests(j, exact=True):
+            return 1
+        if j.op in LOADS and j.has("Rd") and j.v("Rd") != RZ:
+            n = {"64": 2, "128": 4}.get(j.sym("sz"), 1)
+            return 1 if j.v("Rd") <= r < j.v("Rd") + n else 0
+        return 2
+
     def _defs(self, k: int, r: int) -> list[int] | None:
         """Indexes of the definitions of register r that reach insns[k] (an unguarded one ends its path, a guarded one
         does not); None when some path reaches the program's start without one, or one instruction may write r without
@@ -91,9 +105,10 @@ class HandleFlow:
             if steps > STEPS:
                 return None
             j = insns[q]
-            if r in self.gpr_dests(j):
-                if r not in self.gpr_dests(j, exact=True):
-                    return None
+            w = self._writes(j, r)
+            if w == 2:
+                return None
+            if w:
                 found.append(q)
                 if j.v("Pg", 7) == 7 and not j.v("Pg@not", 0) and j.v("UPg", 7) == 7:
                     continue
