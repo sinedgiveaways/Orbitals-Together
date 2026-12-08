@@ -1340,6 +1340,17 @@ msgctxt "UI_MENU_LEVEL_LOADING"
 msgid "Loading..."
 msgstr "Chargement..."
 
+msgctxt "UI_NOTICE_LEVEL_CONTINUE"
+msgid ""
+"Chapter written into the save: choose Continue in the game's menu. Its tools and abilities are "
+"set once the game has loaded."
+msgstr "Chapitre écrit dans la sauvegarde : choisissez Continuer dans le menu du jeu. Ses outils et capacités sont appliqués une fois le jeu chargé."
+
+msgctxt "UI_NOTICE_LEVEL_NOT_SAVED"
+msgid ""
+"The chapter could not be written into the save: start a game first, then load it from this tab."
+msgstr "Impossible d'écrire le chapitre dans la sauvegarde : lancez d'abord une partie, puis chargez-le depuis cet onglet."
+
 msgctxt "UI_MENU_OPEN_LOG"
 msgid "Open log folder"
 msgstr "Ouvrir le dossier des journaux"

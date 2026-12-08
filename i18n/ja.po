@@ -1285,6 +1285,17 @@ msgctxt "UI_MENU_LEVEL_LOADING"
 msgid "Loading..."
 msgstr ""
 
+msgctxt "UI_NOTICE_LEVEL_CONTINUE"
+msgid ""
+"Chapter written into the save: choose Continue in the game's menu. Its tools and abilities are "
+"set once the game has loaded."
+msgstr ""
+
+msgctxt "UI_NOTICE_LEVEL_NOT_SAVED"
+msgid ""
+"The chapter could not be written into the save: start a game first, then load it from this tab."
+msgstr ""
+
 msgctxt "UI_MENU_OPEN_LOG"
 msgid "Open log folder"
 msgstr "ログフォルダーを開く"
