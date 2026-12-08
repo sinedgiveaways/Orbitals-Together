@@ -126,7 +126,11 @@ struct RowView {
 
 // One row: draws it, handles A / click and left / right while selected. Returns 2 (A / click), -1 / +1 (left / right) or
 // 0; always 0 for a row the environment fixes (greyed out, still selectable so its description shows).
+static const char *g_label_text;   // opt_button_text: the next row's label as text, not a UiTextId
+
 static int row(const char *key, UiTextId label, UiTextId desc, const RowView &v) {
+    const char *label_text = g_label_text ? g_label_text : menu_text(label);
+    g_label_text = NULL;
     const CfgMeta *m = cfg_meta(key);
     const char *disabled = g_disable_next ? menu_text(g_disable_note) : NULL;
     g_disable_next = false;
@@ -204,8 +208,7 @@ static int row(const char *key, UiTextId label, UiTextId desc, const RowView &v)
     }
     // the label and its note, clipped before the value
     ImVec4 clip(p.x, p.y, value_left - fs * 0.6f, p.y + h);
-    dl->AddText(font, fs, ImVec2(p.x + pad, ty), off ? g_look->off : g_look->label, menu_text(label), NULL, 0,
-                &clip);
+    dl->AddText(font, fs, ImVec2(p.x + pad, ty), off ? g_look->off : g_look->label, label_text, NULL, 0, &clip);
     const char *note = disabled        ? disabled
                      : off             ? menu_text(UI_MENU_SET_BY_ENV)
                      : m && !m->live ? menu_text(UI_MENU_AFTER_RESTART)
@@ -256,6 +259,12 @@ bool opt_toggle(const char *key, UiTextId label, UiTextId desc, bool inverted) {
 bool opt_button(const char *id, UiTextId label, UiTextId desc, const char *value) {
     RowView v = {value ? value : "", false, false, NULL};
     return row(id, label, desc, v) == 2;   // A or a click; left and right do nothing
+}
+
+bool opt_button_text(const char *id, const char *label, UiTextId desc, const char *value) {
+    g_label_text = label;
+    RowView v = {value ? value : "", false, false, NULL};
+    return row(id, UI_MENU_ACTION_FAILED, desc, v) == 2;   // the label id is not shown: label is
 }
 
 bool opt_digits(const char *id, UiTextId label, UiTextId desc, char *buf, size_t cap, const char *hint) {

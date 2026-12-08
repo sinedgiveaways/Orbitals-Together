@@ -36,6 +36,10 @@ msgctxt "UI_MENU_TAB_ADVANCED"
 msgid "Advanced"
 msgstr "Gelişmiş"
 
+msgctxt "UI_MENU_TAB_LEVEL"
+msgid "Level"
+msgstr ""
+
 msgctxt "UI_MENU_TAB_GRAPHICS"
 msgid "Graphics"
 msgstr "Grafik"
@@ -1302,41 +1306,23 @@ msgctxt "UI_MENU_INPUT_RECORD_DESC"
 msgid "Writes your inputs to a file for bug reports."
 msgstr "Hata bildirimleri için girdilerini bir dosyaya yazar."
 
-msgctxt "UI_MENU_CHAPTER"
-msgid "Chapter to load"
-msgstr ""
-
-msgctxt "UI_MENU_CHAPTER_DESC"
-msgid "The start of each chapter, in the game's order, to test them one after the other."
-msgstr ""
-
-msgctxt "UI_MENU_CHAPTER_SET"
-msgid "Load this chapter"
-msgstr ""
-
-msgctxt "UI_MENU_CHECKPOINT"
-msgid "Zone to load"
-msgstr ""
-
-msgctxt "UI_MENU_CHECKPOINT_DESC"
+msgctxt "UI_MENU_LEVEL_WARNING"
 msgid ""
-"Every zone of the game, to test it without playing up to it. The list is read from "
-"checkpoints.txt in the game folder."
+"For debugging the game only. Loading a chapter here may corrupt your save: the chapter becomes "
+"where Continue resumes."
 msgstr ""
 
-msgctxt "UI_MENU_CHECKPOINT_NONE"
-msgid "No zone list: checkpoints.txt is missing from the game folder."
+msgctxt "UI_MENU_LEVEL_NONE"
+msgid ""
+"No chapter list: checkpoints.txt in the game folder has no chapter lines "
+"(tools/save/checkpoints.py writes them)."
 msgstr ""
 
-msgctxt "UI_MENU_CHECKPOINT_SET"
-msgid "Load this zone"
+msgctxt "UI_MENU_LEVEL_LOAD_DESC"
+msgid "Closes this menu and loads the start of this chapter at once."
 msgstr ""
 
-msgctxt "UI_MENU_CHECKPOINT_SET_DESC"
-msgid "Closes this menu and loads the chosen zone at once."
-msgstr ""
-
-msgctxt "UI_MENU_CHECKPOINT_SET_DONE"
+msgctxt "UI_MENU_LEVEL_LOADING"
 msgid "Loading..."
 msgstr ""
 

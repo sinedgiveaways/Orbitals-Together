@@ -393,6 +393,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
 
     const ImGuiStyle &st = ImGui::GetStyle();
     float bottom = ImGui::GetFrameHeight() + st.ItemSpacing.y * 2;
+    settings_in_game(true);
     settings_tabs(scale, bottom);
 
     // bottom row: the save status on the left, the two buttons on the right

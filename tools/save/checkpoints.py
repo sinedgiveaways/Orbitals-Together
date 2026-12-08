@@ -1,7 +1,7 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-r"""The checkpoints of Orbitals' levels, the names a save resumes at, for the F1 menu's zone list (checkpoints.txt).
+r"""The checkpoints of Orbitals' levels, the names a save resumes at, for the F1 menu's Level tab (checkpoints.txt).
 
 Why apart from tools/shaders/iostore.py: iostore.py is part of the setup's shader key (tools/prepare/shaderstep.py
 translator_key), so a change there made every player's setup translate all the shaders again (owner, 08/12/2026). This

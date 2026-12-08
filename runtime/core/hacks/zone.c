@@ -1,4 +1,4 @@
-// Testing: a zone of Orbitals loaded straight away, from the F1 menu's Advanced tab (ui/menu/settings_tabs.cpp) or the
+// Testing: a zone of Orbitals loaded straight away, from the F1 menu's Level tab (ui/menu/settings_tabs.cpp) or the
 // control pipe (ctl.c `zone NAME`), to look for shader defects zone by zone without playing up to each one (owner,
 // 08/12/2026: "choisir la zone et la load sans repasser par les menus").
 //
