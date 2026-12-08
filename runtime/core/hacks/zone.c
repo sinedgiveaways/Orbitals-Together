@@ -28,8 +28,17 @@
 //   main+0x35e3fa0  UEngine::GetWorldFromContextObject(Object, EGetWorldErrorMode), its first call
 //   UWorld + 0x1d8  the game state it reads
 // So by default the zone is started as DebugLoad; ORBITALS_ZONE_LOAD=transition keeps LoadCheckpointWithTransition.
-// What the debug load gives (the checkpoint's own tools and modules, CheckpointData.Modules / MakiTool / OmuraTool) is
-// the hypothesis the owner's run tests.
+// The debug load alone gave chapter 7 its abilities but not chapter 9 its tools, and chapter 8 lacked its objective
+// and some scenery on its first load only (owner, 08/12/2026): the checkpoint's own data is not all of it, and flags
+// set during a load come too late for the level. So before the load, from the checkpoint's data and the checkpoints
+// before it (CheckpointData.PreviousCheckpoint), as the reflection gives its 0xb0-byte layout (Name 0, MakiTool 0x10,
+// OmuraTool 0x38, PreviousCheckpoint 0x60, Modules 0x68, GlobalFlags 0x88):
+//   ClearAndAppendGlobalFlags(world, its flags), then AppendGlobalFlags for each one before it (main+0x45614a0, 0x4560f70)
+//   EquipToolsAndModules(world, Maki's tool, Omura's tool, modules) (main+0x457e8c0), each from the nearest checkpoint
+//   back along the chain that sets it
+// The checkpoints are the checkpoint subsystem's (GameInstance subsystem of class main+0x44182b0, GetSubsystem
+// main+0x34745c0 on GameInstance + 0x100, as LoadCheckpointWithTransition finds it): its data assets at +0x48 (TArray),
+// each with its checkpoints at +0x30 (TArray of CheckpointData), as its checkpoint load (main+0x4531b40) reads them.
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -47,6 +56,18 @@
 #define WORLD_FN 0x35e3fa0ull
 #define WORLD_GAME_STATE 0x1d8ull
 #define LOAD_DEBUG 7
+#define SUBSYS_CLASS_FN 0x44182b0ull
+#define GET_SUBSYSTEM_FN 0x34745c0ull
+#define EQUIP_FN 0x457e8c0ull
+#define FLAGS_SET_FN 0x45614a0ull
+#define FLAGS_ADD_FN 0x4560f70ull
+#define WORLD_GAME_INSTANCE 0x250ull
+#define CP_SIZE 0xb0
+#define CP_MAKI 0x10
+#define CP_OMURA 0x38
+#define CP_PREVIOUS 0x60
+#define CP_MODULES 0x68
+#define CP_FLAGS 0x88
 
 static const struct { uint64_t off; uint32_t words[4]; } SIGS[] = {
     {LOAD_FN, {0xd503237f, 0xa9bc7bfd, 0xa9015ff8, 0xa90257f6}},
@@ -54,6 +75,11 @@ static const struct { uint64_t off; uint32_t words[4]; } SIGS[] = {
     {0x441cfa0, {0xd503237f, 0xd10103ff, 0, 0}},
     {MULTICAST_FN, {0xd503237f, 0xb002c968, 0xf81d0fe1, 0xa9017bfd}},
     {WORLD_FN, {0xd503237f, 0xd10143ff, 0xa9037bfd, 0xa9044ff4}},
+    {SUBSYS_CLASS_FN, {0xf002c7a8, 0xf9415100, 0xb4000040, 0xd65f03c0}},
+    {GET_SUBSYSTEM_FN, {0xb40010e1, 0xd503237f, 0xa9bc7bfd, 0xa9015ff8}},
+    {EQUIP_FN, {0xd503237f, 0xd101c3ff, 0xf9400008, 0xa9027bfd}},
+    {FLAGS_SET_FN, {0xd503237f, 0xa9bd7bfd, 0xf9400008, 0xf9000bf5}},
+    {FLAGS_ADD_FN, {0xd503237f, 0xa9bd7bfd, 0xf9400008, 0xf9000bf5}},
 };
 
 static PlatMutex lock = PLAT_MUTEX_INIT;
@@ -134,6 +160,60 @@ static void note(const char *thread, const char *fn) {
     }
 }
 
+static uint64_t rd64(uint64_t a) { return a && plat_mem_readable(a, 8) ? *(const uint64_t *)(uintptr_t)a : 0; }
+static int32_t rd32(uint64_t a) { return a && plat_mem_readable(a, 4) ? *(const int32_t *)(uintptr_t)a : 0; }
+
+// The CheckpointData of the FName fname among the subsystem's data assets, or 0.
+static uint64_t find_checkpoint(uint64_t sub, uint64_t fname) {
+    uint64_t assets = rd64(sub + 0x48);
+    int32_t na = rd32(sub + 0x50);
+    for (int32_t i = 0; i < na && i < 4096; i++) {
+        uint64_t a = rd64(assets + 8u * (uint64_t)i), arr = rd64(a + 0x30);
+        int32_t n = rd32(a + 0x38);
+        for (int32_t k = 0; k < n && k < 65536; k++) {
+            uint64_t e = arr + (uint64_t)k * CP_SIZE;
+            if (rd64(e) == fname) return e;
+        }
+    }
+    return 0;
+}
+
+// The checkpoint's flags, tools and modules, with what the checkpoints before it set, before its load.
+static void apply_progress(Cpu *c, uint64_t base, uint64_t world, uint64_t fname, const char *name) {
+    uint64_t gi = rd64(world + WORLD_GAME_INSTANCE);
+    if (!gi) return;
+    uint64_t cls = rt_call(c, base + SUBSYS_CLASS_FN, 0);
+    uint64_t sub = cls ? rt_call(c, base + GET_SUBSYSTEM_FN, 2, gi + 0x100, cls) : 0;
+    uint64_t e = sub ? find_checkpoint(sub, fname) : 0;
+    if (!e) {
+        rt_log("zone: %s: no checkpoint data found (subsystem %#llx): flags, tools and modules left as they are", name,
+               (unsigned long long)sub);
+        return;
+    }
+    uint64_t chain[64];
+    int n = 0;
+    for (uint64_t x = e; x && n < 64; x = find_checkpoint(sub, rd64(x + CP_PREVIOUS))) {
+        int again = 0;
+        for (int k = 0; k < n; k++) again |= chain[k] == x;
+        if (again) break;
+        chain[n++] = x;
+        if (!rd64(x + CP_PREVIOUS)) break;
+    }
+    rt_call(c, base + FLAGS_SET_FN, 2, world, e + CP_FLAGS);
+    for (int k = 1; k < n; k++) rt_call(c, base + FLAGS_ADD_FN, 2, world, chain[k] + CP_FLAGS);
+    // a tool is set when its soft path names a package (the FName after the weak pointer); modules when not empty
+    uint64_t maki = 0, omura = 0, mods = 0;
+    for (int k = 0; k < n; k++) {
+        if (!maki && rd64(chain[k] + CP_MAKI + 8)) maki = chain[k] + CP_MAKI;
+        if (!omura && rd64(chain[k] + CP_OMURA + 8)) omura = chain[k] + CP_OMURA;
+        if (!mods && rd32(chain[k] + CP_MODULES + 8) > 0) mods = chain[k] + CP_MODULES;
+    }
+    if (maki && omura && mods) rt_call(c, base + EQUIP_FN, 4, world, maki, omura, mods);
+    rt_log("zone: %s: flags of %d checkpoints back along the chain set; tools and modules %s (Maki's %s, Omura's %s, "
+           "%d modules)", name, n, maki && omura && mods ? "equipped" : "not equipped: one is set nowhere on the chain",
+           maki ? "found" : "none", omura ? "found" : "none", mods ? rd32(mods + 8) : 0);
+}
+
 static void load(Cpu *c, const char *name) {
     const RtLoaded *m = ldr_module(0);
     if (!m || !build_matches(m->base)) return;
@@ -165,6 +245,7 @@ static void load(Cpu *c, const char *name) {
     }
     uint64_t world = rt_call(c, m->base + WORLD_FN, 3, engine, viewport, (uint64_t)1);
     uint64_t gs = world ? *(const uint64_t *)(uintptr_t)(world + WORLD_GAME_STATE) : 0;
+    if (gs) apply_progress(c, m->base, world, fname, name);
     if (gs) rt_call(c, m->base + MULTICAST_FN, 4, gs, fname, (uint64_t)LOAD_DEBUG, (uint64_t)0);
     c->sp = sp;
     rt_log("zone: %s: %s (world %#llx, game state %#llx, FName %#llx)", name,
