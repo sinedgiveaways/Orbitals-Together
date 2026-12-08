@@ -524,13 +524,15 @@ static void rows_checkpoint(ActionNote &note) {
         opt_text(UI_MENU_CHECKPOINT_NONE, false);
         return;
     }
-    // the chapter starts first: the places worth testing, in the game's order
+    // the chapter starts only, when checkpoints.txt has them: the places worth testing, in the game's order; the
+    // whole list (118 checkpoints, development ones among them) was too long to pick from (owner, 08/12/2026)
     if (n_chapters) {
         opt_choice_list("ORBITALS_TEST_CHAPTER", UI_MENU_CHAPTER, chapter_list, chapter_labels, n_chapters, UI_MENU_CHAPTER_DESC);
         const char *ch = cfg_value("ORBITALS_TEST_CHAPTER");
         if (opt_button("##chapter_set", UI_MENU_CHAPTER_SET, UI_MENU_CHECKPOINT_SET_DESC,
                        action_value(chapter_note, UI_MENU_CHECKPOINT_SET_DONE)))
             action_done(chapter_note, *ch && load_zone(ch));
+        return;
     }
     opt_choice_list("ORBITALS_TEST_CHECKPOINT", UI_MENU_CHECKPOINT, names, names, n, UI_MENU_CHECKPOINT_DESC);
     const char *pick = cfg_value("ORBITALS_TEST_CHECKPOINT");
