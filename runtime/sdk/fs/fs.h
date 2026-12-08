@@ -58,6 +58,7 @@ int fs_save_busy(void);                                    // a save is being wr
                                                            // or save data changed in the last 3 s and not committed
 void fs_save_flush(void);                                  // wait for a save Commit still running in the background;
                                                            // every exit path calls it before the process ends
+int fs_save_set_checkpoint(const char *name);           // testing: the AutoSave resumes there (fs_host.c); 0: not written
 // Add-on content (DLC) the setup unpacked into <game dir>/aoc/<index>/: how many, their indices in order (as
 // nn::aoc::ListAddOnContent), and one's folder (0 when absent; out may be NULL).
 int fs_aoc_count(void);
