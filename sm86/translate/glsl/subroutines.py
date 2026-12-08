@@ -12,7 +12,7 @@ import re
 
 from program import Insn
 
-from glsl.common import PT
+from glsl.common import PT, RZ
 
 # what a body may not hold: its only branches are forward jumps inside it
 STOP = {"BRX", "BRXU", "CALL", "RET", "EXIT", "BSSY", "BSYNC", "BREAK", "WARPSYNC", "BPT", "KILL"}
@@ -26,6 +26,20 @@ def _plain(i: Insn) -> bool:
 
 def _branch_target(i: Insn) -> int:
     return i.pc + 16 + 4 * i.sv("sImm")
+
+
+def _copy_src(i: Insn) -> int | None:
+    """The register an unpredicated copy reads: `MOV Rd, Rb`, or `IMAD Rd, RZ, RZ, Rc` (ptxas copies a return address
+    so too: CS a9e4fdb1…, `IMAD.MOV.U32 R8, RZ, RZ, R0` before its RET, issue #25, 08/12/2026); None for anything else."""
+    if not _plain(i):
+        return None
+    if i.cls == "mov__RR":
+        return i.v("Rb")
+    if (i.op == "IMAD" and i.cls.split("__")[0] == "imad" and i.v("Ra", 0) == RZ and i.v("Rb", 0) == RZ
+            and i.has("Rc") and i.v("Rc") != RZ and i.sym("X") != "X" and not i.v("Rc@negate", 0)
+            and not i.v("Rc@invert", 0)):  # fmt: skip
+        return i.v("Rc")
+    return None
 
 
 def _writes(stmt: str, r: int) -> bool:
@@ -76,7 +90,7 @@ def calls(insns: list[Insn]) -> dict[int, tuple[int, int]] | None:
 
 def returns(insns: list[Insn], stmts: list[str], inline: dict[int, tuple[int, int]]) -> bool:
     """Whether each RET of `inline` goes back to the instruction after its CALL: its register Ra, or the Rx that an
-    unpredicated `MOV Ra, Rx` copies on every path (after the body's last join, no branch until the RET) with Rx
+    unpredicated `MOV Ra, Rx` (or IMAD copy, _copy_src) copies on every path (after the body's last join, no branch until the RET) with Rx
     unchanged before it, holds what `MOV Rx, imm` just before the CALL put there, and imm plus the RET's offset is the
     CALL's pc + 16. stmts: the translation of each instruction, whose `rN = ` are the writes."""
     index = {i.pc: k for k, i in enumerate(insns)}
@@ -86,12 +100,12 @@ def returns(insns: list[Insn], stmts: list[str], inline: dict[int, tuple[int, in
         reg = ret.v("Ra")
         last = next((k for k in range(r - 1, t - 1, -1) if _writes(stmts[k], reg)), None)
         if last is not None:
-            mov = insns[last]
-            if mov.cls != "mov__RR" or not _plain(mov) or max(joins) > last:
+            src = _copy_src(insns[last])
+            if src is None or max(joins) > last:
                 return False
             if any(insns[k].op == "BRA" for k in range(last, r)):
                 return False
-            reg = mov.v("Rb")
+            reg = src
             if any(_writes(stmts[k], reg) for k in range(t, last)):
                 return False
         back = (ret.pc + 16 + 4 * ret.sv("Ra_offset")) & 0xFFFFFFFF

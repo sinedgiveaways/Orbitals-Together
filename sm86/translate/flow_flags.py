@@ -1,0 +1,104 @@
+"""Structured control flow for the programs flow.py cannot nest: each basic block under a flag that the jump into it sets.
+
+Why: flow._structure needs every forward jump to land at the end of its own if / else (or of a range a flag guards);
+ptxas leaves jumps from a then-part into the middle of an else-part (merged tails of if / else chains) that no nesting
+expresses, and those programs fell back to the switch (pc) state machine: one loop around every instruction, with all
+registers carried from pass to pass. On an RX 6650 XT two such programs cost ~70 ms each time they ran (FS 9442790a…,
+whose then-part at 80 jumps into the else-part at 84, and CS a9e4fdb1…; Samro2364 in issue #25, 08/12/2026: the title
+screen at 6.4 fps, 12 with the FS's draw left out), where the owner's RTX 4080 draws the whole title in 1-2 ms; AMD's
+compiler also took 2-6 s on 21 switch-form programs (flow.py _dup_tails). Here only the program's own loops are loops.
+
+The form: one bool per block, true while control is on its way there. A block runs under `if (its flag)`, clears it,
+runs its instructions and sets the flag of the block it goes to (the branch's target or the next block). Blocks are in
+program order and every jump that is not a loop's back edge goes forward, so one pass over them in order follows the
+program. A loop (the instructions from a back edge's target to the last back edge to it) is
+`if (head) do { ...blocks... } while (head)`: a back edge or a continue sets the head's flag again; a jump out sets a
+flag past the loop, so nothing more inside runs and the loop ends. Exactly one flag is set at any time. Fail (the
+switch stays) for loops that overlap without nesting and for a jump into a loop other than at its head.
+
+flow.structure checks the result with flow_sim like its own, on the lines it parses: `if (!(!(gK))) {` for a block's
+guard, `if (!(cond)) { ... } else { ... }` for a branch, `gK = true;` and `gK = false;`.
+"""
+
+from flow import Fail
+
+
+def structure(stmts: list[str], branches: dict[int, tuple[int, str | None]]) -> list[str]:
+    """Lines of main's body, as flow._structure returns them. stmts[k]: GLSL of instruction k ('' for none);
+    branches[k] = (target index, condition or None when unconditional), a target past the end meaning the end."""
+    n = len(stmts)
+    loops: dict[int, int] = {}  # head -> last back edge
+    for k, (t, _) in branches.items():
+        if t <= k:
+            loops[t] = max(loops.get(t, k), k)
+    spans = sorted(loops.items())
+    for a, (h1, e1) in enumerate(spans):  # nested or apart
+        for h2, e2 in spans[a + 1 :]:
+            if h2 <= e1 < e2:
+                raise Fail
+
+    def loops_of(k: int) -> list[tuple[int, int]]:
+        return [(h, e) for h, e in spans if h <= k <= e]
+
+    for k, (t, _) in branches.items():
+        if t >= n:
+            continue
+        inside = set(loops_of(k))
+        if t <= k:  # back: to the head of a loop around k
+            if t not in loops or (t, loops[t]) not in inside:
+                raise Fail
+        else:  # forward: into no loop that k is outside of, except at its head
+            for h, e in loops_of(t):
+                if (h, e) not in inside and t != h:
+                    raise Fail
+
+    leaders = {0} | set(loops) | {e + 1 for e in loops.values()}
+    leaders |= {t for t, _ in branches.values() if t < n} | {k + 1 for k in branches}
+    leaders = sorted(x for x in leaders if x < n)
+    nxt = {x: (leaders[i + 1] if i + 1 < len(leaders) else n) for i, x in enumerate(leaders)}
+
+    def go(t: int) -> list[str]:
+        return [f"        g{t} = true;"] if t < n else []  # the end: no flag, nothing more runs
+
+    out = [f"    bool g{x} = false;" for x in leaders]
+    out.append("        g0 = true;")
+
+    def emit(lo: int, hi: int) -> None:
+        """The blocks of [lo, hi); a loop whose head is in it is one item."""
+        x = lo
+        while x < hi:
+            if x in loops and not (x == lo and hi == loops[x] + 1 and inner_loop.get(lo)):
+                e = loops[x]
+                out.append(f"    if (!(!(g{x}))) {{")
+                out.append("    do {")
+                inner_loop[x] = True
+                emit(x, e + 1)
+                out.append(f"    }} while ((g{x}) && ++loops < LOOP_CAP);")
+                out.append("    }")
+                x = e + 1
+                continue
+            end = nxt[x]
+            out.append(f"    if (!(!(g{x}))) {{")
+            out.append(f"        g{x} = false;")
+            for k in range(x, end):
+                if stmts[k]:
+                    out.append(f"        {stmts[k]}")
+            last = end - 1
+            if last in branches:
+                t, c = branches[last]
+                if c is None:
+                    out.extend(go(t))
+                else:
+                    out.append(f"    if (!({c})) {{")
+                    out.extend(go(last + 1))
+                    out.append("    } else {")
+                    out.extend(go(t))
+                    out.append("    }")
+            else:
+                out.extend(go(end))
+            out.append("    }")
+            x = end
+
+    inner_loop: dict[int, bool] = {}
+    emit(0, n)
+    return out
