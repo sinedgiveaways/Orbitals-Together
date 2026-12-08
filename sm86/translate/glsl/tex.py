@@ -61,6 +61,9 @@ class TexOps:
             if key is not None:
                 return key
             why = f" ({self._sel_why})"   # which condition the trace stopped at, in failed-setup.tsv
+            key = self.flow_handle(i, h)   # handle_flow.py: through the program's branches, not its listing order
+            if key is not None:
+                return key
         raise Unsupported(f"{i.cls}: texture handle in a register not traced to a constant bank{why}")
 
     def implies(self, g, kind: str, p: int, neg: int, ver: int | None = None) -> bool:
