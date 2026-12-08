@@ -361,6 +361,14 @@ void zone_present(void) {
     uint64_t got = m ? rd64(m->base + GENGINE_GOT) : 0, engine = rd64(got), viewport = engine ? rd64(engine + GAME_VIEWPORT) : 0;
     uint64_t w = rd64(viewport + VIEWPORT_WORLD), g = w ? rd64(w + WORLD_GAME_STATE) : 0, gc = g ? rd64(g + OBJECT_CLASS) : 0;
     int there = viewport && w && gc && w != front_menu_world && gc != front_menu_gs_class;
+    static uint64_t logged;   // what the wait sees, every 10 s: why it did not end, if it does not
+    if (now - logged > 10000000000ull) {
+        logged = now;
+        rt_log("zone: waiting %.0f s: viewport %#llx world %#llx (menus %#llx) game state %#llx class %#llx (menus %#llx)%s",
+               (now - front_started) / 1e9, (unsigned long long)viewport, (unsigned long long)w,
+               (unsigned long long)front_menu_world, (unsigned long long)g, (unsigned long long)gc,
+               (unsigned long long)front_menu_gs_class, there ? ": in the game" : "");
+    }
     plat_mutex_lock(&lock);
     if (front_stage != 1) {   // another zone asked for meanwhile
         plat_mutex_unlock(&lock);

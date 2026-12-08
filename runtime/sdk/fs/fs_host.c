@@ -475,15 +475,25 @@ static uint8_t *gvas_set_name(const uint8_t *d, size_t n, const char *prop, cons
     return r;
 }
 
+// LastCheckpointName, then LastMainCheckpointName (absent: added) to the same name: a chapter written from the F1 menu's
+// Level tab with the first alone made Continue resume at the main one, chapter 8 for chapter 10 (owner, 08/12/2026).
 static int set_checkpoint_in(const char *root, const char *name) {
     char *path = join(root, "AutoSave");
     uint64_t n = 0;
-    uint8_t *d = path ? (uint8_t *)plat_file_read(path, &n) : NULL, *r = NULL;
-    size_t rn = 0;
-    int ok = d && n >= 4 && !memcmp(d, "GVAS", 4) && (r = gvas_set_name(d, (size_t)n, "LastCheckpointName", name, &rn)) &&
-             plat_file_write_atomic(path, r, rn);
-    rt_log("fs: checkpoint %s in %s: %s%s%s", name, path ? path : root, ok ? "written" : d ? "not written" : "no AutoSave",
-           !ok && d ? ": " : "", !ok && d ? (r ? "the write failed" : n < 4 || memcmp(d, "GVAS", 4) ? "not GVAS" : gvas_why) : "");
+    uint8_t *d = path ? (uint8_t *)plat_file_read(path, &n) : NULL, *r = NULL, *r2 = NULL;
+    size_t rn = 0, rn2 = 0;
+    int ok = d && n >= 4 && !memcmp(d, "GVAS", 4) && (r = gvas_set_name(d, (size_t)n, "LastCheckpointName", name, &rn));
+    if (ok && (r2 = gvas_set_name(r, rn, "LastMainCheckpointName", name, &rn2))) {
+        free(r);
+        r = r2, rn = rn2;
+    }
+    int main_too = r2 != NULL;
+    ok = ok && plat_file_write_atomic(path, r, rn);
+    rt_log("fs: checkpoint %s in %s: %s%s%s%s", name, path ? path : root, ok ? "written" : d ? "not written" : "no AutoSave",
+           ok && !main_too ? " (LastMainCheckpointName not: " : "", ok && !main_too ? gvas_why : "",
+           ok && !main_too ? ")" : "");
+    if (!ok && d)
+        rt_log("fs:   %s", r ? "the write failed" : n < 4 || memcmp(d, "GVAS", 4) ? "not GVAS" : gvas_why);
     free(d), free(r), free(path);
     return ok;
 }
