@@ -170,10 +170,30 @@ def name_batches(data: bytes) -> list[str]:
     return out
 
 
+def chapter_order(names: list[str], data: bytes, known: set[str]) -> tuple[list[str], str]:
+    """The checkpoints among a package's names, in the order its export data refers to them. A name in serialized
+    properties is its index in the package's name map then a u32 number (FMappedName: the index of a package name,
+    its two type bits 0), so each checkpoint's index followed by 0 is searched past the end of the name batch, and the
+    first place each is found orders them. When one is not found, the name batch's order ("names")."""
+    picks = [(k, n.strip()) for k, n in enumerate(names) if n.strip() in known]
+    seen: set[str] = set()
+    picks = [(k, n) for k, n in picks if not (n in seen or seen.add(n))]
+    at = data.find(NAME_HASH_VERSION)
+    start = 0
+    if at >= 8:
+        num, nbytes = struct.unpack_from("<II", data, at - 8)
+        start = at + 8 + 8 * num + 2 * num + nbytes
+    where = {n: data.find(struct.pack("<II", k, 0), start) for k, n in picks}
+    if picks and all(v >= 0 for v in where.values()):
+        order = sorted(picks, key=lambda p: where[p[1]])
+        return [n for _, n in order], "data (offsets " + ", ".join(f"{where[n]:#x}" for _, n in order) + ")"
+    return [n for _, n in picks], "names"
+
+
 def cmd_checkpoints(utocs: list[Path], exe: Path, ext: str) -> int:
     """Every string shaped like a checkpoint name in the levels (.umap) of the containers, with the levels holding it."""
     found: dict[str, set[str]] = {}
-    chapters: dict[str, list[str]] = {}  # chapter assets (ChapterDataAsset): their names, a checkpoint among them
+    chapters: dict[str, tuple[list[str], bytes]] = {}  # chapter assets (ChapterDataAsset): names and bytes
     for utoc in utocs:
         toc = Toc(utoc)
         try:
@@ -205,7 +225,7 @@ def cmd_checkpoints(utocs: list[Path], exe: Path, ext: str) -> int:
                         print(f"iostore: {path}: no name batch, raw strings", file=sys.stderr)
                     asset = not path.lower().endswith(ext)
                     if asset and "chapter" in path.lower():
-                        chapters[path] = names
+                        chapters[path] = (names, data)
                     for name in names:
                         # "On Checkpoint Loaded: X": a level reacts to checkpoint X, whatever its form
                         if name.startswith("On Checkpoint Loaded: "):
@@ -220,19 +240,16 @@ def cmd_checkpoints(utocs: list[Path], exe: Path, ext: str) -> int:
     for key in sorted(found):  # kind, name, where
         print(f"{key}\t{', '.join(sorted(found[key]))}")
     # The chapters the game's episode select offers. Orbitals keeps them in one data asset (DA_ChapterSelect_MainStoryLine:
-    # the 12 start checkpoints, the owner's game of 08/12/2026); each chapter asset's names that are checkpoints of the
-    # levels, in the order of its name batch, which is the order the asset serializes its list in. The assets with
-    # several are the chapter lists; one with a single checkpoint is listed too. Read by the F1 menu
-    # (ui/menu/settings_tabs.cpp), which then shows only these.
+    # the 12 start checkpoints, the owner's game of 08/12/2026): the asset's names that are checkpoints of the levels,
+    # in the order its data refers to them (chapter_order). The name batch's own order is not the chapters' (the
+    # first list, 08/12/2026, came out shuffled). Read by the F1 menu's Level tab (ui/menu/settings_tabs.cpp).
     known = {k.split("\t", 1)[1] for k in found if k.startswith(("checkpoint\t", "name\t"))}
     for path in sorted(chapters):
-        hits: list[str] = []
-        for n in chapters[path]:
-            if n.strip() in known and n.strip() not in hits:
-                hits.append(n.strip())
+        names, data = chapters[path]
+        hits, how = chapter_order(names, data, known)
         for h in hits:
             print(f"chapter\t{h}\t{path}")
-        print(f"chapters: {path}: {len(chapters[path])} names, checkpoints {hits}", file=sys.stderr)
+        print(f"chapters: {path}: {len(names)} names, checkpoints in {how} order {hits}", file=sys.stderr)
     print(f"{len(found)} names, {len(chapters)} chapter assets", file=sys.stderr)
     return 0
 
