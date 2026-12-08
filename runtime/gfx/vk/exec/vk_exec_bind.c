@@ -433,16 +433,52 @@ static int tvw_n;
 static uint64_t tvw_clock, tvw_evicted;
 static PlatMutex tvw_lock = PLAT_MUTEX_INIT;
 
+// The views' index: open addressing on (buffer, offset, range, format), slot = TVW index + 1, 0 empty. The lookup scanned
+// TVW from the start: with the table full in Orbitals' gameplay (3 584-4 096 views, 65 536 let go in 9 minutes, owner's
+// run of 08/12/2026) that scan was 226 of the replay thread's 560 busy samples in the ice cave's slow frames (68-115 ms,
+// 15 000 draws), at bind_resources+0x27d0. Rebuilt whole where TVW is compacted (texel_evict, vk_texel_views_drop).
+#define TVH_N (TEXEL_VIEWS * 4)
+static int32_t tvh[TVH_N];
+
+static uint32_t tvh_slot(VkBuffer buf, VkDeviceSize off, VkDeviceSize range, VkFormat fmt) {
+    uint64_t h = (uint64_t)(uintptr_t)buf * 0x9E3779B97F4A7C15ull;
+    h ^= (off + 0x632BE59BD9B4E019ull) * 0xC2B2AE3D27D4EB4Full;
+    h ^= (range ^ (uint64_t)fmt << 40) * 0x165667B19E3779F9ull;
+    return (uint32_t)(h >> 40) & (TVH_N - 1);
+}
+
+static void tvh_put(int i) {
+    uint32_t k = tvh_slot(TVW[i].buf, TVW[i].off, TVW[i].range, TVW[i].fmt);
+    while (tvh[k]) k = (k + 1) & (TVH_N - 1);
+    tvh[k] = i + 1;
+}
+
+static void tvh_rebuild(void) {
+    memset(tvh, 0, sizeof tvh);
+    for (int i = 0; i < tvw_n; i++) tvh_put(i);
+}
+
+static int tvh_find(VkBuffer buf, VkDeviceSize off, VkDeviceSize range, VkFormat fmt) {
+    for (uint32_t k = tvh_slot(buf, off, range, fmt); tvh[k]; k = (k + 1) & (TVH_N - 1)) {
+        const TexelView *t = &TVW[tvh[k] - 1];
+        if (t->buf == buf && t->off == off && t->range == range && t->fmt == fmt) return tvh[k] - 1;
+    }
+    return -1;
+}
+
 void vk_texel_views_drop(VkBuffer b) {
     if (!b) return;
     plat_mutex_lock(&tvw_lock);
+    int dropped = 0;
     for (int i = 0; i < tvw_n;)
         if (TVW[i].buf == b) {
             vkDestroyBufferView(vk_ctx()->device, TVW[i].view, NULL);
             TVW[i] = TVW[--tvw_n];
+            dropped = 1;
         } else {
             i++;
         }
+    if (dropped) tvh_rebuild();
     plat_mutex_unlock(&tvw_lock);
 }
 
@@ -468,6 +504,7 @@ static void texel_evict(void) {
         } else {
             i++;
         }
+    tvh_rebuild();
     static volatile int32_t said;
     if (plat_inc32(&said) <= 4 || !(said & (said - 1)))
         rt_log("vk: texel buffer views: the table was full, %llu least recently bound let go so far, %d kept",
@@ -478,19 +515,32 @@ static VkBufferView texel_view_make(VkBuffer buf, VkDeviceSize off, VkDeviceSize
     VkBufferView v = VK_NULL_HANDLE;
     plat_mutex_lock(&tvw_lock);
     tvw_clock++;
-    for (int i = 0; i < tvw_n; i++)
-        if (TVW[i].buf == buf && TVW[i].off == off && TVW[i].range == range && TVW[i].fmt == fmt) {
-            v = TVW[i].view;
-            TVW[i].used = tvw_clock;
-            break;
-        }
+    // ORBITALS_TEXEL_INDEX (default 1; "ab": the index in the B blocks only, the scan in the A blocks, to measure it)
+    static int idx_mode = -1;
+    if (idx_mode < 0) {
+        idx_mode = rt_knob("TEXEL_INDEX", "1");
+        if (idx_mode != 1) rt_log("vk: texel buffer views found by %s (ORBITALS_TEXEL_INDEX)", idx_mode ? "the index in the B blocks, a scan in the A blocks" : "a scan");
+    }
+    int at = -1;
+    if (RT_KNOB_ON(idx_mode)) at = tvh_find(buf, off, range, fmt);
+    else
+        for (int i = 0; i < tvw_n; i++)
+            if (TVW[i].buf == buf && TVW[i].off == off && TVW[i].range == range && TVW[i].fmt == fmt) {
+                at = i;
+                break;
+            }
+    if (at >= 0) {
+        v = TVW[at].view;
+        TVW[at].used = tvw_clock;
+    }
     if (!v && tvw_n >= TEXEL_VIEWS) texel_evict();
     if (!v && tvw_n < TEXEL_VIEWS) {
         VkBufferViewCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO, .buffer = buf, .format = fmt,
                                      .offset = off, .range = range};
         VkResult res = vkCreateBufferView(vk_ctx()->device, &ci, NULL, &v);
         if (res == VK_SUCCESS) {
-            TVW[tvw_n++] = (TexelView){buf, off, range, fmt, v, tvw_clock};
+            TVW[tvw_n] = (TexelView){buf, off, range, fmt, v, tvw_clock};
+            tvh_put(tvw_n++);
         } else {
             v = VK_NULL_HANDLE;
             static volatile int32_t said;   // the zero view is bound instead: say so once
