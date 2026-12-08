@@ -62,6 +62,7 @@ class Builder(AluOps, MemOps, TexOps, ThreadOps, GeomOps):
         self.txq_tex: set[tuple[int, int]] = set()  # textures TXQ reads the size of (txqsz_* functions)
         self.txq_guess: set[tuple[int, int]] = set()  # textures typed only by TXQ so far (sampler2D, tex.py txq)
         self.txq_lv: set[tuple[int, int]] = set()  # those TXQ reads the level count of (txqlv_* functions)
+        self.txq_ms: set[tuple[int, int]] = set()  # those TXQ reads the sample count of (txqms_* functions)
         self.tld1d: set[tuple[int, int]] = set()  # 1D textures TLD fetches from: they may be buffer textures (head.py)
         self.uses_shadow_lod = False
         self.uses_demote = False
