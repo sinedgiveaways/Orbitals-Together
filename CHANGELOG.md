@@ -5,6 +5,56 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.13] - 2026-12-08
+
+Most of the shaders that were a `switch` on the program counter are now structured code (2 791 of them), 4 more
+shaders are translated (42 were not in 0.6.12, 38 are not now), and the F1 menu has a **Level** tab to load the start
+of any chapter, for testing. **The first setup after this update translates and compiles all the shaders again** (about
+15 minutes on the PC it was tried on): the shader translator changed. The game code does not build again.
+
+### Changes
+
+- Branches `flow.py` cannot nest (a jump from the then-part of an `if` into the middle of its else-part) are now
+  written with one flag per block (`sm86/translate/flow_flags.py`): only the program's own loops are loops, in place of
+  one loop around the whole program that carried every register from pass to pass. A subroutine whose return address
+  is copied by `IMAD Rd, RZ, RZ, Rc` is copied into its callers too. Among the programs that change are the two that
+  cost about 70 ms each time they ran on an AMD Radeon RX 6650 XT (issue #25).
+- 4 more shaders: a texture handle followed through the program's branches (reaching definitions,
+  `glsl/handle_flow.py`), `TXQ` of the texture type (the sample count), and a vertex shader's layer and viewport
+  writes as `gl_Layer` and `gl_ViewportIndex`. 42 to 38.
+- F1 menu, **Level** tab (debug): one row per chapter of the game's episode select, from `checkpoints.txt` in the
+  game folder, which `tools/save/checkpoints.py` writes from your game files. In a chapter, the chosen one loads at
+  once with its progress flags, tools and abilities (the game's own checkpoint load, as its debug load). From the game's
+  menus, it is written into the save: choose Continue, and once the game is there it is loaded the same way. The tab
+  warns that it may corrupt the save.
+- `trace_refused = 1` (`ORBITALS_TRACE_REFUSED`) logs each untranslated shader a draw or dispatch uses, by its key.
+- The control pipe (`ctl = orbitals`) takes `checkpoint NAME` and `zone NAME`; `tools/save/orbsave.py` shows and sets
+  a save's checkpoint.
+
+### Tested
+
+- Offline, on the dump of all 23 432 of the game's programs: 2 791 programs' GLSL changes with the flag form, all
+  compile with glslang and pass `spirv-val` for Vulkan 1.3, none is newly refused; the 2 770 in the flag form run the
+  same instructions as their branch graph on 64 simulated sets of branch outcomes (`flow_sim`). The 4 newly translated
+  programs compile and pass `spirv-val` too.
+- Windows, RTX 4080 (08/12/2026), the CI builds: the setup translated all the shaders again; chapters loaded from the
+  Level tab, in a chapter and from the menus, with their tools and abilities; no untranslated shader used
+  (`trace_refused`), no error in the log, the usual frame rate once the pipelines were built.
+- The 136 tests that need no compiler pass.
+- Not run: an AMD GPU (whether the flag form helps issue #25 is not measured yet), another PC, Linux.
+
+### Known issues
+
+- The sky turns flat orange every few frames in some places (MusicHulk, the cargo ship) and some floors show wrong
+  patches: the game's occlusion culling hides them, its queries reading 0 where the console's do not (`occlusion = log`
+  counts them). `occlusion = visible` in `orbitals.ini` works around it, at some cost. Under study.
+- The Level tab writes the save, and from the menus it needs Continue. For the first chapters, whose checkpoints set no
+  tool, the characters keep the save's tools.
+- 38 of the game's shaders are not translated; none was used in the zones tried with `trace_refused`.
+- On an AMD Radeon RX 6650 XT (issue #25) the title screen ran at about 6 FPS in 0.6.12 and the memory grows: to be
+  measured with this version.
+- The first minutes after the setup can be slower while the pipelines of each new place are built.
+
 ## [0.6.12] - 2026-12-08
 
 17 more of the game's shaders are translated (59 were not in 0.6.11, 42 are not now). **The first setup after this
