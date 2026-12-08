@@ -8,7 +8,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 |---|---|---|
 | `ORBITALS_AB` | `runtime/core/diag/perf.c:218` |  |
 | `ORBITALS_AB_INVERT` | `runtime/core/diag/perf.c:218` | ORBITALS_AB_INVERT=1 swaps the blocks (B A A B): a race's stretches are not equally heavy (sl-ab1, 06/11/2026: texture queries, which no switch changed, 8 % more in B), so a run and its inverted twin put each stretch onc |
-| `ORBITALS_ACQUIRE_GPU` | `runtime/gfx/nvn/api/nvn_api_obj.c:714` | ORBITALS_ACQUIRE_GPU (default 1; "ab"): 0 paces by time only, as before. |
+| `ORBITALS_ACQUIRE_GPU` | `runtime/gfx/nvn/api/nvn_api_obj.c:715` | ORBITALS_ACQUIRE_GPU (default 1; "ab"): 0 paces by time only, as before. |
 | `ORBITALS_ADDR_QUEUES` | `runtime/core/kernel/kernel.c:172` | ORBITALS_ADDR_QUEUES=0 keeps them on G and g_wait as before; read once, since a run cannot switch with threads waiting. |
 | `ORBITALS_ALLOW_PTRACE` | `runtime/core/boot/main.c:675` | ORBITALS_ALLOW_PTRACE=1: let a debugger attach (tools/run/stacks.py) under yama ptrace_scope 1, without root. |
 | `ORBITALS_ANISO` | `runtime/gfx/vk/tex/vk_tex_slots.c:345` | "game": 0 |
@@ -27,7 +27,8 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_AUDIO_RAW` | `runtime/audio/audio_mixer.c:240` | ORBITALS_AUDIO_RAW=<path>: every rendered block (n samples) appended as float32 at the output rate and channels (stereo or 5.1, the log says which), to look for gaps and jumps inside the game's own mix (Adrià: cup movie  |
 | `ORBITALS_BACKGROUND_MUTE` | `runtime/audio/audio_mixer.c:81` | ORBITALS_BACKGROUND_MUTE=1: silent while the window is not in front (gfx_present.c's focus, what the game hears as nn::oe's focus state); the voices keep running, only the output is zeroed. Off by default. |
 | `ORBITALS_BACKGROUND_WINDOW` | `runtime/gfx/cap/cap_replay.c:95` | a replay shows no window: its images are read back |
-| `ORBITALS_BIND_SKIP` | `runtime/gfx/vk/exec/vk_exec_bind.c:892` | ORBITALS_BIND_SKIP=0 builds every draw; =check builds every draw and stops when a draw with equal inputs gets other writes, census counts or descriptor commands. |
+| `ORBITALS_BIND_MEMO` | `runtime/gfx/vk/exec/vk_exec_ops.c:355` | ORBITALS_BIND_MEMO=0: always the table. |
+| `ORBITALS_BIND_SKIP` | `runtime/gfx/vk/exec/vk_exec_bind.c:942` | ORBITALS_BIND_SKIP=0 builds every draw; =check builds every draw and stops when a draw with equal inputs gets other writes, census counts or descriptor commands. |
 | `ORBITALS_BIND_STATS` | `runtime/gfx/vk/exec/vk_draw_internal.h:88` | ORBITALS_BIND_STATS counters (vk_exec_bind.c bind_stats). ORBITALS_BIND_STATS counters (bind_stats). |
 | `ORBITALS_BIND_XF` | `runtime/gfx/vk/exec/vk_exec_xbind.c:30` | ORBITALS_BIND_XF (a measurement for the draw cache, default off): graphics descriptors kept across frames by the draw's inputs (the pipeline and the bound-slot bytes it reads, vk_exec_bind.c xb_key). =check resolves ever |
 | `ORBITALS_BUTTON_ICONS` | `runtime/ui/glyphs/glyphs.c:59` |  |
@@ -161,7 +162,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_MENU_TEST_SET` | `runtime/ui/menu/menu.cpp:260` | ORBITALS_MENU_TEST_SET=<frame>:<key>=<value>[,<key>=<value>...][;<frame>:...]: cfg_set of each key (ORBITALS_ prefix optional) at that presented frame; changes live settings with no input, menu open or not. orbitals.ini  |
 | `ORBITALS_MESH` | `runtime/gfx/vk/exec/vk_exec.c:38` | ORBITALS_MESH=0 counts them without drawing. |
 | `ORBITALS_MESH_COMPUTE` | `runtime/gfx/vk/exec/vk_mesh_cs.c:115` | ORBITALS_MESH_COMPUTE=1 on one with it (to compare both forms of the same frame); ORBITALS_MESH_COMPUTE=0 leaves them undrawn there. AMD's own driver also takes the compute passes by default: on Windows 26.10.x (RX 7600  |
-| `ORBITALS_MESH_SKIP` | `runtime/gfx/vk/exec/vk_exec_ops.c:710` | ORBITALS_MESH_SKIP (diagnosis, default 0; "ab": in the B blocks): task/mesh draws left out, to measure what they cost the GPU within one run (the mesh-as-compute form on a GTX 1050 Ti). |
+| `ORBITALS_MESH_SKIP` | `runtime/gfx/vk/exec/vk_exec_ops.c:740` | ORBITALS_MESH_SKIP (diagnosis, default 0; "ab": in the B blocks): task/mesh draws left out, to measure what they cost the GPU within one run (the mesh-as-compute form on a GTX 1050 Ti). |
 | `ORBITALS_MINIMAL_LAYOUT` | `runtime/gfx/nvn/tex/nvn_tex.c:113` |  |
 | `ORBITALS_MIRROR_CPU_GEN` | `runtime/gfx/vk/mem/vk_mem_log.c:224` |  |
 | `ORBITALS_MIRROR_GAP` | `runtime/gfx/vk/mem/vk_mem_log.c:221` |  |
@@ -206,7 +207,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_PROFILE_ROLES` | `runtime/core/diag/prof_win.c:366` |  |
 | `ORBITALS_PROFILE_SLOW` | `runtime/core/diag/prof_win.c:369` | ORBITALS_PROFILE_SLOW=<ms> keeps every thread's chains of the last half second in a ring (a thread outside the exe, mostly waiting, copies 8 KiB of stack, one in it STK_COPY; a thread that ran no cycle since its previous |
 | `ORBITALS_PUSH_CS` | `runtime/gfx/nvn/procs/nvn2.c:447` | ORBITALS_PUSH_CS=0 drops them as before (an A/B of the black frames). |
-| `ORBITALS_PUSH_SKIP` | `runtime/gfx/vk/exec/vk_exec_bind.c:866` | ORBITALS_PUSH_SKIP on) and nothing made the build unrepeatable; allocated sets are always bound to the one written last. |
+| `ORBITALS_PUSH_SKIP` | `runtime/gfx/vk/exec/vk_exec_bind.c:916` | ORBITALS_PUSH_SKIP on) and nothing made the build unrepeatable; allocated sets are always bound to the one written last. |
 | `ORBITALS_PUSH_STAGE` | `runtime/gfx/vk/pipe/vk_pipeline.c:162` |  |
 | `ORBITALS_QORDER_LOG` | `runtime/gfx/vk/exec/vk_exec.c:505` | ORBITALS_QORDER_LOG=N (diagnosis): the first N queue switches, each with what the queue before it ran since its turn began (draws, dispatches, ops), to tell which stages the queues pass each other. |
 | `ORBITALS_QUALITY` | `runtime/ui/menu/settings_tabs.cpp:206` |  |
@@ -264,7 +265,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_SHADOW_RACE` | `runtime/gfx/vk/mem/vk_mem_race.c:38` | ORBITALS_SHADOW_RACE (diagnosis, default 0) The GPU reads a shadow pool (vk_mem_shadow.c) straight from its host-visible buffer, and the sync before the next submission copies the CPU's newer bytes into that same buffer: |
 | `ORBITALS_SHADOW_SUBMIT` | `runtime/gfx/vk/mem/vk_mem_capture.c:145` | ORBITALS_SHADOW_SUBMIT) On the console the GPU reads the memory a submission uses right after nvnQueueSubmitCommands; the asynchronous replay records ~3 submits behind the game (lf6, 06/11/2026), and its shadow sync copi |
 | `ORBITALS_SHADOW_WATCH` | `runtime/gfx/vk/mem/vk_mem_race.c:124` | ORBITALS_SHADOW_WATCH=<lo>-<hi>[,...] (hex; diagnosis) Every change the shadow syncs make to the shadow inside [lo, hi), every pending GPU write they skip there and every write-back over it, one "swatch:" line each with  |
-| `ORBITALS_SHADOW_WATCH_CS` | `runtime/gfx/vk/exec/vk_exec_bind.c:532` | ORBITALS_SHADOW_WATCH_CS=<hex prefix of a compute program key> (diagnosis): the storage texel buffers dispatches of that program write go under ORBITALS_SHADOW_WATCH (up to 4 ranges): every GPU write noted, shadow copy a |
+| `ORBITALS_SHADOW_WATCH_CS` | `runtime/gfx/vk/exec/vk_exec_bind.c:582` | ORBITALS_SHADOW_WATCH_CS=<hex prefix of a compute program key> (diagnosis): the storage texel buffers dispatches of that program write go under ORBITALS_SHADOW_WATCH (up to 4 ranges): every GPU write noted, shadow copy a |
 | `ORBITALS_SHADOW_WB_DEFER` | `runtime/gfx/vk/mem/vk_mem_log.c:243` |  |
 | `ORBITALS_SHARED_FONTS` | `runtime/sdk/ov/ov_system.c:814` | ORBITALS_SHARED_FONTS=<dir>            nn::pl shared fonts (tools/extract_fonts.py output), default <romfs>/../../firmware/shared-fonts |
 | `ORBITALS_SHARPNESS` | `runtime/gfx/vk/device/vk_fsr.c:176` | ORBITALS_SHARPNESS (0..100, 0 = no RCAS pass) sets RCAS; both apply at the next frame.  Per frame: EASU reads the source through a view of its own format (the same colour conversion the blit does) and |
@@ -278,7 +279,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_SPARSE_MIB` | `runtime/gfx/vk/tex/vk_sparse.c:141` | ORBITALS_SPARSE_MIB: most slot memory. run-sp3 (3 GB cap) bound 1 472 MiB, nearly all in three 8192x8192x68 arrays (BC6H 509, two ASTC as BC7 505 and 374), and 64 other textures (menu icons, the ASTC the arrays are copie |
 | `ORBITALS_SPARSE_NO_BUFFER` | `runtime/gfx/vk/tex/vk_sparse.c:194` | ORBITALS_SPARSE_NO_BUFFER=1 takes that path on any GPU, to test it where the types meet. |
 | `ORBITALS_SPARSE_ORDER` | `runtime/gfx/vk/tex/vk_sparse.c:732` | ORBITALS_SPARSE_ORDER=0 (A/B): the order before 31/10/2026, binds behind the previous frame's value only, and no wait or signal on the other submissions. binds 2: only issue the queued binds, before the upload batch that |
-| `ORBITALS_SPARSE_TRACE` | `runtime/gfx/nvn/api/nvn_api_obj.c:224` | tools/gpu/sparse_fit.py |
+| `ORBITALS_SPARSE_TRACE` | `runtime/gfx/nvn/api/nvn_api_obj.c:225` | tools/gpu/sparse_fit.py |
 | `ORBITALS_SPEC` | `runtime/gfx/vk/pipe/vk_spec.c:67` | ORBITALS_SPEC=1 (or ab): a shader's words are read in one of every 4 of its draws until it has 32 such draws over at least 120 presents; the words that kept one value then make its variant (gfx_shader_variant: the SPIR-V |
 | `ORBITALS_SPEC_ISA` | `runtime/gfx/vk/pipe/vk_pipeline.c:862` | ORBITALS_SPEC_ISA=KEY,KEY (with ORBITALS_SPEC_STATS=1): the driver's internal representations (RADV: NIR, ACO IR and the final RDNA assembly) of each executable whose pipeline has a shader key starting with one of those  |
 | `ORBITALS_SPEC_MAX` | `runtime/gfx/vk/pipe/vk_spec.c:68` | ORBITALS_SPEC_MAX caps the live variants (512): RADV holds gigabytes building a large pipeline (vk_pipeline.c workers_start). Vertex and fragment stages only: compute pipelines are built on the calling thread. A value is |
@@ -298,20 +299,21 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_STEAM_APPIDS` | `runtime/ui/menu/settings_tabs.cpp:258` |  |
 | `ORBITALS_STEAM_INVITE` | `runtime/steam/steam_rpt.c:193` |  |
 | `ORBITALS_STICK_DEADZONE` | `runtime/ui/menu/settings_tabs.cpp:388` | input.c |
-| `ORBITALS_SUBMIT_CATCHUP` | `runtime/gfx/nvn/api/nvn_api_core.c:840` | ORBITALS_SUBMIT_CATCHUP (default 1, 0 when ORBITALS_EARLY_READ waits: Linux; "ab"): the submit returns once its replay and GPU work are done, as on the console, where the GPU runs a submit right after it and what it writ |
+| `ORBITALS_SUBMIT_CATCHUP` | `runtime/gfx/nvn/api/nvn_api_core.c:843` | ORBITALS_SUBMIT_CATCHUP (default 0 since 08/12/2026; 1, "ab", "report"): the submit returns once its replay and GPU work are done, as on the console, where the GPU runs a submit right after it and what it writes (timesta |
 | `ORBITALS_SUBMIT_THREAD` | `runtime/gfx/vk/device/vk_sync.c:501` | ORBITALS_SUBMIT_THREAD (default 1; "ab" in the B blocks only): a part's vkQueueSubmit2 (vk_sync_split_with) is not made on the replay thread, the race frame's critical path, but by the thread "vk submit": in the race ~1, |
 | `ORBITALS_SWITCH2` | `runtime/input/linux_switch2.c:490` | ORBITALS_SWITCH2=2 logs each device once: BlueZ repeats an advertisement every time it hears it (DuplicateData) |
 | `ORBITALS_SWKBD_ANSWER` | `runtime/probes/ov_probe.c:835` | ORBITALS_SWKBD_ANSWER, then the window pressed by ORBITALS_SWKBD_TEST) and the shared fonts when tools/extract_fonts.py has written them. The named fatal stubs, and the account UID of a second run, are checked in child p |
 | `ORBITALS_SWKBD_TEST` | `runtime/probes/ov_probe.c:835` | ORBITALS_SWKBD_TEST) and the shared fonts when tools/extract_fonts.py has written them. The named fatal stubs, and the account UID of a second run, are checked in child processes (this executable again, ORBITALS_PROBE_SE |
 | `ORBITALS_SYNC_POLL_WAIT` | `runtime/gfx/nvn/api/nvn_api_core.c:563` | ORBITALS_SYNC_POLL_WAIT (a measurement, default 0; "ab") waits for the fence instead. One line every 3,000 polls: how many found the fence not done, by stride. |
-| `ORBITALS_TEXEL_GPU_COPY` | `runtime/gfx/vk/exec/vk_exec_bind.c:595` | ORBITALS_TEXEL_GPU_COPY: 1 (default), 0 bind_range's copy as before, ab switched with the A/B blocks (ORBITALS_AB). |
-| `ORBITALS_TEXEL_VIEWS` | `runtime/gfx/vk/exec/vk_exec_bind.c:516` | ORBITALS_TEXEL_VIEWS (diagnosis): 0 binds the zero view everywhere (as before 17/11/2026), "read" only for the storage ones (shaders write nothing there); default 1. To tell whether these views take part in the render th |
+| `ORBITALS_TEXEL_GPU_COPY` | `runtime/gfx/vk/exec/vk_exec_bind.c:645` | ORBITALS_TEXEL_GPU_COPY: 1 (default), 0 bind_range's copy as before, ab switched with the A/B blocks (ORBITALS_AB). |
+| `ORBITALS_TEXEL_INDEX` | `runtime/gfx/vk/exec/vk_exec_bind.c:521` | ORBITALS_TEXEL_INDEX (default 1; "ab": the index in the B blocks only, the scan in the A blocks, to measure it) |
+| `ORBITALS_TEXEL_VIEWS` | `runtime/gfx/vk/exec/vk_exec_bind.c:566` | ORBITALS_TEXEL_VIEWS (diagnosis): 0 binds the zero view everywhere (as before 17/11/2026), "read" only for the storage ones (shaders write nothing there); default 1. To tell whether these views take part in the render th |
 | `ORBITALS_TEXPRE` | `runtime/gfx/vk/tex/vk_texpre.c:63` | ORBITALS_TEXPRE=1 (directory <exe dir>/texpre) or =<dir>; off by default: in the menus up to frame 1400 the uploads took the render thread 3 088 ms with it against 1 543 ms without (live21 / live22, 31/10/2026; tools/run |
 | `ORBITALS_TEXPRE_JOBS` | `runtime/gfx/vk/tex/vk_texpre.c:321` |  |
 | `ORBITALS_TEXPRE_PROBE_LIST` | `runtime/probes/texpre_probe.c:155` | ORBITALS_TEXPRE_PROBE_LIST, level 0 of that BNTX texture is decoded on the CPU (astc_decode_ldr, the reference), encoded as BC7 by the GPU encoder (vk_astc_record, mode 6) and by bc7enc.cpp (vk_texpre.c's offline encoder |
 | `ORBITALS_TEXPRE_RECORD` | `runtime/gfx/vk/tex/vk_texpre.c:70` | ORBITALS_TEXPRE_RECORD=0: not). - build/orbitals-together --texpre encodes every src file into its .bc7.zst on all cores, with the runtime's own deswizzle and ASTC decoder (bit-exact with the GPU decoder: --probe-astc),  |
 | `ORBITALS_TEX_ALIAS` | `runtime/gfx/vk/tex/vk_tex_alias.c:198` | ORBITALS_TEX_ALIAS) Bytes per block and block size of the image's VkFormat (ASTC decodes to RGBA8, RGB expands to RGBA); 0 when the VkFormat substitutes another one of unknown size. |
-| `ORBITALS_TEX_CHECKED` | `runtime/gfx/vk/exec/vk_exec_bind.c:758` | ORBITALS_TEX_CHECKED=0 takes the lock every time, to measure |
+| `ORBITALS_TEX_CHECKED` | `runtime/gfx/vk/exec/vk_exec_bind.c:808` | ORBITALS_TEX_CHECKED=0 takes the lock every time, to measure |
 | `ORBITALS_TEX_HASH_UNTRACKED` | `runtime/gfx/vk/tex/vk_tex_upload.c:404` | ORBITALS_TEX_HASH_UNTRACKED=1 on any GPU, 0 never; on by default wherever the write watch is missing: also in a container whose seccomp profile refuses userfaultfd (#241: Docker's default, an RX 9070 at ~6 fps on the tit |
 | `ORBITALS_TEX_MAX` | `runtime/gfx/vk/tex/vk_tex_image.c:30` | ORBITALS_TEX_MAX=<texels> (default 1024 on Adreno, 0 = off elsewhere): 2D images of 8192 texels or more lose their top levels until they fit. Turnip has no sparseResidencyImage2D, so the game's sparse terrain arrays (819 |
 | `ORBITALS_TEX_MEMO` | `runtime/gfx/vk/exec/vk_draw_internal.h:155` | ORBITALS_TEX_MEMO (tex_info, feedback_scan): 0 off, 1 on, 2 (=check) computes every hit again and stops on a difference. |
@@ -324,12 +326,12 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_TRACE` | `runtime/core/boot/main.c:151` | no default: nothing is traced when unset |
 | `ORBITALS_TRACE_3D` | `runtime/gfx/vk/diag/vk_dump.c:743` | ORBITALS_TRACE_3D=1 also logs every upload, clear and copy into a 3D texture (vk_trace_3d_on gates them, at most 4096 lines): Orbitals' light grids (20x20x100 r32ui) read all ones on the GPU while their guest memory is z |
 | `ORBITALS_TRACE_ADDR` | `runtime/gfx/vk/tex/vk_tex_upload.c:136` | ORBITALS_TRACE_ADDR=<hex> (diagnosis): the texture whose storage starts there: its GPU writes (vk_texture_gpu_written), uploads and WriteTexels, the first 64 events. |
-| `ORBITALS_TRACE_BINDS` | `runtime/gfx/vk/exec/vk_exec_bind.c:1140` | ORBITALS_TRACE_BINDS=1 (diagnosis): per draw, its replay position, program and what each binding names in terms stable from one run to the next (a buffer's guest address and range, a texture's game handle and the layout  |
-| `ORBITALS_TRACE_CS` | `runtime/gfx/vk/exec/vk_exec_ops.c:374` | ORBITALS_TRACE_CS=<key prefix>[,<key prefix>...] (16 hex digits at most each; "0" none): for those compute programs, the first 48 dispatches log their group counts, the storage buffers the replay binds (address from the  |
+| `ORBITALS_TRACE_BINDS` | `runtime/gfx/vk/exec/vk_exec_bind.c:1190` | ORBITALS_TRACE_BINDS=1 (diagnosis): per draw, its replay position, program and what each binding names in terms stable from one run to the next (a buffer's guest address and range, a texture's game handle and the layout  |
+| `ORBITALS_TRACE_CS` | `runtime/gfx/vk/exec/vk_exec_ops.c:404` | ORBITALS_TRACE_CS=<key prefix>[,<key prefix>...] (16 hex digits at most each; "0" none): for those compute programs, the first 48 dispatches log their group counts, the storage buffers the replay binds (address from the  |
 | `ORBITALS_TRACE_RECORD_SOURCE` | `runtime/core/boot/patches.c:235` |  |
 | `ORBITALS_TRACE_REFUSED` | `runtime/gfx/vk/exec/vk_exec_draw.c:189` | ORBITALS_TRACE_REFUSED=1: log each program a draw or dispatch uses that has no prepared SPIR-V (the translator refused it, or setup did not run), by the 16-hex key of the tools (failed-setup.tsv, translate.py): the first |
 | `ORBITALS_TRACE_SCRATCH` | `runtime/gfx/vk/exec/vk_exec_bind.c:148` | ORBITALS_TRACE_SCRATCH=1 (diagnosis): each copy at record time, with its replay position and a hash of the bytes: two recording orders of a capture told apart by what such a copy found (the title's order fault, grabacion |
-| `ORBITALS_TRACE_SHADOW_SIZE` | `runtime/gfx/nvn/api/nvn_api_obj.c:220` | ORBITALS_TRACE_SHADOW_SIZE=1: the guest call chain that creates the cascaded shadow map (D16, 3 layers; 3072 docked, 2048 handheld), to find where the game picks its size. |
+| `ORBITALS_TRACE_SHADOW_SIZE` | `runtime/gfx/nvn/api/nvn_api_obj.c:221` | ORBITALS_TRACE_SHADOW_SIZE=1: the guest call chain that creates the cascaded shadow map (D16, 3 layers; 3072 docked, 2048 handheld), to find where the game picks its size. |
 | `ORBITALS_TRACE_STALE` | `runtime/gfx/vk/tex/vk_tex_upload.c:444` | ORBITALS_TRACE_STALE=1 (diagnosis): a draw-bound mirrored texture the GPU wrote whose storage the game rewrote since (the write-back's own writes not counted), before merge_cpu_writes looks at it: per level (all layers), |
 | `ORBITALS_TRACE_TL` | `runtime/gfx/vk/diag/vk_timeline.c:49` | ORBITALS_TRACE_TL=1 (a measurement; its GPU part needs ORBITALS_TRACE=perf, whose timestamps it reads): the timeline of each frame's submissions on one clock. Every 600 frames one line gives, in ms from the frame's first |
 | `ORBITALS_TRACE_TPIDR` | `runtime/cpu/dispatch.c:212` |  |
@@ -337,7 +339,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_TRACE_UBO_OUT` | `runtime/gfx/vk/diag/vk_dump.c:1046` | ORBITALS_TRACE_UBO_OUT (ubo_trace.txt) as "pass <frame>-<n>:" blocks in passes.txt's format, so tools/shaders/glsl_cpu.py runs the shader on them. Catches a pass whose frame changes from run to run (the colour-grading LU |
 | `ORBITALS_TRACE_WPAGE` | `runtime/gfx/vk/exec/vk_exec_cb.c:179` | ORBITALS_TRACE_WPAGE=<hex> (diagnosis): each GPU write (a written storage buffer's binding, a copy, a clear, a counter) covering that guest page, with the program and the submission, the first 64: which shader writes wha |
 | `ORBITALS_UBO_PTR_SNAP` | `runtime/gfx/vk/mem/vk_usnap.c:303` |  |
-| `ORBITALS_UBO_SKIP` | `runtime/gfx/vk/exec/vk_exec_bind.c:1174` | ORBITALS_UBO_SKIP (default 1; "ab"), with ORBITALS_DRAW_CACHE: ubo_rebind below. |
+| `ORBITALS_UBO_SKIP` | `runtime/gfx/vk/exec/vk_exec_bind.c:1224` | ORBITALS_UBO_SKIP (default 1; "ab"), with ORBITALS_DRAW_CACHE: ubo_rebind below. |
 | `ORBITALS_UBO_SNAPSHOT` | `runtime/gfx/vk/mem/vk_usnap.c:259` | stored +1: 0 is "not read yet" |
 | `ORBITALS_UBO_WATCH` | `runtime/gfx/vk/diag/vk_ubo_watch.c:24` | ORBITALS_UBO_WATCH=<hex address>[,...] (diagnosis): each dispatch or draw that binds a uniform block at one of those addresses logs, once per frame and address, the block's first 0x80 bytes as the replay binds them (the  |
 | `ORBITALS_UPDATE_AS` | `runtime/ui/launcher/launcher.cpp:829` | ORBITALS_UPDATE_AS (tools/prepare/update.py: compare as that version). ORBITALS_LAUNCHER_UPDATE=1 takes the update offered at once, as its button does. The last run's notice (launcher_lastrun.h) is read during a shot onl |
@@ -379,5 +381,5 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_WB_UNSIZED` | `runtime/gfx/vk/exec/vk_exec_bind.c:276` | ORBITALS_WB_UNSIZED (stores into a storage buffer of unknown size, an address from a uniform block): "vram" (default) leaves them in the pool's VRAM mirror, where later GPU work reads them; "merge" merges them back to gu |
 | `ORBITALS_WINDOW_SIZE` | `runtime/gfx/nvn/host/gfx_present.c:90` | ORBITALS_WINDOW_SIZE and ORBITALS_FULLSCREEN, which the back end applies at start and whenever a cfg_set changes them (window_settings_live -> gfx_window_apply_settings). |
 | `ORBITALS_WRITE_WATCH` | `runtime/gfx/nvn/procs/nvn2.c:132` | ORBITALS_WRITE_WATCH=<addr>:<bytes> (diagnosis): who writes that guest range (the race's uniform rows holding NaN, run-race33). Its pages are made read-only at every present (nvn2_write_watch_arm); the first writes to ea |
-| `ORBITALS_ZONE_FOLLOW` | `runtime/core/hacks/zone.c:305` | 0: only the save, no load of its own afterwards |
-| `ORBITALS_ZONE_LOAD` | `runtime/core/hacks/zone.c:287` | "transition": the save's tools and modules, as before |
+| `ORBITALS_ZONE_FOLLOW` | `runtime/core/hacks/zone.c:285` | 0: only the save, no load of its own afterwards |
+| `ORBITALS_ZONE_LOAD` | `runtime/core/hacks/zone.c:267` | "transition": the save's tools and modules, as before |
