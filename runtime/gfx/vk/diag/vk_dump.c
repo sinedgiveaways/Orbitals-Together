@@ -1040,6 +1040,17 @@ int vk_dump_rearm(const char *d, int ubo, int luts, int log_n, int from, int to,
     return !busy;
 }
 
+// The diagnostic build's occlusion.txt (vk_exec_xfer.c oq_segment): 1 while the dump frame is being recorded, with the
+// number of the pass being recorded (the next one when none is open), its draws so far and the dump's folder.
+int vk_dump_where(int *pass, int *draws, char *dir, size_t n) {
+    if (!vk_dump_armed) return 0;
+    plat_mutex_lock(&rec_lock);
+    int on = passes_f && active() && frame_now() == dump_frame;
+    if (on) *pass = seq, *draws = pass_draws, snprintf(dir, n, "%s", dump_dir);
+    plat_mutex_unlock(&rec_lock);
+    return on;
+}
+
 void vk_dump_init(void) {
     const char *tu = cfg_get("ORBITALS_TRACE_UBO");
     if (tu && sscanf(tu, "%llx:%u", (unsigned long long *)&tu_fs, &tu_rows) >= 1) {

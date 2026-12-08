@@ -33,6 +33,7 @@
 #ifdef __linux__
 #include <sys/prctl.h>
 #endif
+#include "capture.h"
 #include "cap.h"
 #include "pack.h"
 #include "cfg.h"
@@ -680,6 +681,7 @@ int main(int argc, char **argv) {
     setvbuf(stderr, NULL, _IONBF, 0);
     plat_crash_hook(crash_handler);
     plat_foreign_fault_hook(foreign_fault_log);
+    diag_defaults();   // diagnostic build (core/hacks/capture.c): every diagnostic on unless orbitals.ini sets it
     parse_trace();
     prof_start();
     // Timed guest waits (kernel.c block_inner) sleep in whole milliseconds; at the default 15.6 ms tick a 1 ms wait

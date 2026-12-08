@@ -13,6 +13,7 @@ extern "C" {
 #include "input.h"
 #include "input_sdl.h"
 #include "ui/menu/menu.h"
+#include "capture.h"
 }
 
 static ImGuiKey key_of(SDL_Scancode sc) {
@@ -52,6 +53,10 @@ extern "C" void menu_sdl_event(const SDL_Event *e) {
         if (!e->key.repeat && (e->key.scancode == SDL_SCANCODE_F1 ||
                                (e->key.scancode == SDL_SCANCODE_ESCAPE && !menu_is_open()))) {
             menu_toggle();
+            return;
+        }
+        if (e->key.scancode == SDL_SCANCODE_F9) {   // diagnostic build: capture (core/hacks/capture.c)
+            if (!e->key.repeat) capture_take();
             return;
         }
         if (e->key.scancode == SDL_SCANCODE_F10) {

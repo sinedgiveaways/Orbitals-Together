@@ -175,7 +175,8 @@ static int oq_lost;                      // replay: the segment missed a draw (r
 static uint64_t oq_count;                // completion thread: samples since the last reset
 static uint64_t oq_full;                 // draws the full ring left uncounted (ORBITALS_OCCLUSION=log)
 
-typedef struct { uint64_t addr, t_rec; int reset, lost; uint32_t n; uint32_t q[]; } OqSegment;   // t_rec: plat_now_ns at the hand-off
+// dir: the dump's folder when the segment closed in the dump frame (diagnostic build: occlusion.txt), else NULL
+typedef struct { uint64_t addr, t_rec; int reset, lost, pass, draws; char *dir; uint32_t n; uint32_t q[]; } OqSegment;   // t_rec: plat_now_ns at the hand-off
 
 static int oq_ready(void) {
     if (oq_state) return oq_state > 0;
@@ -267,12 +268,13 @@ static uint64_t oq_bias(void) { return oq_mode() == 1 ? 1024 : 0; }
 // ORBITALS_OCCLUSION=log, on the completion thread only
 #define OQ_ADDRS 8192
 static struct { uint64_t addr; uint8_t nonzero; } oq_last[OQ_ADDRS];   // the previous value at each report address
-static struct { uint64_t reports, zero, flips, lost, unavail, delay_ns, delay_max, t0, full0; } oq_st;
+static struct { uint64_t reports, zero, flips, lost, unavail, empty, delay_ns, delay_max, t0, full0; } oq_st;
 
 static void oq_note(const OqSegment *s, uint64_t count, uint32_t unavail) {
     uint64_t now = plat_now_ns(), d = now - s->t_rec;
     if (!oq_st.t0) oq_st.t0 = now, oq_st.full0 = __atomic_load_n(&oq_full, __ATOMIC_RELAXED);
     oq_st.reports++, oq_st.lost += (uint64_t)s->lost, oq_st.unavail += unavail, oq_st.delay_ns += d;
+    oq_st.empty += !s->n;
     if (d > oq_st.delay_max) oq_st.delay_max = d;
     uint32_t h = (uint32_t)((s->addr >> 4) * 0x9E3779B97F4A7C15ull >> 51), k = 0;
     while (oq_last[h].addr && oq_last[h].addr != s->addr && k++ < 32) h = (h + 1) & (OQ_ADDRS - 1);
@@ -285,10 +287,11 @@ static void oq_note(const OqSegment *s, uint64_t count, uint32_t unavail) {
     if (now - oq_st.t0 < 10000000000ull) return;
     uint64_t full = __atomic_load_n(&oq_full, __ATOMIC_RELAXED);
     rt_log("vk: occlusion, last %.1f s: %llu reports, %llu read 0 (%llu after a non-zero one at the same address), "
+           "%llu with no draw counted since the last report or reset, "
            "%llu segments missing a draw (ring full: %llu draws uncounted), %llu queries unavailable after their fence; "
            "count written %.2f ms after the hand-off on average, %.2f ms at most",
            (now - oq_st.t0) / 1e9, (unsigned long long)oq_st.reports, (unsigned long long)oq_st.zero,
-           (unsigned long long)oq_st.flips, (unsigned long long)oq_st.lost, (unsigned long long)(full - oq_st.full0),
+           (unsigned long long)oq_st.flips, (unsigned long long)oq_st.empty, (unsigned long long)oq_st.lost, (unsigned long long)(full - oq_st.full0),
            (unsigned long long)oq_st.unavail, oq_st.delay_ns / 1e6 / (double)oq_st.reports, oq_st.delay_max / 1e6);
     memset(&oq_st, 0, sizeof oq_st);
 }
@@ -298,6 +301,9 @@ static void oq_cb(void *arg) {
     VkDevice dev = vk_ctx()->device;
     uint64_t sum = 0, v[64 * 2];
     uint32_t unavail = 0;
+    char vals[400];   // the dump's occlusion.txt: the first queries' values
+    size_t nv = 0;
+    vals[0] = 0;
     for (uint32_t i = 0; i < s->n;) {
         uint32_t j = i + 1;
         while (j < s->n && j - i < 64 && s->q[j] == s->q[j - 1] + 1) j++;
@@ -308,6 +314,9 @@ static void oq_cb(void *arg) {
         if (r != VK_SUCCESS && r != VK_NOT_READY) rt_fatal("vk: occlusion query results failed (%d)", (int)r);
         vkResetQueryPool(dev, oq_pool, s->q[i], j - i);
         for (uint32_t k = i; k < j; k++) {
+            if (s->dir && nv < sizeof vals - 24)
+                nv += (size_t)snprintf(vals + nv, sizeof vals - nv, v[2 * (k - i) + 1] ? " %llu" : " n/a",
+                                       (unsigned long long)v[2 * (k - i)]);
             if (v[2 * (k - i) + 1]) sum += v[2 * (k - i)];
             else {
                 sum += 1;
@@ -325,6 +334,19 @@ static void oq_cb(void *arg) {
         if (s->addr) write_counter(s->addr, oq_count);
         if (s->addr && oq_mode() == 2) oq_note(s, oq_count, unavail);
     }
+    if (s->dir) {   // completion thread only: nothing else writes the file
+        char path[440];
+        snprintf(path, sizeof path, "%s/occlusion.txt", s->dir);
+        FILE *f = fopen(path, "a");
+        if (f) {
+            fprintf(f, "pass %04d draws %d: %s addr %#llx, %u queries, samples %llu, count %llu%s%s:%s\n", s->pass,
+                    s->draws, s->reset ? "reset" : "report", (unsigned long long)s->addr, s->n,
+                    (unsigned long long)sum, (unsigned long long)oq_count, s->lost ? ", ring full" : "",
+                    unavail ? ", unavailable" : "", vals);
+            fclose(f);
+        }
+        free(s->dir);
+    }
     free(s);
 }
 
@@ -334,6 +356,8 @@ static void oq_segment(VkExec *ex, uint64_t addr, int reset) {
     OqSegment *s = malloc(sizeof *s + sizeof *s->q * oq_nseg);
     if (!s) rt_fatal("vk: out of memory");
     s->addr = addr, s->t_rec = plat_now_ns(), s->reset = reset, s->lost = oq_lost, s->n = oq_nseg;
+    char dir[400];
+    s->dir = vk_dump_where(&s->pass, &s->draws, dir, sizeof dir) ? strdup(dir) : NULL;
     memcpy(s->q, oq_seg, sizeof *s->q * oq_nseg);
     oq_nseg = 0, oq_lost = 0;
     vk_completion_add(ex->fence, oq_cb, s);
