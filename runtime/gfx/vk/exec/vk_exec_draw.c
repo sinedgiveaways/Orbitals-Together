@@ -76,7 +76,7 @@ void vk_exec_draw_forget(void) {
 // the 2048-slot direct-mapped table this replaced missed 3% of them on conflicts.
 #define SHADER_SETS 2048
 #define SHADER_WAYS 4
-typedef struct { uint64_t serial; int stage; int used; GfxShaderAnswers a; const GfxShader *s; uint32_t gen; } ShaderEnt;   // gen: gfx_shader_gen() of a miss
+typedef struct { uint64_t serial; int stage; int used; GfxShaderAnswers a; const GfxShader *s; uint32_t gen; uint64_t key8; } ShaderEnt;   // gen: gfx_shader_gen() of a miss; key8: the program key of a miss, only with ORBITALS_TRACE_REFUSED
 static _Thread_local ShaderEnt (*shader_tab)[SHADER_WAYS];   // per recording thread (vk_exec_draw_thread)
 
 static int find_stage_scan(const prog_t *p, int nvn_stage, const uint8_t **ctl, const uint8_t **code, uint32_t *len) {
@@ -179,6 +179,38 @@ static void cs_answers(VkExec *ex, const GfxShader *s, GfxShaderAnswers *a) {
     }
 }
 
+// ORBITALS_TRACE_REFUSED=1: log each program a draw or dispatch uses that has no prepared SPIR-V (the translator refused
+// it, or setup did not run), by the 16-hex key of the tools (failed-setup.tsv, translate.py): the first use, then the
+// count at each power of two from 64. Such a draw or dispatch is skipped, so this says which refused programs the game
+// really runs before one is worth a bindless path (docs/roadmap.md). Off: one flag test on a miss, no hashing.
+static int refused_on(void) {
+    static int on = -1;   // set once; a racing thread computes the same value
+    if (on < 0) {
+        const char *e = cfg_get("ORBITALS_TRACE_REFUSED");
+        on = e && *e && strcmp(e, "0") != 0;
+    }
+    return on;
+}
+
+#define REFUSED_N 1024
+static struct { uint64_t key8; int stage; uint64_t n; } refused_tab[REFUSED_N];
+static PlatMutex refused_lock = PLAT_MUTEX_INIT;
+
+static void refused_use(uint64_t key8, int st) {
+    if (!key8) return;
+    plat_mutex_lock(&refused_lock);
+    uint32_t i = (uint32_t)(key8 * 0x9E3779B97F4A7C15ull >> 54), n = 0;
+    while (refused_tab[i].key8 && (refused_tab[i].key8 != key8 || refused_tab[i].stage != st) && n++ < REFUSED_N) i = (i + 1) & (REFUSED_N - 1);
+    uint64_t c = 0;
+    if (n < REFUSED_N) {
+        refused_tab[i].key8 = key8, refused_tab[i].stage = st;
+        c = ++refused_tab[i].n;
+    }
+    plat_mutex_unlock(&refused_lock);
+    if (c == 1) rt_log("vk: refused program %016llx used, stage %d (no prepared SPIR-V: its draws and dispatches are skipped)", (unsigned long long)key8, st);
+    else if (c >= 64 && !(c & (c - 1))) rt_log("vk: refused program %016llx stage %d used %llu times", (unsigned long long)key8, st, (unsigned long long)c);
+}
+
 // The shader of stage st of the bound program for the answers a, from this thread's table: gfx_shader_get keys the
 // program by hashing its whole code, too slow for every draw and dispatch.
 static const GfxShader *cached_shader(VkExec *ex, int st, const uint8_t *ctl, const uint8_t *code, const GfxShaderAnswers *a0) {
@@ -201,10 +233,13 @@ static const GfxShader *cached_shader(VkExec *ex, int st, const uint8_t *ctl, co
                 memmove(&set[1], &set[0], w * sizeof *set);
                 set[0] = hit;
             }
+            if (!set[0].s && set[0].key8) refused_use(set[0].key8, st);
             return set[0].s;
         }
     }
     const GfxShader *s = gfx_shader_get(ctl, code, &a);
+    uint64_t key8 = !s && refused_on() ? gfx_shader_key8(ctl, code) : 0;
+    if (key8) refused_use(key8, st);
     if (!s && st != NVN_STAGE_GS) warn_once(W_SHADER, "a stage %d shader of program %llu has no prepared SPIR-V: draws with it are skipped", st,
                       (unsigned long long)serial);
     // in front, the least recently used way drops out. A program without prepared SPIR-V is kept too (s NULL): each of
@@ -213,7 +248,7 @@ static const GfxShader *cached_shader(VkExec *ex, int st, const uint8_t *ctl, co
     // (fg3, 11/11/2026)
     if (set) {
         memmove(&set[1], &set[0], (SHADER_WAYS - 1) * sizeof *set);
-        set[0] = (ShaderEnt){.serial = serial, .stage = st, .used = 1, .a = a, .s = s, .gen = s ? 0 : gfx_shader_gen()};
+        set[0] = (ShaderEnt){.serial = serial, .stage = st, .used = 1, .a = a, .s = s, .gen = s ? 0 : gfx_shader_gen(), .key8 = key8};
     }
     return s;
 }

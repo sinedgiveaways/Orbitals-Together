@@ -594,6 +594,14 @@ const GfxShader *gfx_shader_get(const uint8_t *control, const uint8_t *code, con
 
 uint64_t gfx_shader_count(void) { return (uint64_t)n_keys; }
 
+uint64_t gfx_shader_key8(const uint8_t *control, const uint8_t *code) {
+    uint8_t key[32];
+    nvn2_program_key(control, code, key);
+    uint64_t v = 0;
+    for (int j = 0; j < 8; j++) v = v << 8 | key[j];
+    return v;
+}
+
 const uint8_t *gfx_shader_key(const GfxShader *s) { return s->key; }
 
 const uint8_t *gfx_shader_input_id(const GfxShader *s) { return s->iid; }
