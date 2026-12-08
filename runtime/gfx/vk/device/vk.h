@@ -233,6 +233,7 @@ void vk_mem_gpu_wrote_merged(const VkMemSpan *sp, uint64_t size);
 void vk_usnap_take(const uint64_t *handles, int n);   // ORBITALS_USNAP_AT_SUBMIT (vk_usnap_take.c), on the submitting thread
 void vk_usnap_begin(const uint64_t *handles, int n, uint64_t fence);
 void vk_usnap_end(uint64_t fence);
+int vk_bind_memo_on(void);   // ORBITALS_BIND_MEMO (vk_exec_ops.c): lookups try their last answer first
 int vk_usnap_find(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out);
 void vk_usnap_drop(uint64_t addr, uint64_t n);   // the replay makes the GPU write [addr, addr+n) of guest memory
 uint64_t vk_usnap_gen(void);                      // changes whenever a binding may resolve differently

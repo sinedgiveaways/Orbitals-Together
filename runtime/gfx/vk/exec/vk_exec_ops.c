@@ -292,6 +292,19 @@ static const prog_t *graphics_program(const VkExec *ex) {
         else if (p != one) same = 0;
     }
     if (!one || same) return one;
+    // The last answer first: draws in a row keep their stages. The probe below was 149 of the replay thread's 3 407 busy
+    // samples in the ice cave's slow frames (owner's runs of 08/12/2026). A merged program is never freed (a slot taken
+    // over keeps its program), so the one remembered stays valid. ORBITALS_BIND_MEMO=0: always the table.
+    static _Thread_local const prog_t *memo_in[5];
+    static _Thread_local uint64_t memo_serial[5];
+    static _Thread_local prog_t *memo_out;
+    int memo = vk_bind_memo_on();
+    if (memo && memo_out) {
+        int hit = 1;
+        for (int s = 0; hit && s < 5; s++)
+            hit = memo_in[s] == ex->sprog[s] && memo_serial[s] == (ex->sprog[s] ? ex->sprog[s]->serial : 0);
+        if (hit) return memo_out;
+    }
     uint64_t h = 0xcbf29ce484222325ull;
     for (int s = 0; s < 5; s++) {
         const prog_t *p = ex->sprog[s];
@@ -327,7 +340,24 @@ static const prog_t *graphics_program(const VkExec *ex) {
         }
     }
     plat_mutex_unlock(&merged_lock);
+    if (memo && out) {
+        for (int s = 0; s < 5; s++) memo_in[s] = ex->sprog[s], memo_serial[s] = ex->sprog[s] ? ex->sprog[s]->serial : 0;
+        memo_out = out;
+    }
     return out;
+}
+
+// ORBITALS_BIND_MEMO (default 1; "ab": in the B blocks only): the last answers of vk_usnap_peek and graphics_program
+// tried first.
+int vk_bind_memo_on(void) {
+    static int mode = -1;
+    if (mode < 0) {
+        int m = rt_knob("BIND_MEMO", "1");
+        if (m != 1) rt_log("vk: ORBITALS_BIND_MEMO=%s: uniform snapshot and merged program lookups %s", m ? "ab" : "0",
+                           m ? "remember their last answer in the B blocks" : "search every time");
+        __atomic_store_n(&mode, m, __ATOMIC_RELEASE);
+    }
+    return RT_KNOB_ON(mode);
 }
 
 static void bind_program(VkExec *ex, const p_bind_program *b) {
