@@ -459,6 +459,13 @@ static void action_done(ActionNote &a, bool ok) { a = {plat_now_ns() + 300000000
 // the game's: none in the repository); its "checkpoint" lines, or one name per line.
 #define CHECKPOINTS_MAX 512
 
+// The chapters of the game's episode select: "chapter<TAB>checkpoint<TAB>asset" lines of checkpoints.txt
+// (tools/save/checkpoints.py), in their order; load_checkpoints fills them.
+static const char *chapter_list[CHECKPOINTS_MAX];
+static char chapter_label[CHECKPOINTS_MAX][96];
+static const char *chapter_labels[CHECKPOINTS_MAX];
+static int n_chapters;
+
 static int load_checkpoints(const char **names) {
     static char *text;
     static int n = -1;
@@ -480,6 +487,16 @@ static int load_checkpoints(const char **names) {
             text[size] = 0;
             for (char *line = strtok(text, "\r\n"); line && n < CHECKPOINTS_MAX; line = strtok(NULL, "\r\n")) {
                 char *name = line;
+                if (!strncmp(line, "chapter\t", 8) && n_chapters < CHECKPOINTS_MAX) {
+                    char *cp = line + 8, *tab = strchr(cp, '\t');
+                    if (tab) *tab = 0;
+                    if (*cp) {
+                        snprintf(chapter_label[n_chapters], sizeof chapter_label[0], "%d. %s", n_chapters + 1, cp);
+                        chapter_labels[n_chapters] = chapter_label[n_chapters];
+                        chapter_list[n_chapters++] = cp;
+                    }
+                    continue;
+                }
                 if (!strncmp(line, "checkpoint\t", 11)) name = line + 11;
                 else if (strchr(line, '\t')) continue;   // the other kinds of iostore.py's lines
                 char *tab = strchr(name, '\t');
@@ -487,7 +504,7 @@ static int load_checkpoints(const char **names) {
                 if (*name) list[n++] = name;
             }
         }
-        rt_log("menu: %d checkpoints from %s", n, path);
+        rt_log("menu: %d checkpoints and %d chapters from %s", n, n_chapters, path);
     }
     for (int i = 0; i < n; i++) names[i] = list[i];
     return n;
@@ -501,10 +518,19 @@ static bool load_zone(const char *name) {
 
 static void rows_checkpoint(ActionNote &note) {
     static const char *names[CHECKPOINTS_MAX];
+    static ActionNote chapter_note;
     int n = load_checkpoints(names);
     if (!n) {
         opt_text(UI_MENU_CHECKPOINT_NONE, false);
         return;
+    }
+    // the chapter starts first: the places worth testing, in the game's order
+    if (n_chapters) {
+        opt_choice_list("ORBITALS_TEST_CHAPTER", UI_MENU_CHAPTER, chapter_list, chapter_labels, n_chapters, UI_MENU_CHAPTER_DESC);
+        const char *ch = cfg_value("ORBITALS_TEST_CHAPTER");
+        if (opt_button("##chapter_set", UI_MENU_CHAPTER_SET, UI_MENU_CHECKPOINT_SET_DESC,
+                       action_value(chapter_note, UI_MENU_CHECKPOINT_SET_DONE)))
+            action_done(chapter_note, *ch && load_zone(ch));
     }
     opt_choice_list("ORBITALS_TEST_CHECKPOINT", UI_MENU_CHECKPOINT, names, names, n, UI_MENU_CHECKPOINT_DESC);
     const char *pick = cfg_value("ORBITALS_TEST_CHECKPOINT");
