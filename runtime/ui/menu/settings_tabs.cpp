@@ -452,8 +452,164 @@ static const char *action_value(const ActionNote &a, UiTextId done_text) {
 
 static void action_done(ActionNote &a, bool ok) { a = {plat_now_ns() + 3000000000ull, ok ? 1 : -1}; }
 
+// Testing: a zone of the game loaded from the menu, to look for shader defects without playing up to it. The zone is
+// written into the save as its checkpoint (sdk/fs/fs_host.c fs_save_set_checkpoint), then the presses that take the game
+// from play to the title screen and Continue are queued (the owner's recording of 30/11/2026, as tools/run/tour-sequence-
+// orbitals.txt of the earlier port had it: Pause, Quit, OK, title, Local play with both pads, Continue, the characters).
+// The names come from <game dir>/checkpoints.txt, which `iostore.py checkpoints romfs --exe ...` writes on the player's
+// machine (they are the game's: none in the repository); its "checkpoint" lines, or one name per line.
+#define CHECKPOINTS_MAX 512
+static const char *const zone_presses[] = {
+    "1 PLUS 6",
+    "128 DOWN 8",
+    "18 DOWN 8",
+    "144 A 6",
+    "154 A 12",
+    "238 A 14",
+    "p2 2 A 14",
+    "160 A 14",
+    "p2 2 A 14",
+    "296 A 10",
+    "p2 2 A 10",
+    "220 A 10",
+    "p2 2 A 10",
+    "240 LEFT 8",
+    "p2 2 RIGHT 8",
+    "30 A 10",
+    "p2 2 A 10",
+    "90 LEFT 8",
+    "p2 2 RIGHT 8",
+    "30 A 10",
+    "p2 2 A 10",
+    "90 LEFT 8",
+    "p2 2 RIGHT 8",
+    "30 A 10",
+    "p2 2 A 10",
+    "90 LEFT 8",
+    "p2 2 RIGHT 8",
+    "30 A 10",
+    "p2 2 A 10",
+    "90 LEFT 8",
+    "p2 2 RIGHT 8",
+    "30 A 10",
+    "p2 2 A 10",
+    "90 LEFT 8",
+    "p2 2 RIGHT 8",
+    "30 A 10",
+    "p2 2 A 10",
+    "90 LEFT 8",
+    "p2 2 RIGHT 8",
+    "30 A 10",
+    "p2 2 A 10",
+    "90 LEFT 8",
+    "p2 2 RIGHT 8",
+    "30 A 10",
+    "p2 2 A 10",
+    "90 LEFT 8",
+    "p2 2 RIGHT 8",
+    "30 A 10",
+    "p2 2 A 10",
+    "90 LEFT 8",
+    "p2 2 RIGHT 8",
+    "30 A 10",
+    "p2 2 A 10",
+    "90 LEFT 8",
+    "p2 2 RIGHT 8",
+    "30 A 10",
+    "p2 2 A 10",
+    "90 LEFT 8",
+    "p2 2 RIGHT 8",
+    "30 A 10",
+    "p2 2 A 10",
+    "90 LEFT 8",
+    "p2 2 RIGHT 8",
+    "30 A 10",
+    "p2 2 A 10",
+    "90 LEFT 8",
+    "p2 2 RIGHT 8",
+    "30 A 10",
+    "p2 2 A 10",
+};
+
+static int load_checkpoints(const char **names) {
+    static char *text;
+    static int n = -1;
+    static const char *list[CHECKPOINTS_MAX];
+    if (n < 0) {
+        n = 0;
+        char path[PLAT_PATH_MAX * 3];
+        snprintf(path, sizeof path, "%s/checkpoints.txt", cfg_game_dir());
+        uint64_t size = 0;
+        uint8_t *raw = plat_file_read(path, &size);
+        if (raw && size >= 2 && raw[0] == 0xff && raw[1] == 0xfe) {   // PowerShell's > writes UTF-16 LE: to ASCII
+            uint64_t k = 0;
+            for (uint64_t i = 2; i + 1 < size; i += 2) raw[k++] = raw[i + 1] ? '?' : raw[i];
+            size = k;
+        }
+        if (raw) {
+            text = (char *)realloc(raw, size + 1);
+            if (!text) text = (char *)raw;
+            text[size] = 0;
+            for (char *line = strtok(text, "\r\n"); line && n < CHECKPOINTS_MAX; line = strtok(NULL, "\r\n")) {
+                char *name = line;
+                if (!strncmp(line, "checkpoint\t", 11)) name = line + 11;
+                else if (strchr(line, '\t')) continue;   // the other kinds of iostore.py's lines
+                char *tab = strchr(name, '\t');
+                if (tab) *tab = 0;
+                if (*name) list[n++] = name;
+            }
+        }
+        rt_log("menu: %d checkpoints from %s", n, path);
+    }
+    for (int i = 0; i < n; i++) names[i] = list[i];
+    return n;
+}
+
+// The presses of the sequence, each "[p2 ]<ticks after the previous> <button> <hold>", queued together at their sums of
+// ticks from now (the game applies them in order at any frame rate, tour.py play). The first is a second away so the menu
+// is closed by then: an open menu takes the game's input.
+static bool queue_zone_presses(void) {
+    long total = 60;
+    for (const char *line : zone_presses) {
+        const char *rest = line;
+        const char *who = "";
+        if (!strncmp(rest, "p2 ", 3)) who = "p2 ", rest += 3;
+        char *after;
+        total += strtol(rest, &after, 10);
+        char buf[64];
+        snprintf(buf, sizeof buf, "%s%ld%s", who, total, after);
+        if (!input_script_inject(buf)) {
+            rt_log("menu: zone: press line '%s' refused", buf);
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool load_zone(const char *name) {
+    if (fs_save_set_checkpoint(name) <= 0) return false;
+    bool ok = queue_zone_presses();
+    rt_log("menu: zone %s %s", name, ok ? "written, Continue queued" : "written, the presses failed");
+    if (ok && menu_is_open()) menu_toggle();
+    return ok;
+}
+
+static void rows_checkpoint(ActionNote &note) {
+    static const char *names[CHECKPOINTS_MAX];
+    int n = load_checkpoints(names);
+    if (!n) {
+        opt_text(UI_MENU_CHECKPOINT_NONE, false);
+        return;
+    }
+    opt_choice_list("ORBITALS_TEST_CHECKPOINT", UI_MENU_CHECKPOINT, names, names, n, UI_MENU_CHECKPOINT_DESC);
+    const char *pick = cfg_value("ORBITALS_TEST_CHECKPOINT");
+    if (opt_button("##checkpoint_set", UI_MENU_CHECKPOINT_SET, UI_MENU_CHECKPOINT_SET_DESC,
+                   action_value(note, UI_MENU_CHECKPOINT_SET_DONE)))
+        action_done(note, *pick && load_zone(pick));
+}
+
 static void tab_advanced(float scale) {
-    static ActionNote copy_note, log_note;
+    static ActionNote copy_note, log_note, checkpoint_note;
     opt_begin("##advanced", scale);
     opt_text(UI_MENU_ADV_WARNING, true);
 
@@ -508,6 +664,7 @@ static void tab_advanced(float scale) {
         snprintf(rec_path, sizeof rec_path, "%s/input-record.txt", sysinfo_log_folder(dir, sizeof dir) ? dir : ".");
     }
     row_set_or_not("ORBITALS_INPUT_RECORD", UI_MENU_INPUT_RECORD, UI_MENU_INPUT_RECORD_DESC, rec_path);
+    rows_checkpoint(checkpoint_note);
     if (opt_button("##open_log", UI_MENU_OPEN_LOG, UI_MENU_OPEN_LOG_DESC, action_value(log_note, UI_MENU_OPEN_LOG))) {
         char dir[PLAT_PATH_MAX * 3];
         bool ok = sysinfo_log_folder(dir, sizeof dir) && plat_open_folder(dir);

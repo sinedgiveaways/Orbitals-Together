@@ -1299,6 +1299,34 @@ msgctxt "UI_MENU_INPUT_RECORD_DESC"
 msgid "Writes your inputs to a file for bug reports."
 msgstr "Пишет ваш ввод в файл для отчёта об ошибке."
 
+msgctxt "UI_MENU_CHECKPOINT"
+msgid "Zone to load"
+msgstr ""
+
+msgctxt "UI_MENU_CHECKPOINT_DESC"
+msgid ""
+"Every zone of the game, to test it without playing up to it. The list is read from "
+"checkpoints.txt in the game folder."
+msgstr ""
+
+msgctxt "UI_MENU_CHECKPOINT_NONE"
+msgid "No zone list: checkpoints.txt is missing from the game folder."
+msgstr ""
+
+msgctxt "UI_MENU_CHECKPOINT_SET"
+msgid "Load this zone"
+msgstr ""
+
+msgctxt "UI_MENU_CHECKPOINT_SET_DESC"
+msgid ""
+"Writes the zone into the save, closes this menu, goes back to the title screen and presses "
+"Continue by itself. Use it while playing, with both pads connected."
+msgstr ""
+
+msgctxt "UI_MENU_CHECKPOINT_SET_DONE"
+msgid "Loading..."
+msgstr ""
+
 msgctxt "UI_MENU_OPEN_LOG"
 msgid "Open log folder"
 msgstr "Открыть папку журналов"
