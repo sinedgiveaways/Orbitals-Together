@@ -24,6 +24,7 @@ extern "C" {
 #include "sysinfo.h"
 #include "ui/menu/menu.h"
 #include "ui_text.h"
+#include "zone.h"
 void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 }
 
@@ -452,84 +453,11 @@ static const char *action_value(const ActionNote &a, UiTextId done_text) {
 
 static void action_done(ActionNote &a, bool ok) { a = {plat_now_ns() + 3000000000ull, ok ? 1 : -1}; }
 
-// Testing: a zone of the game loaded from the menu, to look for shader defects without playing up to it. The zone is
-// written into the save as its checkpoint (sdk/fs/fs_host.c fs_save_set_checkpoint), then the presses that take the game
-// from play to the title screen and Continue are queued (the owner's recording of 30/11/2026, as tools/run/tour-sequence-
-// orbitals.txt of the earlier port had it: Pause, Quit, OK, title, Local play with both pads, Continue, the characters).
-// The names come from <game dir>/checkpoints.txt, which `tools/save/checkpoints.py romfs --exe ...` writes on the player's
-// machine (they are the game's: none in the repository); its "checkpoint" lines, or one name per line.
+// Testing: a zone of the game loaded straight away from the menu, to look for shader defects without playing up to it
+// (core/hacks/zone.c calls the game's LoadCheckpointWithTransition on the game thread). The names come from
+// <game dir>/checkpoints.txt, which `tools/save/checkpoints.py romfs --exe ...` writes on the player's machine (they are
+// the game's: none in the repository); its "checkpoint" lines, or one name per line.
 #define CHECKPOINTS_MAX 512
-static const char *const zone_presses[] = {
-    "1 PLUS 6",
-    "128 DOWN 8",
-    "18 DOWN 8",
-    "144 A 6",
-    "154 A 12",
-    "238 A 14",
-    "p2 2 A 14",
-    "160 A 14",
-    "p2 2 A 14",
-    "296 A 10",
-    "p2 2 A 10",
-    "220 A 10",
-    "p2 2 A 10",
-    "240 LEFT 8",
-    "p2 2 RIGHT 8",
-    "30 A 10",
-    "p2 2 A 10",
-    "90 LEFT 8",
-    "p2 2 RIGHT 8",
-    "30 A 10",
-    "p2 2 A 10",
-    "90 LEFT 8",
-    "p2 2 RIGHT 8",
-    "30 A 10",
-    "p2 2 A 10",
-    "90 LEFT 8",
-    "p2 2 RIGHT 8",
-    "30 A 10",
-    "p2 2 A 10",
-    "90 LEFT 8",
-    "p2 2 RIGHT 8",
-    "30 A 10",
-    "p2 2 A 10",
-    "90 LEFT 8",
-    "p2 2 RIGHT 8",
-    "30 A 10",
-    "p2 2 A 10",
-    "90 LEFT 8",
-    "p2 2 RIGHT 8",
-    "30 A 10",
-    "p2 2 A 10",
-    "90 LEFT 8",
-    "p2 2 RIGHT 8",
-    "30 A 10",
-    "p2 2 A 10",
-    "90 LEFT 8",
-    "p2 2 RIGHT 8",
-    "30 A 10",
-    "p2 2 A 10",
-    "90 LEFT 8",
-    "p2 2 RIGHT 8",
-    "30 A 10",
-    "p2 2 A 10",
-    "90 LEFT 8",
-    "p2 2 RIGHT 8",
-    "30 A 10",
-    "p2 2 A 10",
-    "90 LEFT 8",
-    "p2 2 RIGHT 8",
-    "30 A 10",
-    "p2 2 A 10",
-    "90 LEFT 8",
-    "p2 2 RIGHT 8",
-    "30 A 10",
-    "p2 2 A 10",
-    "90 LEFT 8",
-    "p2 2 RIGHT 8",
-    "30 A 10",
-    "p2 2 A 10",
-};
 
 static int load_checkpoints(const char **names) {
     static char *text;
@@ -565,32 +493,9 @@ static int load_checkpoints(const char **names) {
     return n;
 }
 
-// The presses of the sequence, each "[p2 ]<ticks after the previous> <button> <hold>", queued together at their sums of
-// ticks from now (the game applies them in order at any frame rate, tour.py play). The first is a second away so the menu
-// is closed by then: an open menu takes the game's input.
-static bool queue_zone_presses(void) {
-    long total = 60;
-    for (const char *line : zone_presses) {
-        const char *rest = line;
-        const char *who = "";
-        if (!strncmp(rest, "p2 ", 3)) who = "p2 ", rest += 3;
-        char *after;
-        total += strtol(rest, &after, 10);
-        char buf[64];
-        snprintf(buf, sizeof buf, "%s%ld%s", who, total, after);
-        if (!input_script_inject(buf)) {
-            rt_log("menu: zone: press line '%s' refused", buf);
-            return false;
-        }
-    }
-    return true;
-}
-
 static bool load_zone(const char *name) {
-    if (fs_save_set_checkpoint(name) <= 0) return false;
-    bool ok = queue_zone_presses();
-    rt_log("menu: zone %s %s", name, ok ? "written, Continue queued" : "written, the presses failed");
-    if (ok && menu_is_open()) menu_toggle();
+    bool ok = zone_request(name);
+    if (ok && menu_is_open()) menu_toggle();   // the game gets its input back
     return ok;
 }
 

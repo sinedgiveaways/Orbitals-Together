@@ -1327,9 +1327,7 @@ msgid "Load this zone"
 msgstr ""
 
 msgctxt "UI_MENU_CHECKPOINT_SET_DESC"
-msgid ""
-"Writes the zone into the save, closes this menu, goes back to the title screen and presses "
-"Continue by itself. Use it while playing, with both pads connected."
+msgid "Closes this menu and loads the chosen zone at once."
 msgstr ""
 
 msgctxt "UI_MENU_CHECKPOINT_SET_DONE"

@@ -18,6 +18,7 @@
 #include "host.h"
 #include "input.h"
 #include "ov.h"
+#include "zone.h"
 #include "platform/platform.h"
 #include "steam_rpt.h"
 #include "ui/menu/menu.h"
@@ -121,6 +122,7 @@ static void npad_states(Cpu *c, uint32_t want) {
         input_poll_player(player, &s.buttons, &s.lx, &s.ly, &s.rx, &s.ry);
     }
     *out = s;
+    zone_poll(c);   // a zone the menu asked for, on the game thread (core/hacks/zone.c); before x0 is set
     ret_x(c, 1);
 }
 static void ov_states_full_key(Cpu *c) { npad_states(c, STYLE_FULL_KEY); }
@@ -144,6 +146,7 @@ static void npad_state(Cpu *c, uint32_t want) {
         input_poll_player(player, &s.buttons, &s.lx, &s.ly, &s.rx, &s.ry);
     }
     *out = s;
+    zone_poll(c);   // a zone the menu asked for, on the game thread (core/hacks/zone.c)
 }
 static void ov_state_full_key(Cpu *c) { npad_state(c, STYLE_FULL_KEY); }
 static void ov_state_handheld(Cpu *c) { npad_state(c, STYLE_HANDHELD); }

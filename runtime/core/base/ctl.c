@@ -12,6 +12,7 @@
 //                        (after N), as ORBITALS_DUMP_FS and ORBITALS_DUMP_FS_AFTER; cs: the buffers of the dispatches by
 //                        those compute programs, as ORBITALS_DUMP_CS)
 //   checkpoint NAME      the save resumes at checkpoint NAME (fs_host.c fs_save_set_checkpoint): title screen, Continue
+//   zone NAME            the game loads checkpoint NAME now, without the menus (core/hacks/zone.c)
 //   flight               a flight dump around now (ORBITALS_FLIGHT=1), as F8
 //   press <ticks> <button> [hold]  /  press <ticks> LSTICK|RSTICK x y [hold]   input, <ticks> 60 Hz ticks from now
 //   tex ADDR             textures whose storage or pool-bound Vulkan image covers ADDR (0: every image larger than its storage)
@@ -32,6 +33,7 @@
 #include "cap.h"
 #include "flight.h"
 #include "fs.h"
+#include "zone.h"
 #include "gfx_wsys.h"
 #include "hacks.h"
 #include "host.h"
@@ -124,6 +126,8 @@ void ctl_run(char *line) {
     } else if (!strcmp(cmd, "checkpoint") && *arg) {
         rt_log("ctl: checkpoint %s %s at frame %llu", arg, fs_save_set_checkpoint(arg) > 0 ? "written" : "not written",
                (unsigned long long)frame);
+    } else if (!strcmp(cmd, "zone") && *arg) {
+        rt_log("ctl: zone %s %s at frame %llu", arg, zone_request(arg) ? "requested" : "refused", (unsigned long long)frame);
     } else if (!strcmp(cmd, "frame")) {
         rt_log("ctl: frame %llu", (unsigned long long)frame);
     } else if (!strcmp(cmd, "focus") && (*arg == '0' || *arg == '1')) {
