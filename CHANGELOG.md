@@ -5,6 +5,69 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.12] - 2026-12-08
+
+17 more of the game's shaders are translated (59 were not in 0.6.11, 42 are not now). **The first setup after this
+update translates and compiles all the shaders again** (20 minutes to over an hour): the shader translator changed.
+The game code does not build again.
+
+### Changes
+
+- The programs the setup reads from Unreal's shader libraries now get their own constants (`c[1]`) from the program's
+  control section, as the programs of the older packages already did. A `BRX`'s jump table is found in them, so the
+  `switch` on the program counter of 86 programs that hold one loses the labels no jump reaches (111 329 in all).
+- An instruction the translator does not know is skipped when control cannot reach it. The constants follow a
+  program's code and its `NOP` padding, and the decoder read them as instructions: a `FLO` with a predicate and an
+  `al2p` that were data refused 3 programs.
+- `ATOMG.CAS` (3 programs, also through the run-time search of the storage buffers), `SUATOM.EXCH` as
+  `imageAtomicExchange` (4), `STL` and `LDL` of 8 and 16 bits (1), and `TLD.AOFFI` without a lod or a sample index (1).
+  59 to 47.
+- The register forms of `SUATOM` and `SUST` (`suatom_reg_`, `sust_p_reg_`) take the surface handle from Rc, where the
+  translator read Rb, the data. With that, four forms the 5 programs that use them hold: an `IMAD` with a carry out
+  and an `IMAD.WIDE.X`, both only with `RZ` as a factor; `F2F.F16.F32`; and a handle spilled to local memory and
+  reloaded (`STL` then `LDL` at a constant address; one program spills about 5 800 slots), unless a later `STL` of the slot can
+  reach the load through a loop. 47 to 42.
+
+### Tested
+
+- 59 to 47, offline on the dump of all 23 432 of the game's programs, program by program: 12 more translate, none that
+  translated before is refused or changes reason, the 86 programs with a `BRX` differ only by removed labels and one
+  folded value (`attr * w * (1 / w)` is `attr`), and all 98 programs new or changed compile with glslang and pass
+  `spirv-val` for Vulkan 1.3.
+- 47 to 42, the same way: 5 more translate, no other GLSL changes, and the 5 compile and pass `spirv-val`.
+- Windows (07 and 08/12/2026), the CI builds of these two changes, RTX 4080: the setup translated everything again
+  with 47 and then 42 refused, and the game ran the usual trip without a visible fault and without an error in the log.
+- `ruff` passes, and the 110 tests that need no compiler pass.
+- Not seen on screen: of the 90 programs with a `BRX` whose jump table is now found, none was in the graphics
+  pipelines of that trip (954 programs); the 36 compute ones are not in the file that records them. The 5 programs of
+  the second step are compute programs, and the trip may not have run them.
+- Not run: another PC or GPU than the one above, a GPU without `sampleRateShading`, Linux, Proton and the Steam Deck
+  (the game is Windows-only).
+
+### Known issues
+
+- 42 of the game's shaders are not translated (the Game files page says how many). About 4 stop on something other than
+  a texture handle (2 global accesses without a storage buffer, `TXQ` of the texture type, `AST a[0x64]`, the layer
+  written by a vertex shader). About 25 take their handle from a buffer or from arithmetic, which a translator cannot follow
+  offline. The others hold one or two textures and floating-point values or zeros in the lanes
+  between, or a uniform handle: not followed yet.
+- 3 413 of the translated shaders (2 811 pixel shaders, 581 compute programs, 21 vertex shaders) are a `switch` on the
+  program counter rather than structured code. For 2 776 of them `flow.py` refuses, in 95 % of the cases because a
+  jump leaves the then-part of an `if` for its else-part, which ptxas's layout makes and the flags cannot express; 115
+  hold a `BRX` and 522 a `CALL` or `RET` that is not copied. They run. Whether a driver compiles them slowly is not
+  established (issue #25).
+- A shader that loads a texture handle under a uniform guard (`@UP4 ULDC`) and samples it without one takes that
+  texture also where the guard is false. Refusing it would also refuse 12 shaders that are right today, where a branch
+  keeps those lanes away; `tests/test_uldc_guard.py` pins it.
+- The load pause of the first minute is still about 1.35 s: Unreal's loader deserialises the packages and waits for
+  the blocks the game's Oodle decompresses on three worker threads. A native decoder (ooz) for those blocks was tried
+  (branch `feat/native-oodle`): 53 437 blocks identical, but the pause only 62 ms shorter, so it is not in.
+- On an AMD Radeon RX 6650 XT (issue #25), two pipelines never finish building, and the game runs at about 6 FPS with
+  its memory growing: one compute dispatch takes 72 ms and 16 passes of 1600x900 take 74 ms. Under study; the cause of
+  the two pipelines is not known.
+- The rare freeze "GameThread timed out waiting for RenderThread" of 0.6.0 is still there. If it happens, wait until
+  the game closes and attach `logs/orbitals.log`.
+
 ## [0.6.11] - 2026-12-07
 
 More of the game's shaders are translated (94 were not in 0.6.10, 59 are not now), and the load pause of the first
