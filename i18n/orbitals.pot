@@ -1259,7 +1259,7 @@ msgid "For debugging the game only. Loading a chapter here may corrupt your save
 msgstr ""
 
 msgctxt "UI_MENU_LEVEL_NONE"
-msgid "No chapter list: checkpoints.txt in the game folder has no chapter lines (tools/save/checkpoints.py writes them)."
+msgid "No chapter list: checkpoints.txt in the game folder has no chapter lines. The setup writes it: press Prepare again on the start screen."
 msgstr ""
 
 msgctxt "UI_MENU_LEVEL_LOAD_DESC"
