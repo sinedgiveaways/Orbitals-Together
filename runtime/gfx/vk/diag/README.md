@@ -5,7 +5,7 @@ Back end diagnostics and measurements: frame dump, GPU time per pass and the sub
 | File | What it is |
 |---|---|
 | `vk_timeline.c` | `ORBITALS_TRACE_TL=1` (measurement): each frame's submits on a single clock (game, replay, calibrated GPU, fence, waits), one line every 600 frames |
-| `vk_dump.c`, `vk_dump_internal.h` | `ORBITALS_DUMP=<frame>`: dumps a frame to PNG (RenderDoc does not capture this back end): passes, draws and dispatches; the header is what the parts share |
+| `vk_dump.c`, `vk_dump_internal.h` | `ORBITALS_DUMP=<frame>`: dumps a frame to PNG (RenderDoc does not capture this back end): passes, draws and dispatches; `vk_dump_rearm_inputs` (the diagnostic mode's Ctrl+F9) also copies the 2D textures a chosen fragment shader samples, as it reads them; the header is what the parts share |
 | `vk_dump_img.c` | Part of the dump: formats, copy of each image to a buffer and its PNGs |
 | `vk_dump_buf.c` | Part of the dump: `ORBITALS_DUMP_BUF`, a buffer range after each pass |
 | `vk_dump_draws.c` | Part of the dump: `ORBITALS_DUMP_DRAWS=<from>-<to>` (or an fs hash) copies the first colour target after every draw of passes in the range, splitting and resuming rendering for valid snapshots; `ORBITALS_DUMP_DRAWS_RECT=x,y,w,h` only a rectangle of it |

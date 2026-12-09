@@ -24,6 +24,7 @@
 #include "cfg.h"
 #include "fs.h"
 #include "host.h"
+#include "nvn_api.h"
 #include "pack.h"
 #include "ov.h"
 #include "romfs_path.h"
@@ -52,6 +53,17 @@ static uint32_t handle_ovl[NH];      // overlay slot + 1 of an open handle, 0 = 
 static PlatFile *handle_file[NH];    // the handle's open file: an overlay's, a loose file's or the shared package
 static uint64_t handle_base[NH];     // where the file starts in handle_file (a package's raw file), else 0
 static uint8_t *handle_mem[NH];      // a .nup zstd file, decompressed at open (handle_file NULL)
+// A Bink movie's handle (.bk2: the game's cutscenes and logos, decoded by its own code): when it opened and the bytes
+// read through it, logged at its close. Chapter 8 sometimes starts without its cutscene and with no scenery (owner,
+// 09/12/2026, from the game's menu and the F1 menu alike, now and then): nothing in the log said whether the game opened
+// the movie, so whether it never asked for it or could not play it was unknown. A few lines a chapter.
+static int64_t movie_t0[NH];         // 0: not a movie
+static uint64_t movie_read[NH];
+
+static int is_movie(const char *p) {
+    size_t n = p ? strlen(p) : 0;
+    return n > 4 && (!strcmp(p + n - 4, ".bk2") || !strcmp(p + n - 4, ".BK2"));
+}
 static Pack *package;                // the RomFS is a packed dump; its rows are package_rows, in index order
 static const PackEntry *package_rows;
 static Overlay *overlays;            // sorted by RomFS index after overlay_init
@@ -668,7 +680,12 @@ uint32_t romfs_open(uint64_t *out, const char *path, int mode) {
     const char *p = romfs_path_relative(mount_name, path);
     if (!p) return FS_R_PATH_NOT_FOUND;
     uint64_t i = file_index(p);
-    if (i == UINT64_MAX) return FS_R_PATH_NOT_FOUND;
+    int movie = is_movie(p);
+    uint64_t frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
+    if (i == UINT64_MAX) {
+        if (movie) rt_log("movie: %s not in the RomFS (frame %llu)", p, (unsigned long long)frame);
+        return FS_R_PATH_NOT_FOUND;
+    }
     uint32_t ov = overlay_slot(i);
     PlatFile *f = NULL;
     uint64_t base = 0;
@@ -693,8 +710,10 @@ uint32_t romfs_open(uint64_t *out, const char *path, int mode) {
             handle_file[j] = f;
             handle_base[j] = base;
             handle_mem[j] = mem;
+            movie_t0[j] = movie ? (int64_t)plat_now_ns() : 0, movie_read[j] = 0;
             *out = ROMFS_HANDLE_BASE + j;
             plat_mutex_unlock(&lock);
+            if (movie) rt_log("movie: %s opened (handle %u, frame %llu)", p, j, (unsigned long long)frame);
             return 0;
         }
     plat_mutex_unlock(&lock);
@@ -718,6 +737,11 @@ static int handle_source(uint64_t h, PlatFile **f, uint64_t *base, uint8_t **mem
     return 1;
 }
 
+static void movie_note_read(uint64_t h, uint64_t n) {
+    uint64_t j = h - ROMFS_HANDLE_BASE;
+    if (j < NH && movie_t0[j]) __atomic_fetch_add(&movie_read[j], n, __ATOMIC_RELAXED);
+}
+
 uint32_t romfs_read(uint64_t *out, uint64_t h, int64_t offset, void *buffer, uint64_t size) {
     PlatFile *f;
     uint64_t fsize, base;
@@ -729,6 +753,7 @@ uint32_t romfs_read(uint64_t *out, uint64_t h, int64_t offset, void *buffer, uin
         mem_thaw((uintptr_t)buffer, n);
         memcpy(buffer, mem + offset, n);
         *out = n;
+        movie_note_read(h, n);
         return 0;
     }
     if (!f) {   // a .nx row: only the blocks this range touches are read and decoded
@@ -737,6 +762,7 @@ uint32_t romfs_read(uint64_t *out, uint64_t h, int64_t offset, void *buffer, uin
         if (!pack_read_at(package, &package_rows[i], (uint64_t)offset, buffer, n))
             rt_fatal("RomFS: read of %s at %#llx failed (see the log)", package_rows[i].name, (unsigned long long)offset);
         *out = n;
+        movie_note_read(h, n);
         return 0;
     }
     while (done < n) {
@@ -746,6 +772,7 @@ uint32_t romfs_read(uint64_t *out, uint64_t h, int64_t offset, void *buffer, uin
         done += (uint64_t)r;
     }
     *out = done;
+    movie_note_read(h, done);
     return 0;
 }
 
@@ -765,6 +792,14 @@ void romfs_close(uint64_t h) {
     if (!handle_source(h, &f, &base, &mem, &size))
         rt_fatal("RomFS: close of invalid file handle %#llx", (unsigned long long)h);
     uint64_t j = h - ROMFS_HANDLE_BASE;
+    if (movie_t0[j]) {
+        uint64_t i = handles[j] - 1;
+        rt_log("movie: handle %u (%s) closed after %.1f s, %.2f of %.2f MB read (frame %llu)", (unsigned)j,
+               i < file_count ? entry_name(entry(i)) : "added file", (plat_now_ns() - movie_t0[j]) / 1e9,
+               __atomic_load_n(&movie_read[j], __ATOMIC_RELAXED) / 1048576.0, size / 1048576.0,
+               (unsigned long long)__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED));
+        movie_t0[j] = 0;
+    }
     plat_mutex_lock(&lock);
     PlatFile *of = handle_file[j];   // an overlay's, a loose RomFS file's or the shared package
     int shared = !handle_ovl[j] && package;
