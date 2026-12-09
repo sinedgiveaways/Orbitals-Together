@@ -252,7 +252,7 @@ def main() -> None:
         if data[:4] == b"FSHA":
             try:
                 found = list(bnsh_stages(data[4:]))
-            except ValueError, struct.error:
+            except (ValueError, struct.error):
                 continue
         elif data[:4] == b"BAHS":
             found = sharcb_stages(data)
