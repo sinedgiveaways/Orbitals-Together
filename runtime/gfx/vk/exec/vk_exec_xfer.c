@@ -40,6 +40,7 @@
 
 #include "cfg.h"
 #include "host.h"
+#include "capture.h"
 #include "nvn_api.h"
 #include "nvn_tex.h"
 #include "tex.h"
@@ -296,7 +297,7 @@ static uint64_t oq_bias(void) { return oq_mode() == 1 || (oq_mode() == 3 && rt_a
 
 // ORBITALS_OCCLUSION=log, on the completion thread only
 #define OQ_ADDRS 8192
-static struct { uint64_t addr; uint8_t nonzero; } oq_last[OQ_ADDRS];   // the previous value at each report address
+static struct { uint64_t addr, count; uint8_t nonzero; } oq_last[OQ_ADDRS];   // the previous value at each report address
 static struct { uint64_t reports, zero, flips, lost, unavail, empty, delay_ns, delay_max, t0, full0; } oq_st;
 
 static void oq_note(const OqSegment *s, uint64_t count, uint32_t unavail) {
@@ -311,8 +312,16 @@ static void oq_note(const OqSegment *s, uint64_t count, uint32_t unavail) {
     if (!count) {
         oq_st.zero++;
         if (seen && oq_last[h].nonzero) oq_st.flips++;
+        // Diagnostic build: a box that covered 20 000 samples or more reads 0 the next time, the way a floor or a sky
+        // vanishes; such a frame happens too rarely to press F9 at it (owner, 09/12/2026), so it takes a capture itself
+        if (seen && oq_last[h].count >= 20000) {
+            char why[96];
+            snprintf(why, sizeof why, "occlusion box %#llx: %llu samples, then 0", (unsigned long long)s->addr,
+                     (unsigned long long)oq_last[h].count);
+            capture_auto(why);
+        }
     }
-    if (k <= 32) oq_last[h].addr = s->addr, oq_last[h].nonzero = count != 0;
+    if (k <= 32) oq_last[h].addr = s->addr, oq_last[h].nonzero = count != 0, oq_last[h].count = count;
     if (now - oq_st.t0 < 10000000000ull) return;
     uint64_t full = __atomic_load_n(&oq_full, __ATOMIC_RELAXED);
     rt_log("vk: occlusion (%s), last %.1f s: %llu reports, %llu read 0 (%llu after a non-zero one at the same address), "

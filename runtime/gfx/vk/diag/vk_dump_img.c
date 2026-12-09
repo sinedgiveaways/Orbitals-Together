@@ -171,7 +171,9 @@ static uint8_t u8(float x) { return x > 0 ? x < 1 ? (uint8_t)(x * 255.f + .5f) :
 static void write_images(const Job *j) {
     // A BC texture's blocks (vk_dump.c block_format, "_blocks"): the PNG scales the 32-bit words to 8 bits, which loses
     // the endpoints; the raw blocks go beside it so a script decodes the texture exactly (striped asteroid, 03/12/2026)
-    if (strstr(j->name, "_blocks")) {
+    // Depth too: its PNG maps [min, max] to 8 bits, too coarse to test the occlusion boxes' depth against (reverse Z
+    // keeps the scene in 0-0.03, 09/12/2026)
+    if (strstr(j->name, "_blocks") || mode_of(j->f) == M_DEPTH) {
         char raw[600];
         snprintf(raw, sizeof raw, "%s/%s.bin", dump_dir, j->name);
         FILE *rf = fopen(raw, "wb");

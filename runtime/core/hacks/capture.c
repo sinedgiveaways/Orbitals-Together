@@ -107,3 +107,20 @@ void capture_take(void) {
     snprintf(msg, sizeof msg, "Capture %d", n);
     menu_notice(msg, 3);
 }
+
+// Diagnostic build: captures the frame where something rare happened (vk_exec_xfer.c: a big occlusion box reading 0),
+// logged with why; at most 6 a run, 20 s apart, so the dumps do not pile up
+void capture_auto(const char *why) {
+    static volatile int32_t n;
+    static uint64_t last_ns;
+    static PlatMutex lock = PLAT_MUTEX_INIT;
+    uint64_t now = plat_now_ns();
+    plat_mutex_lock(&lock);
+    int go = n < 6 && (!last_ns || now - last_ns > 20000000000ull);
+    if (go) n++, last_ns = now;
+    plat_mutex_unlock(&lock);
+    if (!go) return;
+    rt_log("capture: automatic, %s", why);
+    capture_take();
+}
+
