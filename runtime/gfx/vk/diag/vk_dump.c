@@ -594,6 +594,70 @@ static void emit_cs_buf(uint64_t addr, uint64_t bytes, const char *tag, void *ar
     if (why) fprintf(passes_f, "    dispatch buffer %s skipped: %s\n", name, why);
 }
 
+// The occlusion boxes of the dump frame (no fragment stage, no colour or depth written, the depth test on): each draw's
+// indices and the positions they name, read from guest memory, to oqdraws.txt; with the view's uniform rows (passes.txt
+// prints the uniform blocks of the boxes' draws) and the depth the boxes were tested against (the first box pass of each
+// view keeps its depth, raw beside the PNG), a box can be projected offline. "pass P draw D" pairs with occlusion.txt's
+// "pass P draws D" report (vk_exec_xfer.c). Chapter 12 (09/12/2026): the left view lost walls the right view drew, with
+// about 1 600 boxes in the left view, 95 % reading 0, against 300 in the right; whether those zeros were right was the
+// question this answers (the diagnostic branch's 9th to 13th builds, ported).
+static struct { int on, pass, draw; uint64_t vb, vbsize; uint32_t stride, off, fmt; } oqd;
+static int pass_oq, oq_view_copied[2];   // pass_oq: the open pass drew a box; 1 + (its viewport's x > 0)
+
+void vk_dump_oq_args(const char *kind, int64_t count, int64_t base, uint64_t ibuf, uint32_t isize) {
+    if (!oqd.on) return;
+    plat_mutex_lock(&rec_lock);
+    oqd.on = 0;
+    char path[440];
+    snprintf(path, sizeof path, "%s/oqdraws.txt", dump_dir);
+    FILE *f = fopen(path, "a");
+    if (f) {
+        fprintf(f, "pass %04d draw %d %s count %lld base %lld fmt %#x stride %u vb %#llx+%#llx ibuf %#llx/%u:", oqd.pass,
+                oqd.draw, kind, (long long)count, (long long)base, oqd.fmt, oqd.stride, (unsigned long long)oqd.vb,
+                (unsigned long long)oqd.vbsize, (unsigned long long)ibuf, isize);
+        VkMemSpan m;
+        uint32_t seen[64];
+        int nseen = 0;
+        for (int64_t i = 0; i < count && i < 64; i++) {
+            uint32_t idx = (uint32_t)i;
+            if (ibuf && isize) {
+                if (!vk_mem_resolve(ibuf + (uint64_t)i * isize, isize, &m)) break;
+                const uint8_t *q = (const uint8_t *)(uintptr_t)(ibuf + (uint64_t)i * isize);
+                idx = isize == 1 ? q[0] : isize == 2 ? (uint32_t)(q[0] | q[1] << 8)
+                                                     : (uint32_t)(q[0] | q[1] << 8 | q[2] << 16 | (uint32_t)q[3] << 24);
+            }
+            fprintf(f, " %u", idx);
+            int k = 0;
+            while (k < nseen && seen[k] != idx) k++;
+            if (k == nseen && nseen < 64) seen[nseen++] = idx;
+        }
+        fprintf(f, " | v:");
+        for (int k = 0; k < nseen && k < 16; k++) {
+            uint64_t a = oqd.vb + ((uint64_t)((int64_t)seen[k] + base)) * oqd.stride + oqd.off;
+            if (!oqd.vb || !vk_mem_resolve(a, 12, &m)) {
+                fprintf(f, " %u:-", seen[k]);
+                continue;
+            }
+            const float *v = (const float *)(uintptr_t)a;
+            fprintf(f, " %u:(%g %g %g)", seen[k], v[0], v[1], v[2]);
+        }
+        fprintf(f, "\n");
+        fclose(f);
+    }
+    plat_mutex_unlock(&rec_lock);
+}
+
+// occlusion.txt (vk_exec_xfer.c oq_segment): 1 while the dump frame is recorded, with the number of the pass being
+// recorded (the next one when none is open), its draws so far and the dump's folder.
+int vk_dump_where(int *pass, int *draws, char *dir, size_t n) {
+    if (!vk_dump_armed) return 0;
+    plat_mutex_lock(&rec_lock);
+    int on = passes_f && active() && frame_now() == dump_frame;
+    if (on) *pass = seq, *draws = pass_draws, snprintf(dir, n, "%s", dump_dir);
+    plat_mutex_unlock(&rec_lock);
+    return on;
+}
+
 void vk_dump_draw(VkExec *ex, const VkPipeState *s, VkPipeline p, const VkPipeInfo *info) {
     plat_mutex_lock(&rec_lock);
     trace_ubo(ex, s);
@@ -601,6 +665,15 @@ void vk_dump_draw(VkExec *ex, const VkPipeState *s, VkPipeline p, const VkPipeIn
     draws_select(ex, s, seq);
     if (draws_pending()) note_draw_buffers(ex, info);
     pass_draws++;
+    int box = !s->fs && !vk_pipeline_target_wmask(s, 0) && s->ds.dt && !s->ds.dw && frame_now() == dump_frame;
+    if (box) {
+        va_st a0;
+        memcpy(&a0, &ex->pipe.vattr[0], sizeof a0);
+        const NVNbufferRange *vb = a0.fmt && a0.stream < 16 ? &ex->vbuf[a0.stream] : NULL;
+        oqd = (typeof(oqd)){1, seq, pass_draws, vb ? vb->address : 0, vb ? vb->size : 0,
+                            a0.stream < 16 ? ex->pipe.vstream[a0.stream].stride : 0, a0.offset, a0.fmt};
+        if (!pass_oq) pass_oq = 1 + (ex->vp[0][0] > 0);
+    }
     if (nwant_fs && s->fs && (!fs_hit || focus_inputs)) {
         uint64_t fh = shader_hash(s->fs);
         int hit = 0;
@@ -646,7 +719,10 @@ void vk_dump_draw(VkExec *ex, const VkPipeState *s, VkPipeline p, const VkPipeIn
            a.stream, a.stream < 16 ? ex->pipe.vstream[a.stream].stride : 0, a.stream < 16 ? ex->pipe.vstream[a.stream].divisor : 0,
            vb ? (unsigned long long)vb->address : 0ull, vb ? (unsigned long long)vb->size : 0ull);
     }
+    int du = dump_ubo;
+    if (box) dump_ubo = 1;   // the boxes' view rows, to project them offline (oqdraws.txt)
     describe_bindings(&b, ex, info);
+    dump_ubo = du;
     ents[nents++] = (Ent){p, th, 1, b.s};
 out:
     plat_mutex_unlock(&rec_lock);
@@ -765,7 +841,12 @@ void vk_dump_pass_end(VkExec *ex) {
     if (!active()) goto out;
     int n = seq++;
     uint64_t sig = targets_sig(ex);
-    pass_decide(skip_runs && sig == last_targets, fs_hit);
+    // The first box pass of each view keeps its depth, though its targets are the previous pass's: it is the depth the
+    // boxes were tested against
+    int keep_oq = pass_oq && !oq_view_copied[pass_oq - 1];
+    if (keep_oq) oq_view_copied[pass_oq - 1] = 1;
+    pass_oq = 0;
+    pass_decide(skip_runs && sig == last_targets && !keep_oq, fs_hit);
     fs_hit = 0;
     last_targets = sig;
     pass_skip = draws_pass_end(sig, pass_skip);
@@ -1087,6 +1168,7 @@ static int dump_rearm(const char *d, int ubo, int luts, int log_n, int from, int
     int busy = passes_f != NULL;
     if (!busy) {
         focus_inputs = inputs_of_fs && fs && *fs, focus_done = ninputs = 0;
+        pass_oq = oq_view_copied[0] = oq_view_copied[1] = 0, oqd.on = 0;
         if (from < 0 || to < from) from = 0, to = -1;
         pass_from = from, pass_to = to, skip_runs = runs;
         set_want_fs(fs);

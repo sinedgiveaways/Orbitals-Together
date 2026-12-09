@@ -174,7 +174,15 @@ static uint32_t oq_nseg, oq_capseg;
 static int oq_lost;                      // replay: the segment missed a draw (ring full)
 static uint64_t oq_count;                // completion thread: samples since the last reset
 
-typedef struct { uint64_t addr; int reset, lost; uint32_t n; uint32_t q[]; } OqSegment;
+static uint64_t oq_full;                 // draws the full ring left uncounted (ORBITALS_OCCLUSION=log)
+// replay: where the segment's first query began (its view, its pass and draw in a dump frame). A report can come a
+// few boxes later, in the next pass, as the game's do (owner's dump, 09/12/2026: the last 4 reports of the right view's
+// box passes in the left view's first one): labelled at the report, they took the next pass's view.
+static int oq_seg_set, oq_seg_view, oq_seg_pass, oq_seg_draws;
+
+// view: 1 when the pass's viewport starts right of x = 0 (split screen's right view); dir: the dump's folder when the
+// segment closed in the dump frame (occlusion.txt), else NULL; pass, draws: where in it (vk_dump_where)
+typedef struct { uint64_t addr; int reset, lost, view, pass, draws; char *dir; uint32_t n; uint32_t q[]; } OqSegment;
 
 static int oq_ready(void) {
     if (oq_state) return oq_state > 0;
@@ -219,11 +227,17 @@ void vk_exec_oq_draw(VkExec *ex) {
     uint32_t q = oq_next % OQ_N;
     if (__atomic_load_n(&oq_busy[q], __ATOMIC_ACQUIRE)) {
         warn_once(W_QUERY, "occlusion query ring full: draws left uncounted");
+        __atomic_fetch_add(&oq_full, 1, __ATOMIC_RELAXED);
         oq_lost = 1;
         return;
     }
     oq_busy[q] = 1;
     oq_next++;
+    if (!oq_seg_set) {
+        oq_seg_set = 1, oq_seg_view = ex->vp[0][0] > 0, oq_seg_pass = -1;
+        char dir[8];
+        if (vk_dump_armed && !vk_dump_where(&oq_seg_pass, &oq_seg_draws, dir, sizeof dir)) oq_seg_pass = -1;
+    }
     vkCmdBeginQuery(ex->cb, oq_pool, q, oq_flags);
     ex->recorded++;
     oq_open = (int)q;
@@ -245,20 +259,60 @@ void vk_exec_xfer_shutdown(void) {
 // so whatever a query tested counts as visible, by a reset (the count) or by two reports (their difference) alike. The
 // ship's smoke and flames vanished for 2-4 frames twice a second with their instance counts steady (logs72, IND_READ=1,
 // 26/11/2026): whether the game's occlusion culling hides them on those frames.
-static uint64_t oq_bias(void) {
-    static int on = -1;
-    if (on < 0) {
+// ORBITALS_OCCLUSION=log (diagnosis): the counts as usual, and every 10 s a line per view (split screen's left and right,
+// by the viewport's x) on the reports written: how many read 0, how many of those followed a non-zero one at the same
+// address; and the segments the full ring left a draw out of, the queries unavailable after their fence. Chapter 12
+// (09/12/2026): the left view lost walls while about 95 % of its reports read 0 and the right view's far fewer.
+static int oq_mode(void) {   // 0 off, 1 visible, 2 log
+    static int mode = -1;
+    if (mode < 0) {
         const char *e = cfg_get("ORBITALS_OCCLUSION");
-        on = e && !strcmp(e, "visible");
-        if (on) rt_log("vk: samples-passed reports count 1024 samples more: every occlusion query passes (ORBITALS_OCCLUSION=visible)");
+        mode = e && !strcmp(e, "visible") ? 1 : e && !strcmp(e, "log") ? 2 : 0;
+        if (mode == 1) rt_log("vk: samples-passed reports count 1024 samples more: every occlusion query passes (ORBITALS_OCCLUSION=visible)");
+        if (mode == 2) rt_log("vk: occlusion counts per view logged every 10 s (ORBITALS_OCCLUSION=log)");
     }
-    return on ? 1024 : 0;
+    return mode;
+}
+static uint64_t oq_bias(void) { return oq_mode() == 1 ? 1024 : 0; }
+
+// ORBITALS_OCCLUSION=log, completion thread only
+#define OQ_ADDRS 8192
+static struct { uint64_t addr; uint8_t nonzero; } oq_last[OQ_ADDRS];   // the previous value at each report address
+static struct { uint64_t reports[2], zero[2], flips[2], lost, unavail, t0, full0; } oq_st;
+
+static void oq_note(const OqSegment *s, uint64_t count, uint32_t unavail) {
+    uint64_t now = plat_now_ns();
+    int v = s->view;
+    if (!oq_st.t0) oq_st.t0 = now, oq_st.full0 = __atomic_load_n(&oq_full, __ATOMIC_RELAXED);
+    oq_st.reports[v]++, oq_st.lost += (uint64_t)s->lost, oq_st.unavail += unavail;
+    uint32_t h = (uint32_t)((s->addr >> 4) * 0x9E3779B97F4A7C15ull >> 51), k = 0;
+    while (oq_last[h].addr && oq_last[h].addr != s->addr && k++ < 32) h = (h + 1) & (OQ_ADDRS - 1);
+    int seen = oq_last[h].addr == s->addr;
+    if (!count) {
+        oq_st.zero[v]++;
+        if (seen && oq_last[h].nonzero) oq_st.flips[v]++;
+    }
+    if (k <= 32) oq_last[h].addr = s->addr, oq_last[h].nonzero = count != 0;
+    if (now - oq_st.t0 < 10000000000ull) return;
+    uint64_t full = __atomic_load_n(&oq_full, __ATOMIC_RELAXED);
+    rt_log("vk: occlusion, last %.1f s: left view (or full screen) %llu reports, %llu read 0 (%llu after a non-zero one); "
+           "right view %llu reports, %llu read 0 (%llu after a non-zero one); %llu segments missing a draw (ring full: "
+           "%llu draws uncounted), %llu queries unavailable after their fence",
+           (now - oq_st.t0) / 1e9, (unsigned long long)oq_st.reports[0], (unsigned long long)oq_st.zero[0],
+           (unsigned long long)oq_st.flips[0], (unsigned long long)oq_st.reports[1], (unsigned long long)oq_st.zero[1],
+           (unsigned long long)oq_st.flips[1], (unsigned long long)oq_st.lost, (unsigned long long)(full - oq_st.full0),
+           (unsigned long long)oq_st.unavail);
+    memset(&oq_st, 0, sizeof oq_st);
 }
 
 static void oq_cb(void *arg) {
     OqSegment *s = arg;
     VkDevice dev = vk_ctx()->device;
     uint64_t sum = 0, v[64 * 2];
+    uint32_t unavail = 0;
+    char vals[400];   // occlusion.txt: the first queries' values
+    size_t nv = 0;
+    vals[0] = 0;
     for (uint32_t i = 0; i < s->n;) {
         uint32_t j = i + 1;
         while (j < s->n && j - i < 64 && s->q[j] == s->q[j - 1] + 1) j++;
@@ -269,9 +323,13 @@ static void oq_cb(void *arg) {
         if (r != VK_SUCCESS && r != VK_NOT_READY) rt_fatal("vk: occlusion query results failed (%d)", (int)r);
         vkResetQueryPool(dev, oq_pool, s->q[i], j - i);
         for (uint32_t k = i; k < j; k++) {
+            if (s->dir && nv < sizeof vals - 24)
+                nv += (size_t)snprintf(vals + nv, sizeof vals - nv, v[2 * (k - i) + 1] ? " %llu" : " n/a",
+                                       (unsigned long long)v[2 * (k - i)]);
             if (v[2 * (k - i) + 1]) sum += v[2 * (k - i)];
             else {
                 sum += 1;
+                unavail++;
                 LOG_ONCE("vk: occlusion query slot %u not available after its fence, counted as visible", s->q[k]);
             }
             __atomic_store_n(&oq_busy[s->q[k]], 0, __ATOMIC_RELEASE);
@@ -283,6 +341,20 @@ static void oq_cb(void *arg) {
         oq_count += sum + oq_bias();
         if (s->lost && !oq_count) oq_count = 1;
         if (s->addr) write_counter(s->addr, oq_count);
+        if (s->addr && oq_mode() == 2) oq_note(s, oq_count, unavail);
+    }
+    if (s->dir) {   // the dump frame's occlusion.txt; completion thread only: nothing else writes the file
+        char path[440];
+        snprintf(path, sizeof path, "%s/occlusion.txt", s->dir);
+        FILE *f = fopen(path, "a");
+        if (f) {
+            fprintf(f, "pass %04d draws %d view %s: %s addr %#llx, %u queries, samples %llu, count %llu%s%s:%s\n", s->pass,
+                    s->draws, s->view ? "right" : "left", s->reset ? "reset" : "report", (unsigned long long)s->addr, s->n,
+                    (unsigned long long)sum, (unsigned long long)oq_count, s->lost ? ", ring full" : "",
+                    unavail ? ", unavailable" : "", vals);
+            fclose(f);
+        }
+        free(s->dir);
     }
     free(s);
 }
@@ -293,6 +365,11 @@ static void oq_segment(VkExec *ex, uint64_t addr, int reset) {
     OqSegment *s = malloc(sizeof *s + sizeof *s->q * oq_nseg);
     if (!s) rt_fatal("vk: out of memory");
     s->addr = addr, s->reset = reset, s->lost = oq_lost, s->n = oq_nseg;
+    char dir[400];
+    s->dir = vk_dump_armed && vk_dump_where(&s->pass, &s->draws, dir, sizeof dir) ? strdup(dir) : NULL;
+    s->view = oq_seg_set ? oq_seg_view : ex->vp[0][0] > 0;
+    if (oq_seg_set && oq_seg_pass >= 0) s->pass = oq_seg_pass, s->draws = oq_seg_draws;
+    oq_seg_set = 0;
     memcpy(s->q, oq_seg, sizeof *s->q * oq_nseg);
     oq_nseg = 0, oq_lost = 0;
     vk_completion_add(ex->fence, oq_cb, s);

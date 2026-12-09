@@ -2,7 +2,9 @@
 // demand for players who test the game. Off by default: nothing here runs, and F9 does nothing.
 //
 // What it turns on (each one left as the player set it when the player set it): the perf trace, the log of programs
-// without SPIR-V and the flight recorder (frame counters, a dump after a frame over 150 ms, no thumbnails). Its keys,
+// without SPIR-V, the flight recorder (frame counters, a dump after a frame over 150 ms, no thumbnails) and the occlusion
+// reports per view every 10 s. A Vulkan dump also writes occlusion.txt (each report of the frame, its view and values)
+// and oqdraws.txt (the occlusion boxes' corners), with the boxes' uniform rows and the depth they were tested against. Its keys,
 // in the game window (menu_sdl.cpp):
 //   F9               screenshot, the flight recorder's recent frames, every guest thread's wait and call chain (the
 //                    host function each one is in, and what the submission side is doing: kernel_diag.c)
@@ -69,8 +71,10 @@ void diag_defaults(void) {
     on = cfg_bool("ORBITALS_DIAGNOSTIC");   // 1: the traces and F9 captures of a bug report (this file's header)
     if (!on) return;
     // Frame counters only in the flight recorder: the GPU readback of a whole picture is F9's.
+    // OCCLUSION=log: the occlusion reports per view every 10 s (vk_exec_xfer.c), for the chapter 12 scenery missing in
+    // one view now and then; a player's "visible" stays.
     static const char *const def[][2] = {{"TRACE", "perf"}, {"TRACE_REFUSED", "1"}, {"FLIGHT", "1"},
-                                         {"FLIGHT_SPIKE_MS", "150"}, {"FLIGHT_THUMBS", "0"}};
+                                         {"FLIGHT_SPIKE_MS", "150"}, {"FLIGHT_THUMBS", "0"}, {"OCCLUSION", "log"}};
     for (unsigned i = 0; i < sizeof def / sizeof *def; i++) set_default(def[i][0], def[i][1]);
     session_dir();
     char p[400];

@@ -10,7 +10,8 @@ In the zip:
     logs/            logs/orbitals*.log (this run's and the earlier ones) and logs/setup.log, the last 25 MiB of each
     orbitals.ini, setup-state.json, recomplauncher.json, spirv/failed-setup.tsv     when they exist
     captures/<date-time>/   the latest session of the diagnostic mode (ORBITALS_DIAGNOSTIC, runtime/core/diag/capture.c):
-                     its index, flight-recorder tables, the text files of its Vulkan dumps (passes.txt, images.txt)
+                     its index, flight-recorder tables, the text files of its Vulkan dumps (passes.txt, images.txt,
+                     occlusion.txt, oqdraws.txt)
                      and its screenshots, the copies at most 1280 wide (cap-N-small.png) before the full ones, at most
                      20 MiB. Not the dumps' images and buffers: those are the game's textures and
                      shaders, sent privately when a developer asks for them.
@@ -42,7 +43,12 @@ from pathlib import Path
 TAIL = 25 * 1024 * 1024  # a log longer than this keeps its last 25 MiB
 KEEP = 5  # the diagnostic zips kept in the folder
 CAPTURE_LIMIT = 20 * 1024 * 1024  # under GitHub's 25 MiB attachment limit, with the logs compressed beside them
-CAPTURE_TEXT = ("passes.txt", "images.txt")  # of each dump-N/: what each pass drew and bound, no pixels
+CAPTURE_TEXT = (
+    "passes.txt",
+    "images.txt",
+    "occlusion.txt",
+    "oqdraws.txt",
+)  # of each dump-N/: what each pass drew and bound, no pixels
 TEXT_FILES = ["orbitals.ini", "setup-state.json", "recomplauncher.json", "spirv/failed-setup.tsv"]
 # What the setup leaves (tools/prepare/prepare.py): present or not, and their size. Never their content.
 LEFT = [

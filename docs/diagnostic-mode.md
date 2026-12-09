@@ -12,8 +12,9 @@ In the in-game menu (F1), tab **Advanced**, group **Diagnostics**, turn on **Dia
 diagnostic = 1
 ```
 
-It turns on the frame-time log (`trace = perf`), the log of shaders without a translation and the flight recorder
-(a short history of frames, saved when a frame takes over 150 ms). Anything you set yourself for those stays as you
+It turns on the frame-time log (`trace = perf`), the log of shaders without a translation, the flight recorder
+(a short history of frames, saved when a frame takes over 150 ms) and a line every 10 s on the occlusion tests of each
+view (`occlusion = log`; `occlusion = visible` of yours stays). Anything you set yourself for those stays as you
 set it. It costs a little performance: say so if you compare frame rates.
 
 ## Capture a bug

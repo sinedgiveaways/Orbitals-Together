@@ -77,6 +77,7 @@ static _Thread_local struct {
 
 void vk_dump_draw_args(const char *kind, int64_t count, int64_t inst, int64_t base, uint64_t ibuf, uint32_t isize,
                        uint64_t ind, uint32_t indbytes) {
+    vk_dump_oq_args(kind, count, base, ibuf, isize);
     if (!draw_pending) return;
     pend_args.kind = kind, pend_args.count = count, pend_args.inst = inst, pend_args.base = base;
     pend_args.ibuf = ibuf, pend_args.isize = isize, pend_args.ind = ind, pend_args.indbytes = indbytes;
