@@ -24,7 +24,7 @@ In the game window, when the problem is on screen:
 |---|---|
 | **F9** | A screenshot, the last frames' timings and what every game thread is doing (which function it is in, what it waits for). Use it for any bug, and always for a freeze or a hang. |
 | **Shift+F9** | The same, plus a dump of the next frame by the Vulkan back end: every pass, draw and image. For wrong pictures (colours, missing or broken objects). It freezes the game a few seconds and can take hundreds of MB. |
-| **Ctrl+F9** | Like Shift+F9, but only the passes that use the fragment shaders a developer gives you in `capture_fs` (in `orbitals.ini`, `[diagnostics]`), with every texture those shaders read. Only when asked. |
+| **Ctrl+F9** or **F7** | Like Shift+F9, but only the passes that use the fragment shaders a developer gives you in `capture_fs` (in `orbitals.ini`, `[diagnostics]`), with every texture those shaders read. Only when asked. |
 
 A message at the top of the picture says the capture was taken. Everything goes to the game folder's
 `captures/<date-time>/` folder, one per session.

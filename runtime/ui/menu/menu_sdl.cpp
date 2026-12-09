@@ -55,10 +55,16 @@ extern "C" void menu_sdl_event(const SDL_Event *e) {
             menu_toggle();
             return;
         }
-        if (e->key.scancode == SDL_SCANCODE_F9 && diag_on()) {   // ORBITALS_DIAGNOSTIC (core/diag/capture.c)
-            if (!e->key.repeat)
-                capture_take(e->key.mod & SDL_KMOD_CTRL ? CAPTURE_SHADER : e->key.mod & SDL_KMOD_SHIFT ? CAPTURE_VULKAN
-                                                                                                         : CAPTURE_LIGHT);
+        // ORBITALS_DIAGNOSTIC (core/diag/capture.c): F9, Shift+F9, Ctrl+F9, and F7 for Ctrl+F9's capture. The owner's
+        // Ctrl+F9 never reached the window on Windows (09/12/2026: no notice, nothing logged, F9 and Shift+F9 fine),
+        // as a key another program takes for itself would not.
+        if ((e->key.scancode == SDL_SCANCODE_F9 || e->key.scancode == SDL_SCANCODE_F7) && diag_on()) {
+            if (!e->key.repeat) {
+                int mode = e->key.scancode == SDL_SCANCODE_F7 || (e->key.mod & SDL_KMOD_CTRL) ? CAPTURE_SHADER
+                           : e->key.mod & SDL_KMOD_SHIFT                                       ? CAPTURE_VULKAN
+                                                                                               : CAPTURE_LIGHT;
+                capture_key(e->key.scancode == SDL_SCANCODE_F7 ? "F7" : "F9", (unsigned)e->key.mod, mode);
+            }
             return;
         }
         if (e->key.scancode == SDL_SCANCODE_F10) {
