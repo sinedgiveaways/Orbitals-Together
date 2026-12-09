@@ -194,6 +194,7 @@ void vk_dump_pass_close(VkExec *ex);   // before vkCmdEndRendering
 // ORBITALS_DUMP_FS_AFTER, cs ("H,H", NULL: ORBITALS_DUMP_CS's) the compute programs whose buffers are copied; 0 while one is pending, which keeps its own options
 int vk_dump_rearm(const char *dir, int ubo, int luts, int log_n, int from, int to, int skip_runs, const char *fs, int after,
                   const char *cs);
+int vk_dump_rearm_inputs(const char *dir, const char *fs);   // sampled inputs and targets of the selected fragment shader
 int vk_dump_where(int *pass, int *draws, char *dir, size_t n);   // recording the dump frame: its pass, draws, folder
 void vk_dump_init(void);                 // reads the environment; vk_exec_record's first call
 void vk_dump_pass_end(VkExec *ex);       // after vkCmdEndRendering

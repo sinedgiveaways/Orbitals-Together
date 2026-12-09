@@ -84,6 +84,7 @@ static int skip_runs, dump_ubo;        // ORBITALS_DUMP_SKIP_RUNS, ORBITALS_DUMP
 static int pass_from, pass_to = -1;   // ORBITALS_DUMP_PASSES; -1: every pass
 static uint64_t want_fs[16];           // ORBITALS_DUMP_FS
 static int nwant_fs, fs_hit;           // fs_hit: a draw of the pass being recorded used one of want_fs
+static int focus_inputs;              // bounded capture of a selected fragment shader's sampled inputs
 static int fs_after, fs_after_left;    // ORBITALS_DUMP_FS_AFTER; passes still to copy after the last hit
 static int luts_only;                  // ORBITALS_CTL "dump DIR lut": only the 3D volumes and small textures, no targets
 static uint32_t want_tex[16][2];       // ORBITALS_DUMP_TEX: slot id and 0, or width and height
@@ -167,6 +168,45 @@ static Lut luts[MAX_LUTS];          // queued for the next pass end or dispatch
 static int nluts;
 static VkImage luts_done[MAX_LUTS];
 static int nluts_done;
+
+#define MAX_FOCUS_PASSES 2          // one lighting composite per view in split-screen
+typedef struct {
+    VkImage image;
+    VkFormat format;
+    uint32_t aspect, level, layer, w, h;
+    int id, binding;
+} DumpInput;
+static DumpInput inputs[16];
+static int ninputs;
+
+// Keep the exact sampled subresource of the first matching draw per pass. The Chapter 10 G-buffer is rewritten by
+// several passes on the same images, so the first copy of a target is earlier than the image the compositor reads.
+static void queue_input(const VkTexImage *t, const view_t *v, int hv, int id, int binding) {
+    if (t->type != VK_IMAGE_TYPE_2D || t->samples != 1 || ninputs == (int)(sizeof inputs / sizeof *inputs)) return;
+    uint32_t level = hv && v->set_levels ? v->base_level : 0;
+    level = level > t->drop ? level - t->drop : 0;
+    uint32_t layer = hv && v->set_layers ? v->min_layer : 0;
+    uint32_t aspect = vk_exec_view_aspect(t, v, hv);
+    if (level >= t->levels || layer >= t->layers) return;
+    for (int i = 0; i < ninputs; i++)
+        if (inputs[i].image == t->image && inputs[i].level == level && inputs[i].layer == layer &&
+            inputs[i].aspect == aspect) return;
+    uint32_t w = t->width >> level, h = t->height >> level;
+    inputs[ninputs++] = (DumpInput){t->image, t->format, aspect, level, layer, w ? w : 1, h ? h : 1, id, binding};
+}
+
+static void flush_inputs(VkExec *ex, int pass) {
+    for (int i = 0; i < ninputs; i++) {
+        const DumpInput *in = &inputs[i];
+        char name[160], fmt[16];
+        snprintf(name, sizeof name, "pass_%04d_input%d_tex%d_%ux%u_%d_%s", pass, in->binding, in->id, in->w, in->h,
+                 (int)in->format, fmt_name(in->format, fmt));
+        const char *why = copy_out(ex, in->image, in->format, in->aspect, in->level, in->layer, in->w, in->h, 1, name);
+        fprintf(passes_f, "  sampled input binding %d tex %d mip %u layer %u -> %s.bin%s%s\n", in->binding, in->id,
+                in->level, in->layer, name, why ? " skipped: " : "", why ? why : "");
+    }
+    ninputs = 0;
+}
 
 // wanted: ORBITALS_DUMP_TEX asked for it. The small sampled textures filled the MAX_LUTS slots before the HUD's glyph
 // cache came up in its last passes (vis13, 01/11/2026): the last 16 slots are kept for wanted textures.
@@ -277,7 +317,7 @@ static uint64_t handle_of(const VkExec *ex, int st, const GfxShaderRes *r, uint3
 }
 
 // The textures, images and samplers of info's bindings; 3D textures are queued for a copy.
-static void describe_bindings(Str *b, const VkExec *ex, const VkPipeInfo *info) {
+static void describe_bindings(Str *b, const VkExec *ex, const VkPipeInfo *info, int save_inputs) {
     static const char *stn[8] = {"vs", "fs", "?", "?", "?", "cs", "task", "mesh"};
     for (uint32_t i = 0; i < info->n_bindings; i++) {
         const VkPipeBinding *bd = &info->bindings[i];
@@ -399,6 +439,11 @@ static void describe_bindings(Str *b, const VkExec *ex, const VkPipeInfo *info) 
                ssw[3]);
             if (hv && v.set_swizzle) sp(b, " view %u%u%u%u", v.swz[0], v.swz[1], v.swz[2], v.swz[3]);
             sp(b, "\n");
+            if (focus_inputs) {
+                if (save_inputs && st == 1 && !img && (r->type & 0x1ff) == 3)
+                    queue_input(t, &v, hv, NVN_HANDLE_TEX(h), bd->binding);
+                continue;
+            }
             int wanted = 0;
             for (int k = 0; k < nwant_tex; k++)
                 wanted |= want_tex[k][1] ? want_tex[k][0] == t->width && want_tex[k][1] == t->height
@@ -601,9 +646,11 @@ void vk_dump_draw(VkExec *ex, const VkPipeState *s, VkPipeline p, const VkPipeIn
                             a0.stream < 16 ? ex->pipe.vstream[a0.stream].stride : 0, a0.offset, a0.fmt};
         if (!s->ds.dw && !pass_oq) pass_oq = 1 + (ex->vp[0][0] > 0);
     }
+    int save_inputs = 0;
     if (nwant_fs && s->fs && !fs_hit) {
         uint64_t fh = shader_hash(s->fs);
         for (int k = 0; k < nwant_fs; k++) fs_hit |= want_fs[k] == fh;
+        save_inputs = focus_inputs && fs_hit && copied < MAX_FOCUS_PASSES && frame_now() == dump_frame;
     }
     uint64_t th = bindings_hash(ex, info);
     for (int i = 0; i < nents; i++)
@@ -653,7 +700,7 @@ void vk_dump_draw(VkExec *ex, const VkPipeState *s, VkPipeline p, const VkPipeIn
            a.stream, a.stream < 16 ? ex->pipe.vstream[a.stream].stride : 0, a.stream < 16 ? ex->pipe.vstream[a.stream].divisor : 0,
            vb ? (unsigned long long)vb->address : 0ull, vb ? (unsigned long long)vb->size : 0ull);
     }
-    describe_bindings(&b, ex, info);
+    describe_bindings(&b, ex, info, save_inputs);
     ents[nents++] = (Ent){p, th, 1, b.s};
 out:
     plat_mutex_unlock(&rec_lock);
@@ -701,7 +748,7 @@ static void pass_decide(int same_targets, int wanted_fs) {
     pass_skip = luts_only                                      ? "volumes only"
                 : pass_to >= 0 && (n < pass_from || n > pass_to) ? "outside ORBITALS_DUMP_PASSES"
                 : nwant_fs && !wanted_fs && fs_after_left <= 0 ? "no draw by ORBITALS_DUMP_FS"
-                : copied >= MAX_PASSES                         ? "pass cap"
+                : copied >= (focus_inputs ? MAX_FOCUS_PASSES : MAX_PASSES) ? "pass cap"
                 : same_targets                                 ? "same targets as the previous pass"
                                                                : NULL;
     if (!pass_skip) copied++;
@@ -801,6 +848,8 @@ void vk_dump_pass_end(VkExec *ex) {
     // ORBITALS_DUMP_TEX the striped asteroid's BC textures were dropped with the pass (dump-asteroid5, 03/12/2026)
     if (!pass_skip || luts_only || !strcmp(pass_skip, "draw snapshots instead")) flush_luts(ex, n);
     else drop_luts();
+    if (!pass_skip) flush_inputs(ex, n);
+    else ninputs = 0;
     buf_snap(ex, n);
     fflush(passes_f);
     nents = ents_over = pass_draws = n_over_fs = 0;
@@ -830,7 +879,7 @@ static void trace3d_dispatch(VkExec *ex, const GfxShader *cs, const VkPipeInfo *
     Str bs = {0};
     int du = dump_ubo;
     dump_ubo = 1;
-    describe_bindings(&bs, ex, info);
+    describe_bindings(&bs, ex, info, 0);
     dump_ubo = du;
     rt_log("vk: trace3d %016llx (%s), frame %llu:", (unsigned long long)sh, tag, (unsigned long long)frame_now());
     for (char *line = bs.s, *nl; line && *line; line = nl) {
@@ -956,7 +1005,7 @@ void vk_dump_dispatch(VkExec *ex, const GfxShader *cs, VkPipeline p, const VkPip
             if (want_cs[k] == ch) each_buffer(ex, info, emit_cs_buf, &(CsArg){ex, n});
     }
     Str b = {0};
-    describe_bindings(&b, ex, info);
+    describe_bindings(&b, ex, info, 0);
     fprintf(passes_f, "pass %04d: dispatch %dx%dx%d cs %016llx prog %llu caller %#llx, fence %llu\n%s", n, d->x, d->y,
             d->z, (unsigned long long)shader_hash(cs), (unsigned long long)(ex->prog ? ex->prog->serial : 0),
             (unsigned long long)d->caller, (unsigned long long)ex->fence, b.s ? b.s : "");
@@ -1089,18 +1138,19 @@ static void set_want_fs(const char *q) {
 // Pass numbers move by dozens from one frame to the next as the shadowed lights in view change (logs32: the colony's
 // left-view post-process at 517-520 in one frame, 535-538 in the next, both outside the ranges asked), so fs and after
 // pick the passes by what they draw instead: the fire's and the smoke's shaders, and the post-process after them.
-int vk_dump_rearm(const char *d, int ubo, int luts, int log_n, int from, int to, int runs, const char *fs, int after,
-                  const char *cs) {
+static int dump_rearm(const char *d, int ubo, int luts, int log_n, int from, int to, int runs, const char *fs, int after,
+                      const char *cs, int inputs_only_for_fs) {
     plat_mutex_lock(&rec_lock);
     int busy = passes_f != NULL;
     if (!busy) {
         if (from < 0 || to < from) from = 0, to = -1;
         pass_from = from, pass_to = to, skip_runs = runs;
         set_want_fs(fs);
+        focus_inputs = inputs_only_for_fs;
         fs_after = after > 0 ? after : 0;
         if (cs) set_want_cs(cs);   // none given: ORBITALS_DUMP_CS's list stays
         open_dir(d);
-        seq = copied = nluts = nluts_done = stat_n = 0, stat_open = -1, png_bytes = 0;
+        seq = copied = nluts = nluts_done = ninputs = fs_hit = stat_n = 0, stat_open = -1, png_bytes = 0;
         pass_oq = oq_view_copied[0] = oq_view_copied[1] = 0;
         draws_reset();
         dump_ubo = ubo, luts_only = luts, log_from = 0, finished = 0;
@@ -1112,6 +1162,15 @@ int vk_dump_rearm(const char *d, int ubo, int luts, int log_n, int from, int to,
     }
     plat_mutex_unlock(&rec_lock);
     return !busy;
+}
+
+int vk_dump_rearm(const char *d, int ubo, int luts, int log_n, int from, int to, int runs, const char *fs, int after,
+                  const char *cs) {
+    return dump_rearm(d, ubo, luts, log_n, from, to, runs, fs, after, cs, 0);
+}
+
+int vk_dump_rearm_inputs(const char *dir, const char *fs) {
+    return dump_rearm(dir, 0, 0, 0, 0, -1, 0, fs, 0, NULL, 1);
 }
 
 // The diagnostic build's occlusion.txt (vk_exec_xfer.c oq_segment): 1 while the dump frame is being recorded, with the
@@ -1193,6 +1252,8 @@ void vk_dump_present(uint64_t frame) {
     plat_mutex_unlock(&img_lock);
     // Keep the frame label and directory stable until the SDL thread can arm another capture.
     plat_mutex_lock(&rec_lock);
+    if (focus_inputs && !copied) rt_log("vk_dump: no pass used the requested fragment shader in frame %llu",
+                                       (unsigned long long)frame);
     rt_log("vk_dump: frame %llu: %d passes and dispatches, about %llu MB of PNGs in %s", (unsigned long long)frame, seq,
            (unsigned long long)(png_bytes >> 20), dump_dir);
     fclose(passes_f);

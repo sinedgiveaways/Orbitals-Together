@@ -56,7 +56,9 @@ extern "C" void menu_sdl_event(const SDL_Event *e) {
             return;
         }
         if (e->key.scancode == SDL_SCANCODE_F9) {   // diagnostic build: capture (core/hacks/capture.c)
-            if (!e->key.repeat) capture_take((e->key.mod & SDL_KMOD_SHIFT) != 0);
+            if (!e->key.repeat)
+                capture_take(e->key.mod & SDL_KMOD_CTRL ? CAPTURE_WALL :
+                             e->key.mod & SDL_KMOD_SHIFT ? CAPTURE_VULKAN : CAPTURE_LIGHT);
             return;
         }
         if (e->key.scancode == SDL_SCANCODE_F10) {

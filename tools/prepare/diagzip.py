@@ -9,7 +9,7 @@ In the zip:
                      size, never their content), the setup's state and the game's settings in the environment
     logs/            logs/orbitals*.log (this run's and the earlier ones) and logs/setup.log, the last 25 MiB of each
     orbitals.ini, setup-state.json, recomplauncher.json, spirv/failed-setup.tsv     when they exist
-    captures/        with --captures, the latest session's frame reports, screenshots and selected depth captures
+    captures/        with --captures, frame reports, screenshots, selected depth data and focused shader inputs
 Never in it: the game's files (exefs, romfs, aoc), the saves (profile/) and the shaders. The Windows user name in a path
 (C:\\Users\\<name>) is replaced with <user>; other names a path holds (a network share's, a folder's) are not. A
 https://<words>.trycloudflare.com address, the browser stream's room (whoever has it can take the free seat), is replaced
@@ -40,6 +40,8 @@ KEEP = 5  # the diagnostic zips kept in the folder
 CAPTURE_LIMIT = 256 * 1024 * 1024  # uncompressed input; full Vulkan dumps can be nearly a GiB each
 CAPTURE_TEXT = ("passes.txt", "images.txt", "occlusion.txt", "oqdraws.txt")
 CAPTURE_IMAGES = re.compile(r"pass_\d+_.*_d(?:16|24|32)[a-z0-9_]*\.(?:bin|png)")
+CAPTURE_INPUTS = re.compile(r"pass_(\d+)_input\d+_tex\d+_\d+x\d+_\d+_[a-z0-9]+\.bin")
+CAPTURE_COMPOSITE = re.compile(r"pass_(\d+)_t0_\d+x\d+_\d+_[a-z0-9]+_tm\.png")
 TEXT_FILES = ["orbitals.ini", "setup-state.json", "recomplauncher.json", "spirv/failed-setup.tsv"]
 # What the setup leaves (tools/prepare/prepare.py): present or not, and their size. Never their content.
 LEFT = ["orbitalgame.dll", "orbitalgame.so", "orbitalgame.id", "setup-complete", "setup-state.json", "exefs/main",
@@ -158,7 +160,7 @@ def clean_old(folder: Path) -> None:
 
 
 def add_captures(z: zipfile.ZipFile, game: Path, hide, notes: list[str]) -> None:
-    """Keep the text for every incident ahead of screenshots and raw depth data."""
+    """Keep reports and focused shader inputs ahead of general depth images."""
     root = game / "captures"
     sessions = sorted((p for p in root.glob("*") if re.fullmatch(r"\d{8}-\d{6}", p.name)), reverse=True)
     remaining = CAPTURE_LIMIT
@@ -170,9 +172,23 @@ def add_captures(z: zipfile.ZipFile, game: Path, hide, notes: list[str]) -> None
         dumps = [p for p in sorted(session.glob("dump-*")) if re.fullmatch(r"dump-\d+", p.name) and p.is_dir()]
         tables.extend(dump / name for dump in dumps for name in CAPTURE_TEXT)
         screens = [p for p in sorted(session.glob("cap-*.png")) if re.fullmatch(r"cap-\d+\.png", p.name)]
-        depth = [p for dump in dumps for p in sorted(dump.iterdir()) if CAPTURE_IMAGES.fullmatch(p.name)]
+        inputs, composite, depth = [], [], []
+        for dump in dumps:
+            files = sorted(dump.iterdir())
+            focused = set()
+            for p in files:
+                match = CAPTURE_INPUTS.fullmatch(p.name)
+                if match:
+                    inputs.append(p)
+                    focused.add(match[1])
+            for p in files:
+                match = CAPTURE_COMPOSITE.fullmatch(p.name)
+                if match and match[1] in focused:
+                    composite.append(p)
+                if CAPTURE_IMAGES.fullmatch(p.name) and not CAPTURE_INPUTS.fullmatch(p.name):
+                    depth.append(p)
         written = omitted = 0
-        for p in [*tables, *screens, *depth]:
+        for p in [*tables, *screens, *inputs, *composite, *depth]:
             if not p.is_file() or not p.resolve().is_relative_to(session.resolve()):
                 continue
             n = p.stat().st_size

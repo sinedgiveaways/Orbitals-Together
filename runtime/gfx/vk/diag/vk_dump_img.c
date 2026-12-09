@@ -173,7 +173,8 @@ static void write_images(const Job *j) {
     // the endpoints; the raw blocks go beside it so a script decodes the texture exactly (striped asteroid, 03/12/2026)
     // Depth too: its PNG maps [min, max] to 8 bits, too coarse to test the occlusion boxes' depth against (reverse Z
     // keeps the scene in 0-0.03, 09/12/2026)
-    if (strstr(j->name, "_blocks") || mode_of(j->f) == M_DEPTH) {
+    // Focused sampled inputs keep their packed material channels, including alpha.
+    if (strstr(j->name, "_input") || strstr(j->name, "_blocks") || mode_of(j->f) == M_DEPTH) {
         char raw[600];
         snprintf(raw, sizeof raw, "%s/%s.bin", dump_dir, j->name);
         FILE *rf = fopen(raw, "wb");
