@@ -539,6 +539,10 @@ static void emit_cs_buf(uint64_t addr, uint64_t bytes, const char *tag, void *ar
 // projected offline against the depth image. Line "pass P draw D" pairs with occlusion.txt's "pass P draws D" report.
 // The left view's 2 525 boxes all read 0 with the depth test and drew pixels without it (09/12/2026).
 static struct { int on, pass, draw; uint64_t vb, vbsize; uint32_t stride, off, fmt; } oqd;
+// The first pass of occlusion boxes of each view keeps its images though its targets are the previous pass's
+// (ORBITALS_DUMP_SKIP_RUNS): its depth is the depth the boxes were tested against. pass_oq: the open pass drew a box;
+// 1 + (x of its viewport > 0).
+static int pass_oq, oq_view_copied[2];
 
 void vk_dump_oq_args(const char *kind, int64_t count, int64_t base, uint64_t ibuf, uint32_t isize) {
     if (!oqd.on) return;
@@ -595,6 +599,7 @@ void vk_dump_draw(VkExec *ex, const VkPipeState *s, VkPipeline p, const VkPipeIn
         const NVNbufferRange *vb = a0.fmt && a0.stream < 16 ? &ex->vbuf[a0.stream] : NULL;
         oqd = (typeof(oqd)){1, seq, pass_draws, vb ? vb->address : 0, vb ? vb->size : 0,
                             a0.stream < 16 ? ex->pipe.vstream[a0.stream].stride : 0, a0.offset, a0.fmt};
+        if (!s->ds.dw && !pass_oq) pass_oq = 1 + (ex->vp[0][0] > 0);
     }
     if (nwant_fs && s->fs && !fs_hit) {
         uint64_t fh = shader_hash(s->fs);
@@ -767,7 +772,10 @@ void vk_dump_pass_end(VkExec *ex) {
     if (!active()) goto out;
     int n = seq++;
     uint64_t sig = targets_sig(ex);
-    pass_decide(skip_runs && sig == last_targets, fs_hit);
+    int keep_oq = pass_oq && !oq_view_copied[pass_oq - 1];
+    if (keep_oq) oq_view_copied[pass_oq - 1] = 1;
+    pass_oq = 0;
+    pass_decide(skip_runs && sig == last_targets && !keep_oq, fs_hit);
     fs_hit = 0;
     last_targets = sig;
     pass_skip = draws_pass_end(sig, pass_skip);
@@ -1093,6 +1101,7 @@ int vk_dump_rearm(const char *d, int ubo, int luts, int log_n, int from, int to,
         if (cs) set_want_cs(cs);   // none given: ORBITALS_DUMP_CS's list stays
         open_dir(d);
         seq = copied = nluts = nluts_done = stat_n = 0, stat_open = -1, png_bytes = 0;
+        pass_oq = oq_view_copied[0] = oq_view_copied[1] = 0;
         draws_reset();
         dump_ubo = ubo, luts_only = luts, log_from = 0, finished = 0;
         if (stat_pool) vkResetQueryPool(vk_ctx()->device, stat_pool, 0, STAT_MAX);
