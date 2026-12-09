@@ -712,6 +712,10 @@ int prepare_draw_ex(VkExec *ex, int prim, int32_t count, int restart, int mesh) 
     bind_vertex_buffers(ex, msh ? 0xffff : vk_exec_streams(ex, info));
     if (vk_dump_armed) vk_dump_draw(ex, &s, p, info);
     vk_exec_oq_draw(ex);
+    if (!s.fs && !vk_pipeline_target_wmask(&s, 0) && vk_exec_oq_nodepth()) {   // ORBITALS_OCCLUSION=nodepth (vk_exec_xfer.c)
+        vkCmdSetDepthTestEnable(ex->cb, VK_FALSE);
+        B.st_valid = 0;   // the next draw sets its depth test again
+    }
     if (vk_pt_enabled() && vk_pt_draw_mode()) vk_pt_draw(ex->cb, s.vs, s.fs);
     if (vk_spec_census_on()) spec_census(ex, vs, NVN_STAGE_VS), spec_census(ex, fs, NVN_STAGE_FS);
     PD_MARK(PD_VB);

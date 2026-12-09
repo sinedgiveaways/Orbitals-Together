@@ -10,8 +10,8 @@
 //   ORBITALS_FLIGHT=1, _SPIKE_MS=0, _DIR=<session>/flight   the last 600 frames' thumbnails, dumped by F9 (flight.c)
 //   ORBITALS_SHADOW_LOG=1        every GPU write of a depth texture up to 1024x1024 (vk_tex_alias.c)
 //   ORBITALS_PROFILE=<session>/profile.txt, _SLOW=90, _BUSY=1   the call chains of each frame over 90 ms (64 at most) (prof_win.c)
-// and these over orbitals.ini, as only the environment can: ORBITALS_USNAP_AT_SUBMIT=ab with ORBITALS_AB=30, the
-// uniform blocks copied at the submit or where the replay records, in turns of 30 s (vk_usnap_take.c), the frame times of both in one run.
+// and these over orbitals.ini, as only the environment can: ORBITALS_OCCLUSION=nodepth with ORBITALS_AB=30, the
+// occlusion boxes without the depth test in turns of 30 s (vk_exec_xfer.c), the frame times of both in one run.
 // F9 (menu_sdl.cpp) takes capture N: the next presented picture as <game>/captures/<start time>/cap-N.png and the next
 // frame's passes as dump-N/ (vk_dump.c: passes.txt, images.txt, the targets as PNGs, occlusion.txt; a pass with the
 // targets of the one before is listed without its images, ORBITALS_DUMP_SKIP_RUNS, so the copies last the whole frame), and a log line
@@ -63,11 +63,11 @@ void diag_defaults(void) {
         plat_setenv(def[i][0], def[i][1]);
         rt_log("diag build: %s=%s", def[i][0], def[i][1]);
     }
-    // Set over orbitals.ini (the environment wins): uniform blocks copied at the submit (B blocks) or where the replay
-    // records (A blocks), in turns of 30 s (ORBITALS_USNAP_AT_SUBMIT, vk_usnap_take.c). Since PR #50 the submit no longer
-    // waits for its replay (ORBITALS_SUBMIT_CATCHUP off): the game may rewrite a block before the replay copies it, and
-    // green and red blocks on walls and ice showed up in the owner's first runs after it (09/12/2026, left view).
-    static const char *const force[][2] = {{"ORBITALS_USNAP_AT_SUBMIT", "ab"}, {"ORBITALS_AB", "30"}};
+    // Set over orbitals.ini (the environment wins): the game's occlusion culling, logged, with the occlusion boxes drawn
+    // without the depth test in the B blocks of 30 s (ORBITALS_OCCLUSION=nodepth, vk_exec_xfer.c): whether the boxes that
+    // read 0 make no fragments at all or lose them to the depth test. The world missing in chapter 8 and in a player's
+    // ship (RecompLauncher report, 09/12/2026) came back only after a camera cut, which resets the occlusion history.
+    static const char *const force[][2] = {{"ORBITALS_OCCLUSION", "nodepth"}, {"ORBITALS_AB", "30"}};
     for (unsigned i = 0; i < sizeof force / sizeof *force; i++) {
         if (cfg_from_env(force[i][0])) continue;
         plat_setenv(force[i][0], force[i][1]);

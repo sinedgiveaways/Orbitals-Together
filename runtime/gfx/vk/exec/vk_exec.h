@@ -151,6 +151,7 @@ void vk_exec_targets_describe(VkExec *ex, char *buf, size_t cap);
 
 int vk_shadow_log_on(void);   // ORBITALS_SHADOW_LOG (vk_tex_alias.c)
 int vk_shadow_log_size(uint32_t w, uint32_t h);   // ORBITALS_SHADOW_LOG and a texture of that size is logged (vk_tex_alias.c)
+int vk_exec_oq_nodepth(void);   // ORBITALS_OCCLUSION=nodepth: this occlusion box goes without the depth test (vk_exec_xfer.c)
 extern _Thread_local int vk_exec_pass_draws;   // the draws of the pass vk_exec_pass_end is ending, -1 elsewhere (ORBITALS_SHADOW_LOG)
 
 // ORBITALS_TRACE=gfx: replay counters of the current frame, logged and reset at each present (vk_exec_frame_log).
