@@ -5,6 +5,45 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.15] - 2026-12-09
+
+Fixes for wrong textures in chapters 6 and 10, a faster replay of each draw, and a **diagnostic mode** for players who
+test the game: turned on in the F1 menu, it logs what a bug report needs and takes captures on F9. The shaders and the
+game code do not build again. The README and its French translation, empty in 0.6.14 by mistake, are back.
+
+### Changes
+
+- Fragment shaders that sample a texture with an integer format (UINT/SINT) get an integer image variant, as compute
+  shaders already did (#64): read as float, such a texture is undefined in Vulkan. Aimed at the coloured blocks on walls
+  and ice in chapter 6.
+- A texture whose mip levels the game rewrites from the CPU keeps the pages it writes while a level is being taken in:
+  they counted as already taken and never reached the picture. Aimed at chapter 10's wall.
+- Replay of a draw: the texel buffer views are found through an index instead of a scan, and the last uniform snapshot
+  region and merged program are tried first: about 3.8 to 2.2 µs of CPU per draw in the ice cave.
+- **Diagnostic mode** (F1 > Advanced > Diagnostics, or `diagnostic = 1` in `[diagnostics]`; off by default): the
+  frame-time log, the flight recorder and the occlusion tests of each view every 10 s. In the game window, **F9** saves
+  a screenshot, the last frames' timings and what every game thread is doing (the host function it is in, and what the
+  submission side is doing); **Shift+F9** adds a dump of the next frame; **F7** or Ctrl+F9 dumps only the passes of the
+  shaders in `capture_fs`, with every texture they read. Everything goes to `captures/` in the game folder, and the
+  launcher's diagnostic zip takes the latest session's text files and reduced screenshots (at most 20 MB, never the
+  game's textures or shaders). See `docs/diagnostic-mode.md`.
+- The log names each Bink movie the game opens and closes, with how much of it was read.
+
+### Tested
+
+- Windows, RTX 4080 (09/12/2026), the CI builds of each change: chapters 6, 10 and 12 played without their texture
+  bugs (they come and go, so this does not prove them gone); the diagnostic mode's F9, Shift+F9 and F7 captures, the
+  per-view occlusion lines, the movie lines and the diagnostic zip, checked in the logs and dumps of those runs.
+- The tests and the Windows build pass in CI.
+- Not run: an AMD GPU (issue #25), another PC, Linux.
+
+### Known issues
+
+- Now and then, chapters 6, 10 and 12 show wrong textures or lose scenery in one view, and chapter 8 starts without its
+  cutscene and with no scenery. The diagnostic mode is there to catch them: F9 (or Shift+F9, F7) when it happens.
+- As in 0.6.14: the sky turning orange and some wrong floors (occlusion; `occlusion = visible` works around it), the
+  Level tab writing the save and needing Continue from the menus, 38 shaders not translated, issue #25 on AMD.
+
 ## [0.6.14] - 2026-12-08
 
 The setup now writes the chapter list of the F1 menu's **Level** tab (`checkpoints.txt`): in 0.6.13 nothing wrote it,
