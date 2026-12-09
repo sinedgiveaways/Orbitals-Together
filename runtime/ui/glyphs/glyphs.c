@@ -10,6 +10,8 @@
 //
 // The icons follow the bindings (input_map.h): the cell of Switch A shows the controller button or the key that presses
 // A now. Nothing of Nintendo's ships: Xbox and PlayStation buttons, keycaps and mice are drawn, labels set in Roboto.
+// They follow the chosen layout too (ORBITALS_PAD_LAYOUT): under the Xbox layout every prompt in game becomes an Xbox
+// button, on a Nintendo-labelled pad as elsewhere, so the prompts change with the layout, not just the inputs.
 //
 // ORBITALS_GLYPH_DUMP=<dir>: every RGBA8 1024x1024 upload is saved as <dir>/glyph_<addr>.rgba (raw rows, as uploaded) with
 // its hash in the log, and the redrawn sheet beside it as glyph_<addr>_<kind>.rgba.
@@ -64,7 +66,7 @@ int glyphs_kind(void) {
     if (input_last_device() == INPUT_DEVICE_KEYBOARD) return GLYPHS_KEYBOARD;
     int south = input_pad_label(PAD_SOUTH), east = input_pad_label(PAD_EAST);
     if (south == PAD_LABEL_CROSS) return GLYPHS_PLAYSTATION;
-    if (east == PAD_LABEL_A) return GLYPHS_NINTENDO;
+    if (east == PAD_LABEL_A) return input_pad_layout() == PAD_LAYOUT_XBOX ? GLYPHS_XBOX : GLYPHS_NINTENDO;
     return GLYPHS_XBOX;
 }
 
