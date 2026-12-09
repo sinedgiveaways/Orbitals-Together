@@ -390,7 +390,7 @@ static void gpu_wrote_as(const tex_t *t, uint32_t levels, uintptr_t caller, uint
     Tex *e = entry_of(t);
     if (e) {
         if (e->f.depth || e->f.stencil) shadow_log(e, levels, caller);
-        else if (e->pub.type == VK_IMAGE_TYPE_3D && vk_shadow_log_on()) {
+        else if (e->pub.type == VK_IMAGE_TYPE_3D && e->t.d.width >= 256 && vk_shadow_log_on()) {   // the 32^3 LUTs, written every frame, filled the 2 000 lines by frame 551
             // Diagnostic build: GPU writes of 3D textures. The volumetric lightmap's bricks (1280x930x5 rgba8 and
             // r11g11b10f, 112x112x80 rgba8ui) were uploaded once and then written by the GPU at the chapter's load in
             // the owner's run of 09/12/2026, with green and red blocks on walls and ice: which replay function wrote them.
