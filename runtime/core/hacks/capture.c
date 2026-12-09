@@ -24,6 +24,7 @@
 #include "nvn_api.h"
 #include "capture.h"
 #include "flight.h"
+#include "kernel.h"
 #include "vk.h"
 #include "vk_exec.h"
 #include "ui/menu/menu.h"
@@ -43,17 +44,13 @@ static void session_dir(void) {
     plat_file_mkdir_p(session);
 }
 
+// The 14th build is light (owner, 09/12/2026: the empty chapter 8 is rare and comes after a load, by the game's
+// menu and by F1 alike, with occlusion = visible too): the frame times and draw counts (ORBITALS_TRACE=perf) and the
+// flight recorder only, orbitals.ini's settings as they are. F9 writes every guest thread's wait and frames to the log
+// (kernel_diag.c): whether the game's loading threads wait for something that never comes.
 void diag_defaults(void) {
-    static const char *const def[][2] = {{"ORBITALS_PASS_TIMING", "draw"}, {"ORBITALS_TRACE", "perf"},
-                                         {"ORBITALS_TRACE_REFUSED", "1"},
-                                         // the shadow maps the lighting samples (d16 128x128 and 256x256 in the
-                                         // asteroid, 05/12/2026), copied where first sampled in an F9 dump
-                                         {"ORBITALS_DUMP_TEX", "64x64,128x128,256x256,512x512"},
-                                         {"ORBITALS_PROFILE_SLOW", "90"}, {"ORBITALS_PROFILE_BUSY", "1"},
-                                         {"ORBITALS_SHADOW_LOG", "1"},
-                                         // the flight recorder: thumbnails of the last 600 presents, dumped by F9 as
-                                         // by F8 (a flickering glacier in the ice cave, 08/12/2026), not on spikes
-                                         {"ORBITALS_FLIGHT", "1"}, {"ORBITALS_FLIGHT_SPIKE_MS", "0"}};
+    static const char *const def[][2] = {{"ORBITALS_TRACE", "perf"}, {"ORBITALS_FLIGHT", "1"},
+                                         {"ORBITALS_FLIGHT_SPIKE_MS", "0"}};
     for (unsigned i = 0; i < sizeof def / sizeof *def; i++) {
         const char *v = cfg_get(def[i][0]);
         if (v && *v) {
@@ -63,47 +60,24 @@ void diag_defaults(void) {
         plat_setenv(def[i][0], def[i][1]);
         rt_log("diag build: %s=%s", def[i][0], def[i][1]);
     }
-    // Set over orbitals.ini (the environment wins): the game's occlusion culling, logged. The 11th build's compare op
-    // cycle answered: GEQUAL 97 % of the boxes read 0, LEQUAL, NOT_EQUAL and ALWAYS 6 %, so no box fragment is ever nearer
-    // than the depth stored: the box depth is ~0 or the stored depth ~1 when they are tested. F9 dumps now keep the depth
-    // of each view's first pass of boxes (vk_dump.c) to tell which.
-    static const char *const force[][2] = {{"ORBITALS_OCCLUSION", "log"}};
-    for (unsigned i = 0; i < sizeof force / sizeof *force; i++) {
-        if (cfg_from_env(force[i][0])) continue;
-        plat_setenv(force[i][0], force[i][1]);
-        rt_log("diag build: %s=%s (over orbitals.ini)", force[i][0], force[i][1]);
-    }
     if (!cfg_get("ORBITALS_FLIGHT_DIR")) {
         session_dir();
         char p[400];
         snprintf(p, sizeof p, "%s/flight", session);
         plat_setenv("ORBITALS_FLIGHT_DIR", p);
     }
-    // the sampling profiler: every thread's call chains of each frame over 90 ms, for where the replay's time goes
-    if (!cfg_get("ORBITALS_PROFILE")) {
-        session_dir();
-        char p[400];
-        snprintf(p, sizeof p, "%s/profile.txt", session);
-        plat_setenv("ORBITALS_PROFILE", p);
-        rt_log("diag build: ORBITALS_PROFILE=%s", p);
-    }
 }
 
 void capture_take(void) {
     session_dir();
-    char dir[400], png[400], msg[64];
-    int n = shots + 1;
-    snprintf(dir, sizeof dir, "%s/dump-%d", session, n);
-    if (!vk_dump_rearm(dir, 1, 0, 0, 0, -1, 1, NULL, 0, NULL)) {
-        menu_notice("Capture: the previous one is still being written", 3);
-        return;
-    }
-    shots = n;
+    char png[400], msg[64];
+    int n = ++shots;
     snprintf(png, sizeof png, "%s/cap-%d.png", session, n);
     vk_present_screen_shot(png);
     if (flight_on) flight_request();   // the 600 frames before as thumbnails (<session>/flight)
     rt_log("capture %d at frame %llu: %s", n,
            (unsigned long long)__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED), session);
+    kern_threads_dump();   // every guest thread's wait and frames, into the log
     snprintf(msg, sizeof msg, "Capture %d", n);
     menu_notice(msg, 3);
 }
@@ -111,6 +85,8 @@ void capture_take(void) {
 // Diagnostic build: captures the frame where something rare happened (vk_exec_xfer.c: a big occlusion box reading 0),
 // logged with why; at most 6 a run, 20 s apart, so the dumps do not pile up
 void capture_auto(const char *why) {
+    (void)why;
+    return;   // off in the light build: its trigger fired on full-screen queries and camera moves (13th build)
     static volatile int32_t n;
     static uint64_t last_ns;
     static PlatMutex lock = PLAT_MUTEX_INIT;
