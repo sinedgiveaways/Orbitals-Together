@@ -390,6 +390,18 @@ static void gpu_wrote_as(const tex_t *t, uint32_t levels, uintptr_t caller, uint
     Tex *e = entry_of(t);
     if (e) {
         if (e->f.depth || e->f.stencil) shadow_log(e, levels, caller);
+        else if (e->pub.type == VK_IMAGE_TYPE_3D && vk_shadow_log_on()) {
+            // Diagnostic build: GPU writes of 3D textures. The volumetric lightmap's bricks (1280x930x5 rgba8 and
+            // r11g11b10f, 112x112x80 rgba8ui) were uploaded once and then written by the GPU at the chapter's load in
+            // the owner's run of 09/12/2026, with green and red blocks on walls and ice: which replay function wrote them.
+            static volatile int32_t n3;
+            if (plat_inc32(&n3) <= 2000)
+                rt_log("tex3dlog: f%llu tex %#llx %ux%ux%u fmt %#x levels %#x by exe+%#llx%s, image %p was %c@f%u, uploads %u",
+                       (unsigned long long)__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) + 1,
+                       (unsigned long long)e->pub.addr, e->t.d.width, e->t.d.height, e->t.d.depth, e->t.d.format, levels,
+                       (unsigned long long)(caller - plat_exe_base()), vk_exec_pass_draws >= 0 ? " (pass end)" : "",
+                       (void *)e->pub.image, e->lv_how[0] ? e->lv_how[0] : '-', e->lv_frame[0], (unsigned)e->n_up);
+        }
         make_fresh(e);   // a partial render keeps what the storage held before
         if (levels == ~0u) {
             lv_note(e, 16, how);

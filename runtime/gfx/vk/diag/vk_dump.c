@@ -573,6 +573,16 @@ void vk_dump_draw(VkExec *ex, const VkPipeState *s, VkPipeline p, const VkPipeIn
        (int)s->raster_discard, ex->vp[0][0], ex->vp[0][1], ex->vp[0][2], ex->vp[0][3], ex->vp[0][4], ex->vp[0][5],
        ex->depth_range[0], ex->depth_range[1], ex->scissor.x, ex->scissor.y, ex->scissor.w, ex->scissor.h,
        ex->has_scissor, ex->pass_samples);
+    // What else can drop a fragment or a sample (the occlusion boxes read 0 over an empty sky, 05/12/2026): the depth
+    // bounds test, stencil, culling, depth clamp and the clip-space depth convention, multisample coverage
+    sp(&b, "    raster: depth bounds %d [%g, %g]; stencil %d front func %d ref %u mask %#x back func %d ref %u mask %#x; "
+           "cull %d front %d mode %d offset %#x; clamp %d minus_w %d y_flip %d; ms enable %d samples %d a2c %d raster "
+           "samples %d cov_mod %d\n",
+       (int)s->depth_bounds_on, s->depth_bounds[0], s->depth_bounds[1], (int)s->ds.st, (int)s->ds.sf_f,
+       (unsigned)ex->st_ref[0], (unsigned)ex->st_vmask[0], (int)s->ds.sf_b, (unsigned)ex->st_ref[1],
+       (unsigned)ex->st_vmask[1], (int)s->poly.cull, (int)s->poly.front, (int)s->poly.mode, (unsigned)s->poly.offset_en,
+       (int)s->depth_clamp, (int)s->depth_minus_w, (int)s->y_flip, (int)s->ms.enable, (int)s->ms.samples, (int)s->ms.a2c,
+       (int)s->ms.raster_samples, (int)s->ms.cov_mod);
     for (int k = 0; k < 32; k++) {   // the vertex input: attributes with a format, their streams and buffers
         uint32_t w = ex->pipe.vattr[k];
         va_st a;
