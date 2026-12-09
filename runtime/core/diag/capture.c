@@ -12,7 +12,8 @@
 //                    every 2D texture those draws sample, as they read it (vk_dump_rearm_inputs)
 // With ORBITALS_CAPTURE_FS set (and no ORBITALS_DUMP_DRAWS of the player's), both dumps also copy the first colour
 // target after each draw of a run of passes that starts with one of those shaders (vk_dump_draws.c).
-// Everything goes to <game>/captures/<date-time>/ (cap-N.png, captures.tsv, flight/, dump-N/); the launcher's
+// Everything goes to <game>/captures/<date-time>/ (cap-N.png and its copy at most 1280 wide cap-N-small.png,
+// captures.tsv, flight/, dump-N/); the launcher's
 // diagnostic zip takes the latest session's text files and screenshots (tools/prepare/diagzip.py), not the dumps: those
 // hold the game's textures and shaders and are sent privately when asked for.
 // The tools were written for the chapter 6 to 10 reports of 08-09/12/2026 on a diagnostic branch: F9's thread dump
@@ -102,8 +103,10 @@ void capture_take(int mode) {
         }
     }
     shots = n;
+    char small[400];
     snprintf(path, sizeof path, "%s/cap-%d.png", session, n);
-    vk_present_screen_shot(path);
+    snprintf(small, sizeof small, "%s/cap-%d-small.png", session, n);   // the one the diagnostic zip takes
+    vk_present_screen_shot_small(path, small);
     if (flight_on) flight_request();
     unsigned long long frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
     rt_log("capture %d at frame %llu (%s): %s", n, frame, kind, session);

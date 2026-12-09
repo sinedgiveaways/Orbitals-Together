@@ -32,8 +32,8 @@ A message at the top of the picture says the capture was taken. Everything goes 
 ## Send it
 
 Close the game, then in the start screen **Game files > Make a diagnostic zip**. The zip has the logs, your settings,
-the machine and the latest capture session: the screenshots, timings and the text of the Vulkan dumps, at most 20 MB of
-captures. Attach it to your issue.
+the machine and the latest capture session: the screenshots (a copy at most 1280 pixels wide of each, then the full
+ones while they fit), timings and the text of the Vulkan dumps, at most 20 MB of captures. Attach it to your issue.
 
 The images of a Vulkan dump stay in `captures/`. They hold the game's textures and shaders, so do not post them on a
 public issue; send them privately when a developer asks for them.

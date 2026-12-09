@@ -660,13 +660,40 @@ int vk_present_captured(const uint8_t **px, int *w, int *h, VkFormat *fmt) {
 }
 
 // ctl "screen PATH": the next present saves its swapchain image as the menu's test shots do
-static char g_screen_path[512];
+static char g_screen_path[512], g_small_path[512];
 static volatile int32_t g_screen_on;
-void vk_present_screen_shot(const char *path) {
+void vk_present_screen_shot_small(const char *path, const char *small) {
     plat_rmutex_lock(&g_pl);
     snprintf(g_screen_path, sizeof g_screen_path, "%s", path);
+    snprintf(g_small_path, sizeof g_small_path, "%s", small ? small : "");
     plat_rmutex_unlock(&g_pl);
     __atomic_store_n(&g_screen_on, 1, __ATOMIC_RELEASE);
+}
+void vk_present_screen_shot(const char *path) { vk_present_screen_shot_small(path, NULL); }
+
+// A copy of the shot at most SMALL_W wide, each pixel the mean of an f x f block: a 4K PNG is ~8 MB and the diagnostic
+// zip has 20 MB for every capture of a session (tools/prepare/diagzip.py; 7 shots left out on 09/12/2026); ~1 MB here.
+#define SMALL_W 1280
+static void save_small(const char *path, const uint8_t *px, uint32_t w, uint32_t h) {
+    uint32_t f = (w + SMALL_W - 1) / SMALL_W, sw = w / f, sh = h / f;
+    uint8_t *o = f > 1 && sw && sh ? malloc((size_t)sw * sh * 4) : NULL;
+    if (!o) {
+        rt_write_png(path, px, w, h);
+        return;
+    }
+    for (uint32_t y = 0; y < sh; y++)
+        for (uint32_t x = 0; x < sw; x++) {
+            uint32_t sum[3] = {0, 0, 0};
+            for (uint32_t dy = 0; dy < f; dy++) {
+                const uint8_t *p = px + (((size_t)y * f + dy) * w + (size_t)x * f) * 4;
+                for (uint32_t dx = 0; dx < f; dx++, p += 4) sum[0] += p[0], sum[1] += p[1], sum[2] += p[2];
+            }
+            uint8_t *q = o + ((size_t)y * sw + x) * 4;
+            for (int c = 0; c < 3; c++) q[c] = (uint8_t)((sum[c] + f * f / 2) / (f * f));
+            q[3] = 255;
+        }
+    rt_write_png(path, o, sw, sh);
+    free(o);
 }
 
 // The captured swapchain image as a PNG (the menu's test hook), RGBA with opaque alpha.
@@ -683,6 +710,7 @@ static void save_capture(const char *path) {
         px[i + 3] = 255;
     }
     rt_write_png(path, px, (uint32_t)g_cap_w, (uint32_t)g_cap_h);
+    if (path == g_screen_path && g_small_path[0]) save_small(g_small_path, px, (uint32_t)g_cap_w, (uint32_t)g_cap_h);
     free(px);
     rt_log("gfx: swapchain shot %s (%dx%d)", path, g_cap_w, g_cap_h);
 }
