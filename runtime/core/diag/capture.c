@@ -8,7 +8,8 @@
 //                    host function each one is in, and what the submission side is doing: kernel_diag.c)
 //   Shift+F9         the same, and the next frame dumped by the Vulkan back end (vk_dump.c: passes, draws, images)
 //   Ctrl+F9          the same as Shift+F9, only the render passes that draw with the fragment shader(s) in
-//                    ORBITALS_CAPTURE_FS (16 hex digits each, comma-separated, from an earlier dump's passes.txt)
+//                    ORBITALS_CAPTURE_FS (16 hex digits each, comma-separated, from an earlier dump's passes.txt), with
+//                    every 2D texture those draws sample, as they read it (vk_dump_rearm_inputs)
 // With ORBITALS_CAPTURE_FS set (and no ORBITALS_DUMP_DRAWS of the player's), both dumps also copy the first colour
 // target after each draw of a run of passes that starts with one of those shaders (vk_dump_draws.c).
 // Everything goes to <game>/captures/<date-time>/ (cap-N.png, captures.tsv, flight/, dump-N/); the launcher's
@@ -94,7 +95,8 @@ void capture_take(int mode) {
     const char *kind = mode == CAPTURE_SHADER ? "shader" : mode == CAPTURE_VULKAN ? "vulkan" : "light";
     if (mode != CAPTURE_LIGHT) {
         snprintf(path, sizeof path, "%s/dump-%d", session, n);
-        if (!vk_dump_rearm(path, 0, 0, 0, 0, -1, 1, mode == CAPTURE_SHADER ? fs : NULL, 0, NULL)) {
+        int armed = mode == CAPTURE_SHADER ? vk_dump_rearm_inputs(path, fs) : vk_dump_rearm(path, 0, 0, 0, 0, -1, 1, NULL, 0, NULL);
+        if (!armed) {
             menu_notice("The previous Vulkan capture is still being written", 3);
             return;
         }
