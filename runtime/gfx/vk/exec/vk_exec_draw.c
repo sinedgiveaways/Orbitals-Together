@@ -159,11 +159,18 @@ static void note_extra_stages(const VkExec *ex) {
 // Which TEX/IMG bindings of a compute program have an integer-format view bound: the translator reads them as float
 // and takes the bits (floatBitsToUint), as SM86 does; in Vulkan a float image over an integer view is undefined
 // (format-07753): AMD and NVIDIA return the bits, Intel Arc drew the race black (issue #64). Array and buffer
-// bindings are left as they are. ORBITALS_INT_IMAGES=0 keeps the float images (to compare). s: the program's base shader.
+// bindings are left as they are. s: the program's base shader.
+static int integer_images_on(void) {
+    static _Thread_local int on = -1;
+    if (on < 0) {
+        const char *opt = cfg_get("ORBITALS_INT_IMAGES");   // 0 keeps the float declarations for comparison
+        on = !opt || strcmp(opt, "0") != 0;
+    }
+    return on;
+}
+
 static void cs_answers(VkExec *ex, const GfxShader *s, GfxShaderAnswers *a) {
-    static int on = -1;
-    if (on < 0) on = !cfg_get("ORBITALS_INT_IMAGES") || strcmp(cfg_get("ORBITALS_INT_IMAGES"), "0") != 0;
-    if (!on) return;
+    if (!integer_images_on()) return;
     for (int img = 0; s && img < 2; img++) {
         const GfxShaderRes *res;
         int n = gfx_shader_resources(s, img ? GFX_RES_IMG : GFX_RES_TEX, &res);
@@ -177,6 +184,33 @@ static void cs_answers(VkExec *ex, const GfxShader *s, GfxShaderAnswers *a) {
             else if (t == GFX_TYPE_SINT) a->img_sint |= 1ull << r->binding;
         }
     }
+}
+
+// Choose the sampled-type variant after the draw's shader memo. Uniforms can change a bindless texture's format
+// without changing its program or pipeline state. The same handle resolver feeds the descriptor writes.
+static const GfxShader *fragment_sampled_variant(VkExec *ex, const GfxShader *s) {
+    if (!s || !integer_images_on()) return s;
+    const GfxShaderRes *res;
+    int n = gfx_shader_resources(s, GFX_RES_TEX, &res);
+    GfxShaderAnswers a = {0};
+    for (int i = 0; i < n; i++) {
+        const GfxShaderRes *r = &res[i];
+        if (r->count > 1 || r->binding >= 64 || r->separate || (r->type & 0x400) || (r->type & 0xff) == 2) continue;
+        uint64_t h = image_res_handle(ex, NVN_STAGE_FS, r, 0, 0);
+        int t = vk_exec_sampled_numeric(h, r);
+        if (t == GFX_TYPE_UINT) a.img_uint |= 1ull << r->binding;
+        else if (t == GFX_TYPE_SINT) a.img_sint |= 1ull << r->binding;
+    }
+    if (!(a.img_uint | a.img_sint)) return s;
+    static _Thread_local struct {
+        const GfxShader *base, *variant;
+        uint64_t um, sm;
+    } memo;
+    if (memo.base != s || memo.um != a.img_uint || memo.sm != a.img_sint) {
+        memo.base = s, memo.um = a.img_uint, memo.sm = a.img_sint;
+        memo.variant = gfx_shader_int_variant(s, &a);
+    }
+    return memo.variant;
 }
 
 // ORBITALS_TRACE_REFUSED=1: log each program a draw or dispatch uses that has no prepared SPIR-V (the translator refused
@@ -612,6 +646,7 @@ int prepare_draw_ex(VkExec *ex, int prim, int32_t count, int restart, int mesh) 
     int oneshot = -1, skip = pipe_skip_mode();   // -1: not looked up
     if (!vs || (has_fs && !fs)) return vk_exec_frame.skip[VK_SKIP_SHADER_MISSING]++, 0;
     if (SP.n && skip_listed(vs, has_fs ? fs : NULL)) return 0;
+    fs = fragment_sampled_variant(ex, fs);
     PD_MARK(PD_SHADER);
     uint32_t fbl = feedback_prepare(ex, fs);
     if (ru_cap) ru_note_fbl(fbl);

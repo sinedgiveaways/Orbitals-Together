@@ -574,8 +574,9 @@ static void merge_cpu_writes(Tex *e) {
             }
             free(buf);
         }
-    storage_rewritten(e, 0, &e->gpu_gen);
-    e->wgen = now;   // read before the storage: a page the CPU writes during the merge is newer and comes next time
+    // Both checks must use the generation from before the merge. A write to a GPU-owned mip after its check
+    // still needs to count as a CPU write on the next pass, even if another mip was already uploaded.
+    e->gpu_gen = e->wgen = now;
     if (merged)
         log_limited(&n_log, "texture %#llx %ux%u fmt %#x levels %u: the CPU rewrote %u of its %u levels x layers after "
                     "the GPU wrote it: those taken from the storage", (unsigned long long)e->pub.addr, d->width,
