@@ -1222,6 +1222,14 @@ msgctxt "UI_MENU_VK_SUBGROUP_PIN_DESC"
 msgid "Fixes the shader subgroup size."
 msgstr ""
 
+msgctxt "UI_MENU_DIAGNOSTIC"
+msgid "Diagnostic mode"
+msgstr ""
+
+msgctxt "UI_MENU_DIAGNOSTIC_DESC"
+msgid "Logs what a bug report needs. In the game, F9 saves a capture, Shift+F9 a detailed one. Restart to apply."
+msgstr ""
+
 msgctxt "UI_MENU_TRACE"
 msgid "Performance log"
 msgstr ""

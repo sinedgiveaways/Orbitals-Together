@@ -9,6 +9,10 @@ In the zip:
                      size, never their content), the setup's state and the game's settings in the environment
     logs/            logs/orbitals*.log (this run's and the earlier ones) and logs/setup.log, the last 25 MiB of each
     orbitals.ini, setup-state.json, recomplauncher.json, spirv/failed-setup.tsv     when they exist
+    captures/<date-time>/   the latest session of the diagnostic mode (ORBITALS_DIAGNOSTIC, runtime/core/diag/capture.c):
+                     its index, screenshots, flight-recorder tables and the text files of its Vulkan dumps (passes.txt,
+                     images.txt), at most 20 MiB. Not the dumps' images and buffers: those are the game's textures and
+                     shaders, sent privately when a developer asks for them.
 Never in it: the game's files (exefs, romfs, aoc), the saves (profile/) and the shaders. The Windows user name in a path
 (C:\\Users\\<name>) is replaced with <user>; other names a path holds (a network share's, a folder's) are not. A
 https://<words>.trycloudflare.com address, the browser stream's room (whoever has it can take the free seat), is replaced
@@ -36,10 +40,22 @@ from pathlib import Path
 
 TAIL = 25 * 1024 * 1024  # a log longer than this keeps its last 25 MiB
 KEEP = 5  # the diagnostic zips kept in the folder
+CAPTURE_LIMIT = 20 * 1024 * 1024  # under GitHub's 25 MiB attachment limit, with the logs compressed beside them
+CAPTURE_TEXT = ("passes.txt", "images.txt")  # of each dump-N/: what each pass drew and bound, no pixels
 TEXT_FILES = ["orbitals.ini", "setup-state.json", "recomplauncher.json", "spirv/failed-setup.tsv"]
 # What the setup leaves (tools/prepare/prepare.py): present or not, and their size. Never their content.
-LEFT = ["orbitalgame.dll", "orbitalgame.so", "orbitalgame.id", "setup-complete", "setup-state.json", "exefs/main",
-        "orbitals.ini", "sm86/instructions.json", "spirv/failed-setup.tsv", "pipeline-cache.bin"]
+LEFT = [
+    "orbitalgame.dll",
+    "orbitalgame.so",
+    "orbitalgame.id",
+    "setup-complete",
+    "setup-state.json",
+    "exefs/main",
+    "orbitals.ini",
+    "sm86/instructions.json",
+    "spirv/failed-setup.tsv",
+    "pipeline-cache.bin",
+]
 
 
 # The browser stream's address (runtime/stream/stream_win.c): a secret, as the room is whoever has it
@@ -153,6 +169,43 @@ def clean_old(folder: Path) -> None:
         old.unlink(missing_ok=True)
 
 
+def add_captures(z: zipfile.ZipFile, game: Path, hide, notes: list[str]) -> None:
+    """The newest captures/<date-time>/ session with a capture or a flight-recorder dump: text first, then screenshots."""
+    root = game / "captures"
+    if not root.is_dir():
+        return
+    sessions = sorted((p for p in root.iterdir() if p.is_dir() and re.fullmatch(r"\d{8}-\d{6}", p.name)), reverse=True)
+    for session in sessions:
+        texts = [session / "captures.tsv", *sorted(session.glob("flight/*/frames.tsv"))]
+        dumps = sorted(p for p in session.glob("dump-*") if p.is_dir() and re.fullmatch(r"dump-\d+", p.name))
+        texts += [d / name for d in dumps for name in CAPTURE_TEXT]
+        shots = sorted(p for p in session.glob("cap-*.png") if re.fullmatch(r"cap-\d+\.png", p.name))
+        shots += sorted(session.glob("flight/*/f*.png"))
+        files = [p for p in [*texts, *shots] if p.is_file() and not p.is_symlink()]
+        if not files:
+            continue
+        left, written, omitted = CAPTURE_LIMIT, 0, 0
+        for p in files:
+            n = p.stat().st_size
+            if n > left:
+                omitted += 1
+                continue
+            rel = p.relative_to(game).as_posix()
+            if p.suffix in {".tsv", ".txt"}:
+                z.writestr(rel, hide(p.read_text(encoding="utf-8", errors="replace")))
+            else:
+                z.write(p, rel)
+            left -= n
+            written += 1
+        note = f"captures/{session.name}: {written} files"
+        if omitted:
+            note += f", {omitted} left out by the {CAPTURE_LIMIT // 2**20} MiB limit"
+        if dumps:
+            note += "; the Vulkan dumps' images stay in the game's captures folder"
+        notes.append(note)
+        return
+
+
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -183,6 +236,7 @@ def main() -> None:
                 p = game / rel
                 if p.is_file():
                     z.writestr(rel, hide(p.read_text(encoding="utf-8", errors="replace")))
+            add_captures(z, game, hide, notes)
             if notes:
                 z.writestr("notes.txt", "\n".join(notes) + "\n")
         clean_old(folder)

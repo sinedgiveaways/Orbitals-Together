@@ -468,7 +468,9 @@ static void lib_wait(const VkPipeState *s, const GKey *k, Layout *l, double end)
         }
         if (q && now >= steal_at) steal_at = end;   // helpers all busy: a worker takes it
         double until = q && steal_at < end ? steal_at : end;
+        const char *was = vk_sync_step("waiting for pipeline libraries");
         plat_cond_wait_ms(&done_cv, &P.lock, (uint32_t)(until - now) + 1);
+        if (was) vk_sync_step(was);
     }
 }
 
@@ -576,8 +578,10 @@ VkPipeline pipe_graphics(const VkPipeState *s, const VkPipeInfo **info, int asyn
         promote(p);
         uint64_t p0 = wait_ms ? perf_begin() : 0;   // the wait counts as the render thread's pipeline time
         double now;
+        const char *was = wait_ms ? vk_sync_step("waiting for a pipeline a worker builds") : NULL;
         while (p->building && !p->info.pipeline && wait_ms && (now = now_ms()) < end)
             plat_cond_wait_ms(&done_cv, &P.lock, (uint32_t)(end - now) + 1);
+        if (was) vk_sync_step(was);
         if (wait_ms) perf_end(PERF_PIPE, p0);
         if (wait_ms && !p->building) perf_count(PERF_CNT_PIPE_WAIT);
     }
@@ -827,7 +831,10 @@ static VkPipeline compute_create(const GfxShader *cs, const Layout *l) {
     if (vk_ctx()->has_exec_stats) ci.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
     if (vk_ctx()->has_exec_stats && cfg_get("ORBITALS_SPEC_ISA")) ci.flags |= VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR;
     VkPipeline pipe = VK_NULL_HANDLE;
-    if (vkCreateComputePipelines(P.device, P.cache, 1, &ci, NULL, &pipe) != VK_SUCCESS) pipe = VK_NULL_HANDLE;
+    const char *was = vk_sync_step("building a compute pipeline");
+    VkResult cr = vkCreateComputePipelines(P.device, P.cache, 1, &ci, NULL, &pipe);
+    if (was) vk_sync_step(was);
+    if (cr != VK_SUCCESS) pipe = VK_NULL_HANDLE;
     else if (vk_ctx()->has_exec_stats) log_stats(pipe, &(VkPipeState){.vs = cs});
     if (pipe && vk_ctx()->set_name) {   // validation messages name the program (build/spirv/<key>.glsl)
         const uint8_t *k = gfx_shader_key(cs);

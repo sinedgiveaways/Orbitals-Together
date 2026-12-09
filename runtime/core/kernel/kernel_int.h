@@ -53,6 +53,7 @@ typedef struct Fiber Fiber;
 struct RtThread {
     int preempt;               // first member: rt_dispatch reads it (host.h kern_preempt_pending)
     int host_depth;            // second member: host calls and SVCs in progress, while kern_host_track (host.h)
+    const char *host_fn;       // third member: the host function the thread is in, while kern_host_track (host.h)
     uint32_t handle;
     uint64_t id;
     Cpu *cpu;                  // the thread's own context
@@ -119,6 +120,7 @@ extern HandleSlot g_h[MAX_H];
 extern _Thread_local RtThread *tcur;
 _Static_assert(offsetof(RtThread, preempt) == 0, "host.h kern_preempt_pending reads the first int");
 _Static_assert(offsetof(RtThread, host_depth) == sizeof(int), "host.h kern_host_depth reads the second int");
+_Static_assert(offsetof(RtThread, host_fn) == 2 * sizeof(int), "host.h kern_host_fn reads the third member");
 extern RtThread *g_all, *g_wait, *g_main;
 extern uint64_t g_next_id, g_wseq, g_created;
 extern uint64_t g_main_stack;

@@ -1,0 +1,15 @@
+// ORBITALS_DIAGNOSTIC: the settings a bug report needs and captures on F9 (capture.c).
+#pragma once
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+void diag_defaults(void);   // main.c, after mem_init (which reads orbitals.ini) and before anything reads the settings
+int diag_on(void);          // ORBITALS_DIAGNOSTIC=1, after diag_defaults
+enum { CAPTURE_LIGHT, CAPTURE_VULKAN, CAPTURE_SHADER };
+void capture_take(int mode);   // window thread: F9, Shift+F9, Ctrl+F9; nothing without ORBITALS_DIAGNOSTIC
+
+#ifdef __cplusplus
+}
+#endif
