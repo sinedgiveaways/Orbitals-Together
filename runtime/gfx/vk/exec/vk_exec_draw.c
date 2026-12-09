@@ -538,8 +538,8 @@ static int skip_listed_in(const GfxShader *const *sh, const char *const *what, i
             if (!ok) continue;
             if (!__atomic_exchange_n(&SP.logged[i], 1, __ATOMIC_RELAXED))
                 rt_log("vk_exec: frame %llu: first %s skipped by ORBITALS_SKIP_PROGRAMS entry %d (%s program)",
-                       (unsigned long long)__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) + 1, i + 1,
-                       !strcmp(what[s], "compute") ? "dispatch" : "draw", what[s]);
+                       (unsigned long long)__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) + 1,
+                       !strcmp(what[s], "compute") ? "dispatch" : "draw", i + 1, what[s]);
             return 1;
         }
     return 0;
