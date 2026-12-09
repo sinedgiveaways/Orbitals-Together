@@ -10,8 +10,9 @@ In the zip:
     logs/            logs/orbitals*.log (this run's and the earlier ones) and logs/setup.log, the last 25 MiB of each
     orbitals.ini, setup-state.json, recomplauncher.json, spirv/failed-setup.tsv     when they exist
     captures/<date-time>/   the latest session of the diagnostic mode (ORBITALS_DIAGNOSTIC, runtime/core/diag/capture.c):
-                     its index, screenshots, flight-recorder tables and the text files of its Vulkan dumps (passes.txt,
-                     images.txt), at most 20 MiB. Not the dumps' images and buffers: those are the game's textures and
+                     its index, flight-recorder tables, the text files of its Vulkan dumps (passes.txt, images.txt)
+                     and its screenshots, the copies at most 1280 wide (cap-N-small.png) before the full ones, at most
+                     20 MiB. Not the dumps' images and buffers: those are the game's textures and
                      shaders, sent privately when a developer asks for them.
 Never in it: the game's files (exefs, romfs, aoc), the saves (profile/) and the shaders. The Windows user name in a path
 (C:\\Users\\<name>) is replaced with <user>; other names a path holds (a network share's, a folder's) are not. A
@@ -179,7 +180,10 @@ def add_captures(z: zipfile.ZipFile, game: Path, hide, notes: list[str]) -> None
         texts = [session / "captures.tsv", *sorted(session.glob("flight/*/frames.tsv"))]
         dumps = sorted(p for p in session.glob("dump-*") if p.is_dir() and re.fullmatch(r"dump-\d+", p.name))
         texts += [d / name for d in dumps for name in CAPTURE_TEXT]
-        shots = sorted(p for p in session.glob("cap-*.png") if re.fullmatch(r"cap-\d+\.png", p.name))
+        # the copies at most 1280 wide first (runtime/gfx/nvn/host/gfx_present.c save_small), then the full shots if room
+        small = sorted(p for p in session.glob("cap-*-small.png") if re.fullmatch(r"cap-\d+-small\.png", p.name))
+        full = sorted(p for p in session.glob("cap-*.png") if re.fullmatch(r"cap-\d+\.png", p.name))
+        shots = small + full
         shots += sorted(session.glob("flight/*/f*.png"))
         files = [p for p in [*texts, *shots] if p.is_file() and not p.is_symlink()]
         if not files:
