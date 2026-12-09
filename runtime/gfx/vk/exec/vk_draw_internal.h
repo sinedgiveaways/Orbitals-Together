@@ -218,6 +218,7 @@ int vk_exec_sampled_numeric(uint64_t h, const GfxShaderRes *r);
 // vk_exec_draw.c
 int find_stage(const prog_t *p, int nvn_stage, const uint8_t **ctl, const uint8_t **code, uint32_t *len);
 const GfxShader *shader_for(VkExec *ex, int st, int *present);
+int vk_exec_skip_listed_cs(const GfxShader *cs);   // ORBITALS_SKIP_PROGRAMS lists the dispatch's program (logged once)
 void spec_census(VkExec *ex, const GfxShader *s, int st);
 int prepare_draw_ex(VkExec *ex, int prim, int32_t count, int restart, int mesh);
 // vk_exec_ubuf.c

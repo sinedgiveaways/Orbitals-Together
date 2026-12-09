@@ -506,14 +506,16 @@ static int pipe_skip_mode(void) {
 }
 
 // ORBITALS_SKIP_PROGRAMS=<hex>[,<hex>...] (diagnosis): draws whose vertex or fragment program key (the 64 hex digits of
-// the breadcrumb and "last programs" lines) starts with one of these are left out, each one logged the first time.
+// the breadcrumb and "last programs" lines) starts with one of these are left out, each one logged the first time, and
+// dispatches whose compute program does (vk_exec_ops.c). Dispatches were not, until issue #25: the reporter skipped
+// d5a7447d, a dispatch of ~1 s each on an RX 6650 XT that stalled the first level's load, and it still ran.
 // Why: issue #22's NVIDIA faults ("instruction pointer invalid") were each narrowed to one program by skipping it on a
 // reporter's debug branch (c74a0d4e at Star High Sundae, 1c7a765b in the Shell Cup); in the release every reporter can.
 #define SKIP_PROGS 16
 static struct { int n; uint8_t key[SKIP_PROGS][32]; uint8_t len[SKIP_PROGS]; int logged[SKIP_PROGS]; } SP = {.n = -1};
 static int hexval(char c) { return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1; }
 
-static int skip_listed(const GfxShader *vs, const GfxShader *fs) {
+static int skip_listed_in(const GfxShader *const *sh, const char *const *what, int nsh) {
     if (SP.n < 0) {
         int n = 0;
         for (const char *p = cfg_get("ORBITALS_SKIP_PROGRAMS"); p && *p && n < SKIP_PROGS;) {
@@ -524,23 +526,35 @@ static int skip_listed(const GfxShader *vs, const GfxShader *fs) {
             while (*p && hexval(*p) < 0) p++;
         }
         __atomic_store_n(&SP.n, n, __ATOMIC_RELEASE);
-        if (n) rt_log("vk_exec: draws with %d listed programs are skipped (ORBITALS_SKIP_PROGRAMS, a diagnosis)", n);
+        if (n) rt_log("vk_exec: draws and dispatches with %d listed programs are skipped (ORBITALS_SKIP_PROGRAMS, a diagnosis)", n);
     }
     for (int i = 0; i < SP.n; i++)
-        for (int s = 0; s < 2; s++) {
-            const GfxShader *g = s ? fs : vs;
+        for (int s = 0; s < nsh; s++) {
+            const GfxShader *g = sh[s];
             if (!g) continue;
             const uint8_t *k = gfx_shader_key(g);
             int len = SP.len[i], ok = !memcmp(k, SP.key[i], (size_t)len / 2);
             if (ok && len & 1) ok = (k[len / 2] >> 4) == (SP.key[i][len / 2] >> 4);
             if (!ok) continue;
             if (!__atomic_exchange_n(&SP.logged[i], 1, __ATOMIC_RELAXED))
-                rt_log("vk_exec: frame %llu: first draw skipped by ORBITALS_SKIP_PROGRAMS entry %d (%s program)",
+                rt_log("vk_exec: frame %llu: first %s skipped by ORBITALS_SKIP_PROGRAMS entry %d (%s program)",
                        (unsigned long long)__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) + 1, i + 1,
-                       s ? "fragment" : "vertex");
+                       !strcmp(what[s], "compute") ? "dispatch" : "draw", what[s]);
             return 1;
         }
     return 0;
+}
+
+static int skip_listed(const GfxShader *vs, const GfxShader *fs) {
+    const GfxShader *sh[2] = {vs, fs};
+    static const char *const what[2] = {"vertex", "fragment"};
+    return skip_listed_in(sh, what, 2);
+}
+
+int vk_exec_skip_listed_cs(const GfxShader *cs) {
+    if (!SP.n) return 0;
+    static const char *const what[1] = {"compute"};
+    return skip_listed_in(&cs, what, 1);
 }
 
 // The previous draw's shaders, kept while its program and bound pipeline state stay the same: shader_for reads nothing

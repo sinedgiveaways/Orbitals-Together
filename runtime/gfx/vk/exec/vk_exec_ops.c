@@ -457,6 +457,7 @@ static void op_dispatch_body(VkExec *ex, const p_dispatch *d) {
     int present;
     const GfxShader *cs = shader_for(ex, NVN_STAGE_CS, &present);   // synchronous: a skipped dispatch changes results
     if (!cs) return;
+    if (vk_exec_skip_listed_cs(cs)) return;   // before its pipeline: a build that never ends is skipped too
     const VkPipeInfo *info = NULL;
     VkPipeline p = vk_pipeline_compute(cs, &info);
     if (!p || !info) return warn_once(W_PIPELINE, "a compute pipeline could not be created: dispatches with it are skipped");
@@ -507,6 +508,7 @@ static void op_dispatch_ind_body(VkExec *ex, const p_dispatch_ind *d) {
     int present;
     const GfxShader *cs = shader_for(ex, NVN_STAGE_CS, &present);
     if (!cs) return;
+    if (vk_exec_skip_listed_cs(cs)) return;
     const VkPipeInfo *info = NULL;
     VkPipeline p = vk_pipeline_compute(cs, &info);
     if (!p || !info) return warn_once(W_PIPELINE, "a compute pipeline could not be created: dispatches with it are skipped");

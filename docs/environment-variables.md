@@ -164,7 +164,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_MENU_TEST_SET` | `runtime/ui/menu/menu.cpp:260` | ORBITALS_MENU_TEST_SET=<frame>:<key>=<value>[,<key>=<value>...][;<frame>:...]: cfg_set of each key (ORBITALS_ prefix optional) at that presented frame; changes live settings with no input, menu open or not. orbitals.ini  |
 | `ORBITALS_MESH` | `runtime/gfx/vk/exec/vk_exec.c:38` | ORBITALS_MESH=0 counts them without drawing. |
 | `ORBITALS_MESH_COMPUTE` | `runtime/gfx/vk/exec/vk_mesh_cs.c:115` | ORBITALS_MESH_COMPUTE=1 on one with it (to compare both forms of the same frame); ORBITALS_MESH_COMPUTE=0 leaves them undrawn there. AMD's own driver also takes the compute passes by default: on Windows 26.10.x (RX 7600  |
-| `ORBITALS_MESH_SKIP` | `runtime/gfx/vk/exec/vk_exec_ops.c:740` | ORBITALS_MESH_SKIP (diagnosis, default 0; "ab": in the B blocks): task/mesh draws left out, to measure what they cost the GPU within one run (the mesh-as-compute form on a GTX 1050 Ti). |
+| `ORBITALS_MESH_SKIP` | `runtime/gfx/vk/exec/vk_exec_ops.c:742` | ORBITALS_MESH_SKIP (diagnosis, default 0; "ab": in the B blocks): task/mesh draws left out, to measure what they cost the GPU within one run (the mesh-as-compute form on a GTX 1050 Ti). |
 | `ORBITALS_MINIMAL_LAYOUT` | `runtime/gfx/nvn/tex/nvn_tex.c:113` |  |
 | `ORBITALS_MIRROR_CPU_GEN` | `runtime/gfx/vk/mem/vk_mem_log.c:224` |  |
 | `ORBITALS_MIRROR_GAP` | `runtime/gfx/vk/mem/vk_mem_log.c:221` |  |
@@ -186,7 +186,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_PHYS_LAZY` | `runtime/gfx/vk/mem/vk_mem_back.c:218` | default on |
 | `ORBITALS_PICTURE_FIT` | `runtime/gfx/nvn/host/gfx_present.c:723` | ORBITALS_PICTURE_FIT=stretch, else the largest one of the picture's own aspect ratio, centred (a 16:9 picture on the Steam Deck's 1280x800 screen gets bars of 40 rows above and below; a wider window, bars at the sides). |
 | `ORBITALS_PIPELINE_CACHE` | `runtime/gfx/vk/pipe/vk_pipeline.c:80` | ORBITALS_PIPELINE_CACHE overrides the path).  Provenance: the NVN -> Vulkan enum mappings (blend factors and equations, compare functions, stencil ops), the vertex format table with its 3-component fallback and the pipel |
-| `ORBITALS_PIPE_MEMO` | `runtime/gfx/vk/exec/vk_exec_draw.c:580` | ORBITALS_PIPE_MEMO=0 turns it off): the cache key is made from the state alone, and a pipeline once found only changes from its fast link to its optimised build, read from the info the cache entry keeps. |
+| `ORBITALS_PIPE_MEMO` | `runtime/gfx/vk/exec/vk_exec_draw.c:594` | ORBITALS_PIPE_MEMO=0 turns it off): the cache key is made from the state alone, and a pipeline once found only changes from its fast link to its optimised build, read from the info the cache entry keeps. |
 | `ORBITALS_PIPE_PREBUILD` | `runtime/gfx/vk/pipe/vk_pipe_keys.c:677` | prebuild_start logs the off case |
 | `ORBITALS_PIPE_SKIP` | `runtime/gfx/vk/exec/vk_exec_draw.c:498` | ORBITALS_PIPE_SKIP: which draws are skipped, rather than waited for, while their shaders or pipeline build. strict (0): only draws whose pass targets were all rendered in the last frames (RECENT_FRAMES); a pass with a ta |
 | `ORBITALS_PIPE_STALL` | `runtime/gfx/vk/pipe/vk_pipeline.c:957` | ORBITALS_PIPE_STALL=<hex prefix>[:ms] (a test, never set for players): a pipeline or stage library build whose vertex or fragment shader key starts with the prefix sleeps ms (60000) before it starts, as a driver build th |
@@ -255,7 +255,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_RUMBLE_TRIGGERS` | `runtime/input/input.c:710` |  |
 | `ORBITALS_SAVE` | `runtime/ui/menu/menu.cpp:291` |  |
 | `ORBITALS_SHADERS_AUTO` | `runtime/gfx/nvn/host/gfx_shader_auto.c:128` | ORBITALS_SHADERS_AUTO=0 turns it off. The child gets a quarter of the processors (at least one) so the game keeps the rest; its output is kept in logs/shaders-auto.log and its summary lines go into the run's log. |
-| `ORBITALS_SHADER_MEMO` | `runtime/gfx/vk/exec/vk_exec_draw.c:569` | ORBITALS_SHADER_MEMO=0 turns it off; =check looks the shaders up on every hit too and stops on a difference. |
+| `ORBITALS_SHADER_MEMO` | `runtime/gfx/vk/exec/vk_exec_draw.c:583` | ORBITALS_SHADER_MEMO=0 turns it off; =check looks the shaders up on every hit too and stops on a difference. |
 | `ORBITALS_SHADOW` | `runtime/gfx/vk/mem/vk_mem_log.c:231` |  |
 | `ORBITALS_SHADOW_CACHED` | `runtime/gfx/vk/mem/vk_mem_shadow_nc.c:23` | ORBITALS_SHADOW_CACHED: auto (default: non-coherent only without a cached coherent type), 0 (coherent, as before), 1 (cached, coherent or not; the flush and invalidate calls run on every shadow, a no-op in VMA on coheren |
 | `ORBITALS_SHADOW_CPU_GEN` | `runtime/gfx/vk/mem/vk_mem_log.c:225` |  |
@@ -275,7 +275,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_SHOTS_DIR` | `runtime/core/boot/boot.c:282` | ORBITALS_SHOTS_DIR=dir]: every step-th present in [lo, hi] saved as <dir>/f<n>.png (n the present), box-filtered to 480x270; ORBITALS_SHOTS=w<lo>-<hi>:<step> takes them by world-clock seconds instead, the first present a |
 | `ORBITALS_SHOTS_FULL` | `runtime/core/boot/boot.c:275` | ORBITALS_SHOTS_FULL=1), for finding short glitches. Pipeline builds stay asynchronous, so the pictures show what a player sees. |
 | `ORBITALS_SKIP_LOGOS` | `runtime/sdk/fs/romfs.c:351` | ORBITALS_SKIP_LOGOS=1: no boot logos; off by default, as the console shows them. The three logos (Nintendo, Shapefarm, Kepler) are one Bink movie; an empty file served in its place makes the game go straight to the warni |
-| `ORBITALS_SKIP_PROGRAMS` | `runtime/gfx/vk/exec/vk_exec_draw.c:519` | ORBITALS_SKIP_PROGRAMS=<hex>[,<hex>...] (diagnosis): draws whose vertex or fragment program key (the 64 hex digits of the breadcrumb and "last programs" lines) starts with one of these are left out, each one logged the f |
+| `ORBITALS_SKIP_PROGRAMS` | `runtime/gfx/vk/exec/vk_exec_draw.c:521` | ORBITALS_SKIP_PROGRAMS=<hex>[,<hex>...] (diagnosis): draws whose vertex or fragment program key (the 64 hex digits of the breadcrumb and "last programs" lines) starts with one of these are left out, each one logged the f |
 | `ORBITALS_SPARSE_IMAGES` | `runtime/gfx/vk/tex/vk_sparse.c:152` | default on |
 | `ORBITALS_SPARSE_MERGE` | `runtime/gfx/vk/tex/vk_sparse.c:391` | ORBITALS_SPARSE_MERGE) to what bound[] names now. The blocks of one bind are laid out in its memory x first (Vulkan 1.3 §33.4.4), so a run of slots contiguous in one block binds as one. RADV makes one VA update (a GEM_VA |
 | `ORBITALS_SPARSE_MIB` | `runtime/gfx/vk/tex/vk_sparse.c:141` | ORBITALS_SPARSE_MIB: most slot memory. run-sp3 (3 GB cap) bound 1 472 MiB, nearly all in three 8192x8192x68 arrays (BC6H 509, two ASTC as BC7 505 and 374), and 64 other textures (menu icons, the ASTC the arrays are copie |
