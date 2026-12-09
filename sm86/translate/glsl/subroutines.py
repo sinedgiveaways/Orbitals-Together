@@ -48,10 +48,13 @@ def _writes(stmt: str, r: int) -> bool:
 
 
 def calls(insns: list[Insn]) -> dict[int, tuple[int, int]] | None:
-    """{CALL index: (body start, RET index)} by the shape of the code, or None unless every CALL and RET fits: an
-    unpredicated CALL right after `MOV Rx, imm`; a body after an unpredicated EXIT, BRA or RET (nothing falls into it)
-    whose branches are forward jumps inside it and whose first RET is unpredicated; no other jump into a body. Where
-    the RET goes is checked on the translation (returns)."""
+    """{CALL index: (body start, RET index)} by the shape of the code, or None unless every RET fits. A CALL that
+    fits is an unpredicated CALL right after `MOV Rx, imm`, whose body after an unpredicated EXIT, BRA or RET
+    (nothing falls into it) has only forward jumps inside it and a first RET that is unpredicated; a CALL that does
+    not fit (predicated, no return address set: Orbitals' cs d5a7447d… calls its stubs `@!P0 CALL 0x27b0; BRA` back,
+    issue #25, 11/12/2026) stays what the switch form has always run it as, a plain jump, and only keeps the others
+    from inlining. No RET may be left over (it would jump from a body the form does not know), and no jump or
+    left-alone CALL may land inside a kept body. Where the RET goes is checked on the translation (returns)."""
     call_ks = [k for k, i in enumerate(insns) if i.op == "CALL"]
     rets = {k for k, i in enumerate(insns) if i.op == "RET"}
     if not call_ks or not rets:
@@ -62,25 +65,30 @@ def calls(insns: list[Insn]) -> dict[int, tuple[int, int]] | None:
         call = insns[c]
         t = index.get(call.pc + 16 + 4 * call.sv("Sa"))
         if t is None or t == 0 or c == 0 or not _plain(call):
-            return None
+            continue
         before = insns[t - 1]
         if before.op not in ("EXIT", "BRA", "RET") or not _plain(before):
-            return None
+            continue
         r = next((k for k in range(t, len(insns)) if insns[k].op in STOP), None)
         if r is None or r not in rets or not _plain(insns[r]) or insns[r].sym("addr") != "REL":
-            return None
-        for k in range(t, r):
-            if insns[k].op == "BRA":
-                dest = index.get(_branch_target(insns[k]))
-                if dest is None or not k < dest <= r:
-                    return None
+            continue
+        if any(
+            insns[k].op == "BRA"
+            and (index.get(_branch_target(insns[k])) is None or not k < index[_branch_target(insns[k])] <= r)
+            for k in range(t, r)
+        ):
+            continue
         if insns[c - 1].cls != "mov__RI" or not _plain(insns[c - 1]):
-            return None
+            continue
         out[c] = (t, r)
     bodies = {(t, r) for t, r in out.values()}
     if rets - {r for _, r in bodies}:
         return None
     for k, i in enumerate(insns):
+        if i.op == "CALL" and k not in out:
+            dest = index.get(i.pc + 16 + 4 * i.sv("Sa"), -1)
+            if any(t <= dest <= r for t, r in bodies):
+                return None
         if i.op == "BRA" and not any(t <= k <= r for t, r in bodies):
             dest = index.get(_branch_target(i), -1)
             if any(t <= dest <= r for t, r in bodies):

@@ -570,23 +570,18 @@ def translate(
     body = []
     stmts: list[str] = []  # per instruction, for the structured form (flow.py)
     branches: dict[int, tuple[int, str | None]] = {}
-    # A CALL in a program without RET never comes back: a jump (DrivePassShaderDefault 294, 256 KB, whose switch form
-    # took RADV 4 GB to compile in run92). Structured like a BRA then.
-    call_jumps = not any(i.op == "RET" for i in insns)
-    # Subroutines called from several places: a copy in each call in the structured form (glsl/subroutines.py)
+    # Subroutines called from several places: a copy in each call in the structured form (glsl/subroutines.py). Every
+    # other CALL.REL.NOINC runs as the plain jump the switch form has always run it as: the caller stored its return
+    # address itself and the RET jumps back through that register (a CALL in a program without RET never comes back:
+    # DrivePassShaderDefault 294, 256 KB, whose switch form took RADV 4 GB to compile in run92).
     inline = subroutines.calls(insns) or {}
     rets = {r for _, r in inline.values()}
-    structurable = not any(
-        i.op in ("BRX", "BRXU")
-        or (i.op == "RET" and k not in rets)
-        or (i.op == "CALL" and not call_jumps and k not in inline)
-        for k, i in enumerate(insns)
-    )
+    structurable = not any(i.op in ("BRX", "BRXU") or (i.op == "RET" and k not in rets) for k, i in enumerate(insns))
     index = {i.pc: k for k, i in enumerate(insns)}
     # a BRX's targets when its jump table was found (brx_targets gives every pc when it was not)
     brx = brx_targets(insns, c1) if any(i.op in ("BRX", "BRXU") for i in insns) else set()
     reach = reachable_pcs(insns, brx if brx != {i.pc for i in insns} else None)
-    for i in insns:
+    for k, i in enumerate(insns):
         if i.pc in targets:
             body.append(f"    case {i.pc}u:")
             if i.pc:
@@ -597,10 +592,10 @@ def translate(
                 raise Unsupported(f"CALL.{i.sym('depth')}")
             target = i.pc + 16 + 4 * i.sv("Sa")
             stmt = f"{{ pc = {target}u; continue; }}"
-            if call_jumps:
+            if k not in inline:
                 b.fold.clear()
                 cond = pred(i.v("Pg"), i.v("Pg@not")) if i.v("Pg", PT) != PT or i.v("Pg@not", 0) else None
-                branches[len(stmts)] = (index.get(target, len(insns)), cond)
+                branches[k] = (index.get(target, len(insns)), cond)
                 if target not in index and target < insns[-1].pc + 16:
                     structurable = False
         elif i.op == "RET":
