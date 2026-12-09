@@ -716,6 +716,11 @@ int prepare_draw_ex(VkExec *ex, int prim, int32_t count, int restart, int mesh) 
         vkCmdSetDepthTestEnable(ex->cb, VK_FALSE);
         B.st_valid = 0;   // the next draw sets its depth test again
     }
+    int oq_cmp = !s.fs && !vk_pipeline_target_wmask(&s, 0) && s.ds.dt ? vk_exec_oq_cmp() : -1;
+    if (oq_cmp >= 0) {   // ORBITALS_OCCLUSION=cmp (vk_exec_xfer.c)
+        vkCmdSetDepthCompareOp(ex->cb, (VkCompareOp)oq_cmp);
+        B.st_valid = 0;
+    }
     if (vk_pt_enabled() && vk_pt_draw_mode()) vk_pt_draw(ex->cb, s.vs, s.fs);
     if (vk_spec_census_on()) spec_census(ex, vs, NVN_STAGE_VS), spec_census(ex, fs, NVN_STAGE_FS);
     PD_MARK(PD_VB);

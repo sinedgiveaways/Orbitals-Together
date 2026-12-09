@@ -259,12 +259,13 @@ void vk_exec_xfer_shutdown(void) {
 // boxes (no fragment stage, no colour written, a query open) are drawn without the depth test, so the count is what
 // the box covers on screen. In an empty sky 555 of 619 boxes read 0 (09/12/2026): 0 without the depth test too means
 // the boxes make no fragments (geometry, vertex shader, clipping); a count means the depth test removes them.
-static int oq_mode(void) {   // 0 off, 1 visible, 2 log, 3 ab, 4 nodepth
+static int oq_mode(void) {   // 0 off, 1 visible, 2 log, 3 ab, 4 nodepth, 5 cmp
     static int mode = -1;
     if (mode < 0) {
         const char *e = cfg_get("ORBITALS_OCCLUSION");
         mode = e && !strcmp(e, "visible") ? 1 : e && !strcmp(e, "log") ? 2 : e && !strcmp(e, "ab") ? 3
-             : e && !strcmp(e, "nodepth") ? 4 : 0;
+             : e && !strcmp(e, "nodepth") ? 4 : e && !strcmp(e, "cmp") ? 5 : 0;
+        if (mode == 5) rt_log("vk: occlusion boxes' depth compare op cycled every 30 s of world clock, counts logged (ORBITALS_OCCLUSION=cmp)");
         if (mode == 4) rt_log("vk: occlusion boxes drawn without the depth test in the B blocks, counts logged (ORBITALS_OCCLUSION=nodepth)");
         if (mode == 1) rt_log("vk: samples-passed reports count 1024 samples more: every occlusion query passes (ORBITALS_OCCLUSION=visible)");
         if (mode == 2) rt_log("vk: occlusion counts logged every 10 s (ORBITALS_OCCLUSION=log)");
@@ -273,6 +274,24 @@ static int oq_mode(void) {   // 0 off, 1 visible, 2 log, 3 ab, 4 nodepth
     return mode;
 }
 int vk_exec_oq_nodepth(void) { return oq_open >= 0 && oq_mode() == 4 && rt_ab(); }
+
+// ORBITALS_OCCLUSION=cmp (diagnostic build): logged as "log" is, and the occlusion boxes' depth compare op cycles with the
+// world clock, 30 s each: the game's (GEQUAL), LEQUAL, NOT_EQUAL, ALWAYS. The 9th build showed the boxes draw pixels
+// that the depth test removes, and their corners projected with the view's matrix land over depth they pass. Which
+// compare op lets them through tells why: LEQUAL, their depth is behind what is stored (positions or depth wrong);
+// NOT_EQUAL but neither GEQUAL nor LEQUAL, their depth is NaN. Returns the op (VkCompareOp) or -1 for the game's.
+int vk_exec_oq_cmp(void) {
+    if (oq_open < 0 || oq_mode() != 5) return -1;
+    int64_t w = frame_step_world_us();
+    int k = w < 0 ? 0 : (int)(w / 30000000 % 4);
+    return k == 0 ? -1 : k == 1 ? VK_COMPARE_OP_LESS_OR_EQUAL : k == 2 ? VK_COMPARE_OP_NOT_EQUAL : VK_COMPARE_OP_ALWAYS;
+}
+static const char *oq_cmp_name(void) {
+    if (oq_mode() != 5) return NULL;
+    int64_t w = frame_step_world_us();
+    int k = w < 0 ? 0 : (int)(w / 30000000 % 4);
+    return k == 0 ? "boxes GEQUAL (the game's)" : k == 1 ? "boxes LEQUAL" : k == 2 ? "boxes NOT_EQUAL" : "boxes ALWAYS";
+}
 static uint64_t oq_bias(void) { return oq_mode() == 1 || (oq_mode() == 3 && rt_ab()) ? 1024 : 0; }
 
 // ORBITALS_OCCLUSION=log, on the completion thread only
@@ -300,7 +319,7 @@ static void oq_note(const OqSegment *s, uint64_t count, uint32_t unavail) {
            "%llu with no draw counted since the last report or reset, "
            "%llu segments missing a draw (ring full: %llu draws uncounted), %llu queries unavailable after their fence; "
            "count written %.2f ms after the hand-off on average, %.2f ms at most",
-           oq_bias() ? "every query passes" : oq_mode() == 4 && rt_ab() ? "boxes without depth test" : "the game's culling", (now - oq_st.t0) / 1e9, (unsigned long long)oq_st.reports, (unsigned long long)oq_st.zero,
+           oq_bias() ? "every query passes" : oq_mode() == 4 && rt_ab() ? "boxes without depth test" : oq_cmp_name() ? oq_cmp_name() : "the game's culling", (now - oq_st.t0) / 1e9, (unsigned long long)oq_st.reports, (unsigned long long)oq_st.zero,
            (unsigned long long)oq_st.flips, (unsigned long long)oq_st.empty, (unsigned long long)oq_st.lost, (unsigned long long)(full - oq_st.full0),
            (unsigned long long)oq_st.unavail, oq_st.delay_ns / 1e6 / (double)oq_st.reports, oq_st.delay_max / 1e6);
     memset(&oq_st, 0, sizeof oq_st);
