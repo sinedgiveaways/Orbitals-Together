@@ -7,7 +7,7 @@
 //   F9               screenshot, the flight recorder's recent frames, every guest thread's wait and call chain (the
 //                    host function each one is in, and what the submission side is doing: kernel_diag.c)
 //   Shift+F9         the same, and the next frame dumped by the Vulkan back end (vk_dump.c: passes, draws, images)
-//   Ctrl+F9          the same as Shift+F9, only the render passes that draw with the fragment shader(s) in
+//   Ctrl+F9 or F7    the same as Shift+F9, only the render passes that draw with the fragment shader(s) in
 //                    ORBITALS_CAPTURE_FS (16 hex digits each, comma-separated, from an earlier dump's passes.txt), with
 //                    every 2D texture those draws sample, as they read it (vk_dump_rearm_inputs)
 // With ORBITALS_CAPTURE_FS set (and no ORBITALS_DUMP_DRAWS of the player's), both dumps also copy the first colour
@@ -120,4 +120,13 @@ void capture_take(int mode) {
     kern_threads_dump();   // every guest thread's wait and frames, into the log
     snprintf(msg, sizeof msg, "%s capture %d", mode == CAPTURE_SHADER ? "Shader" : mode == CAPTURE_VULKAN ? "Vulkan" : "Diagnostic", n);
     menu_notice(msg, 3);
+}
+
+// Each capture key into the log with its modifiers (SDL_Keymod), so a capture that does not come is told from a key the
+// window never got: the owner's Ctrl+F9 left no trace at all (09/12/2026).
+void capture_key(const char *key, unsigned mods, int mode) {
+    if (!diag_on()) return;
+    rt_log("capture: %s pressed (modifiers %#x): %s", key, mods,
+           mode == CAPTURE_SHADER ? "shader capture" : mode == CAPTURE_VULKAN ? "Vulkan capture" : "capture");
+    capture_take(mode);
 }
