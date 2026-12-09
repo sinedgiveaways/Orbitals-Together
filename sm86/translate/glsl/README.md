@@ -6,7 +6,7 @@ The SM86 → GLSL 4.6 translator, split by responsibility. Used as `import glsl`
 | File | Contents |
 |---|---|
 | `__init__.py` | What the package exports (`translate`, `compute_shape`, `Unsupported`) |
-| `core.py` | `Builder` (state, operands, dispatch by opcode in `insn`) and `translate()`: branches, structured form (`flow.py`) or a `switch` on the PC, `inline_single_call`, `compute_shape` |
+| `core.py` | `Builder` (state, operands, dispatch by opcode in `insn`) and `translate()`: branches, structured form (`flow.py`) or the switch on the PC as one function per straight segment (`switch_states`), `inline_single_call`, `compute_shape` |
 | `alu.py` | Integer, float, predicate and packing instructions (`IADD3`, `IMAD`, `LOP3`, `FSET`, `HADD2`…) |
 | `mem.py` | Memory: constant banks (`ULDC`, `LDC`), global as storage buffers (`LDG`/`STG`, atomics, base tracking), shared, local, attributes (`ALD`/`AST`) and `IPA` with its `w` fold |
 | `handle_flow.py` | A texture handle register found by the definitions that reach the TEX through the branches, when the trace in listing order cannot say (one texture and floats) |

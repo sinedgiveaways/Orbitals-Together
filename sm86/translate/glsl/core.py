@@ -511,6 +511,76 @@ def compute_shape(control: bytes) -> tuple[int, int, int, int]:
 # memory and the loads stay: robustBufferAccess keeps its out-of-range reads harmless.
 ZOMBIE_SKIPS = frozenset({"STG", "STS", "ATOMG", "ATOMS", "ATOM", "RED", "SUST", "SURED", "SUATOM"})
 
+RETURN_END = 0xFFFFFFFF   # a state's `return;`: dispatches to no case, and `default: return;` ends the program
+
+
+def switch_states(body: list[str]) -> tuple[list[str], list[str]] | None:
+    """The dispatch loop's body as one function per straight segment, `uint st_<pc>()` returning the next pc (translate's
+    switch form, which the structured form could not take). Why: on AMD (amdllpc, RADV and amdgpu's own shaders) the
+    loop + switch with every register live across every case builds a phi web the compiler drowns in -- program
+    d5a7447d (cs) reached 716 OpPhis for 59 registers and its pipeline took minutes to compile or hung (issue #36's
+    2791 skinning programs rebuilt as switches in 0.6.13, #25). As functions a segment's registers are live only in
+    it: the phi web collapses to one phi per dispatch (the returned pc), the GPRs sit in file-scope globals, and each
+    function's code compiles as the straight form already did.
+
+    One divergence, pinned in tests/test_switch_states.py: a program that runs off its last instruction spins to
+    LOOP_CAP in the switch (the pc never changes) and ends as a function. No translated program does -- every one ends
+    in EXIT or a BRA, and trailing padding emits nothing (0 of the switch-form programs of the owner's dump end any
+    other way) -- so the difference is unreachable.
+
+    Exact textual rewrite of translate's `body`: every statement line is one instruction's translation (the emitters
+    join on one line or wrap in a block), every jump is `{ pc = E; continue; }` on its own line (possibly under an
+    `if`), every program end `return;`. A case whose last line is not a return falls through to the next case, as the
+    switch did, so the two join in one function and the next case dispatches into it (`case 864u: pc = st_848();
+    continue;`): one loop iteration per jump, exactly as many as the switch spent, so LOOP_CAP still bounds the same
+    jumps. The register, predicate and `exited` globals go with the functions (core.py's gdecl). Returns None when the
+    body is not in that shape.
+    """
+    groups: list[tuple[int, list[str]]] = []
+    for ln in body:
+        m = re.match(r"    case (\d+)u:$", ln)
+        if m:
+            groups.append((int(m.group(1)), []))
+        elif groups:
+            if not ln.startswith("        "):
+                return None
+            groups[-1][1].append(ln[8:])
+        else:
+            return None
+    fns: list[str] = []
+    cases: list[str] = []
+    seg_pc, seg = -1, []
+
+    def close() -> None:
+        nonlocal seg_pc, seg
+        fns.append(f"uint st_{seg_pc}() {{")
+        fns.extend(f"    {ln}" for ln in seg)
+        fns.append("}")
+        seg_pc, seg = -1, []
+
+    for pc, lines in groups:
+        for j, ln in enumerate(lines):
+            ln = re.sub(r"\{ pc = (.+?); continue; \}", r"return \1;", ln)
+            lines[j] = ln.replace("return;", f"return {RETURN_END}u;")
+        if seg_pc >= 0:
+            last = seg[-1].strip() if seg else ""
+            ends = bool(re.fullmatch(r"return .*;", last)) or (last.endswith(f"return {RETURN_END}u;")
+                                                               and not last.startswith("if "))
+            if ends:
+                close()
+            else:
+                cases.append(f"    case {pc}u: pc = st_{seg_pc}(); continue;")   # the switch fell through to here
+        if seg_pc < 0:
+            seg_pc = pc
+            cases.append(f"    case {pc}u: pc = st_{pc}(); continue;")
+        seg += lines
+    if seg_pc >= 0:
+        last = seg[-1].strip() if seg else ""
+        if not (re.fullmatch(r"return .*;", last) or last.endswith(f"return {RETURN_END}u;")):
+            seg.append(f"return {RETURN_END}u;")   # ran off the last case: the switch fell into `default: return;`
+        close()
+    return fns, cases
+
 
 def translate(
     sph: Sph | None, insns: list[Insn], stage: str, shape: tuple[int, int, int, int] | None = None, c1: bytes = b""
@@ -687,9 +757,10 @@ def translate(
     # FFMA: frontend/maxwell/translate/impl/floating_point_add.cpp:25, floating_point_multiply.cpp:66). Two programs
     # computing one position (a depth pre-pass and an EQUAL colour pass) must get the same bits, as on the console;
     # fused differently, the first game's  failed the EQUAL test and stayed black (01/11/2026).
-    decl = [f"    precise uint {regs};", f"    bool {preds};", "    uint loops = 0u;"]
+    gdecl = [f"precise uint {regs};", f"bool {preds};", "uint loops = 0u;"]
     if b.zombie:
-        decl.append("    bool exited = false;")
+        gdecl.append("bool exited = false;")
+    decl = [f"    {x}" for x in gdecl]
     if stage == "vs" and not (b.task or b.mesh):
         decl.append("    gl_PointSize = support.point_size;")   # first: a program that writes its own overrides it
         # The position components a program does not write are (0, 0, 0, 1) on the console; Vulkan leaves them
@@ -714,6 +785,10 @@ def translate(
     entry = "void sm_main() {" if b.task or b.mesh else "void main() {"
     if structured is not None:
         prog = [entry, *decl, *structured, "}"]
+    elif (states := switch_states(body)) is not None:
+        fns, cases = states
+        main = [*decl[len(gdecl):], "    uint pc = 0u;", "    for (; loops < LOOP_CAP; loops++) {", "    switch (pc) {"]
+        prog = [*gdecl, *fns, entry, *main, *cases, "    default: return;", "    }", "    }", "}"]
     else:
         main = [*decl, "    uint pc = 0u;", "    for (; loops < LOOP_CAP; loops++) {", "    switch (pc) {"]
         prog = [entry, *main, *body, "    default: return;", "    }", "    }", "}"]
