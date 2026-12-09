@@ -175,6 +175,10 @@ static int oq_lost;                      // replay: the segment missed a draw (r
 static uint64_t oq_count;                // completion thread: samples since the last reset
 
 static uint64_t oq_full;                 // draws the full ring left uncounted (ORBITALS_OCCLUSION=log)
+// replay: where the segment's first query began (its view, its pass and draw in a dump frame). A report can come a
+// few boxes later, in the next pass, as the game's do (owner's dump, 09/12/2026: the last 4 reports of the right view's
+// box passes in the left view's first one): labelled at the report, they took the next pass's view.
+static int oq_seg_set, oq_seg_view, oq_seg_pass, oq_seg_draws;
 
 // view: 1 when the pass's viewport starts right of x = 0 (split screen's right view); dir: the dump's folder when the
 // segment closed in the dump frame (occlusion.txt), else NULL; pass, draws: where in it (vk_dump_where)
@@ -229,6 +233,11 @@ void vk_exec_oq_draw(VkExec *ex) {
     }
     oq_busy[q] = 1;
     oq_next++;
+    if (!oq_seg_set) {
+        oq_seg_set = 1, oq_seg_view = ex->vp[0][0] > 0, oq_seg_pass = -1;
+        char dir[8];
+        if (vk_dump_armed && !vk_dump_where(&oq_seg_pass, &oq_seg_draws, dir, sizeof dir)) oq_seg_pass = -1;
+    }
     vkCmdBeginQuery(ex->cb, oq_pool, q, oq_flags);
     ex->recorded++;
     oq_open = (int)q;
@@ -355,9 +364,12 @@ static void oq_segment(VkExec *ex, uint64_t addr, int reset) {
     oq_close(ex);
     OqSegment *s = malloc(sizeof *s + sizeof *s->q * oq_nseg);
     if (!s) rt_fatal("vk: out of memory");
-    s->addr = addr, s->reset = reset, s->lost = oq_lost, s->n = oq_nseg, s->view = ex->vp[0][0] > 0;
+    s->addr = addr, s->reset = reset, s->lost = oq_lost, s->n = oq_nseg;
     char dir[400];
     s->dir = vk_dump_armed && vk_dump_where(&s->pass, &s->draws, dir, sizeof dir) ? strdup(dir) : NULL;
+    s->view = oq_seg_set ? oq_seg_view : ex->vp[0][0] > 0;
+    if (oq_seg_set && oq_seg_pass >= 0) s->pass = oq_seg_pass, s->draws = oq_seg_draws;
+    oq_seg_set = 0;
     memcpy(s->q, oq_seg, sizeof *s->q * oq_nseg);
     oq_nseg = 0, oq_lost = 0;
     vk_completion_add(ex->fence, oq_cb, s);
