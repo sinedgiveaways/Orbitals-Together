@@ -172,7 +172,9 @@ static void write_images(const Job *j) {
     // A BC texture's blocks (vk_dump.c block_format, "_blocks"): the PNG scales the 32-bit words to 8 bits, which loses
     // the endpoints; the raw blocks go beside it so a script decodes the texture exactly (striped asteroid, 03/12/2026)
     // A focused capture's sampled inputs (vk_dump_rearm_inputs): a G-buffer packs material channels, alpha among them.
-    if (strstr(j->name, "_blocks") || strstr(j->name, "_input")) {
+    // Depth too: its PNG maps [min, max] to 8 bits, too coarse to test the occlusion boxes against (reverse Z keeps a
+    // scene in 0-0.03, 09/12/2026).
+    if (strstr(j->name, "_blocks") || strstr(j->name, "_input") || mode_of(j->f) == M_DEPTH) {
         char raw[600];
         snprintf(raw, sizeof raw, "%s/%s.bin", dump_dir, j->name);
         FILE *rf = fopen(raw, "wb");

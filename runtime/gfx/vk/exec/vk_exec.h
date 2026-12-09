@@ -189,6 +189,7 @@ void vk_dump_pass_close(VkExec *ex);   // before vkCmdEndRendering
 int vk_dump_rearm(const char *dir, int ubo, int luts, int log_n, int from, int to, int skip_runs, const char *fs, int after,
                   const char *cs);
 int vk_dump_rearm_inputs(const char *dir, const char *fs);   // fs's passes and the 2D textures fs's draws sample
+int vk_dump_where(int *pass, int *draws, char *dir, size_t n);   // recording the dump frame: its pass, draws, folder
 void vk_dump_init(void);                 // reads the environment; vk_exec_record's first call
 void vk_dump_pass_end(VkExec *ex);       // after vkCmdEndRendering
 void vk_dump_draw(VkExec *ex, const VkPipeState *s, VkPipeline p, const VkPipeInfo *info);   // after a draw's binds;
