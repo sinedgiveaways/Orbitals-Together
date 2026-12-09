@@ -299,7 +299,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_STEAM_APPIDS` | `runtime/ui/menu/settings_tabs.cpp:258` |  |
 | `ORBITALS_STEAM_INVITE` | `runtime/steam/steam_rpt.c:193` |  |
 | `ORBITALS_STICK_DEADZONE` | `runtime/ui/menu/settings_tabs.cpp:388` | input.c |
-| `ORBITALS_SUBMIT_CATCHUP` | `runtime/gfx/nvn/api/nvn_api_core.c:843` | ORBITALS_SUBMIT_CATCHUP (default 0 since 08/12/2026; 1, "ab", "report"): the submit returns once its replay and GPU work are done, as on the console, where the GPU runs a submit right after it and what it writes (timesta |
+| `ORBITALS_SUBMIT_CATCHUP` | `runtime/gfx/nvn/api/nvn_api_core.c:847` | ORBITALS_SUBMIT_CATCHUP (default 1, 0 when ORBITALS_EARLY_READ waits: Linux; "ab", "report"): the submit returns once its replay and GPU work are done, as on the console, where the GPU runs a submit right after it and wh |
 | `ORBITALS_SUBMIT_THREAD` | `runtime/gfx/vk/device/vk_sync.c:501` | ORBITALS_SUBMIT_THREAD (default 1; "ab" in the B blocks only): a part's vkQueueSubmit2 (vk_sync_split_with) is not made on the replay thread, the race frame's critical path, but by the thread "vk submit": in the race ~1, |
 | `ORBITALS_SWITCH2` | `runtime/input/linux_switch2.c:490` | ORBITALS_SWITCH2=2 logs each device once: BlueZ repeats an advertisement every time it hears it (DuplicateData) |
 | `ORBITALS_SWKBD_ANSWER` | `runtime/probes/ov_probe.c:835` | ORBITALS_SWKBD_ANSWER, then the window pressed by ORBITALS_SWKBD_TEST) and the shared fonts when tools/extract_fonts.py has written them. The named fatal stubs, and the account UID of a second run, are checked in child p |
