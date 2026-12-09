@@ -25,6 +25,7 @@
 #include "vk_dump_internal.h"
 
 #define DRAW_CAP 256                   // draw snapshots per dump
+#define WALL_DRAW_CAP 512              // chapter 10: 281 draws in the left view's G-buffer
 static int draw_lo = -1, draw_hi = -1; // ORBITALS_DUMP_DRAWS=<from>-<to>: passes copied after every draw (-1: none)
 static uint32_t draw_rect[4];          // ORBITALS_DUMP_DRAWS_RECT: x, y, w, h of the snapshots (w 0: the whole target)
 static int draw_n;                     // snapshots in the selected run
@@ -34,6 +35,7 @@ static int ndraw_fs;
 static int draw_run_on;                // latched through replay's splits of the selected pass
 static uint64_t draw_targets;          // targets of that pass, to stop at the next pass
 static _Thread_local int draw_pending; // this thread recorded a draw selected for a snapshot
+static int wall_draws, wall_saved;     // targeted t3 capture, with its own limit and no per-draw buffer copies
 
 void draws_init(void) {
     const char *dp = cfg_get("ORBITALS_DUMP_DRAWS");
@@ -56,7 +58,12 @@ void draws_init(void) {
     draw_target = dt && *dt >= '0' && *dt <= '7' && !dt[1] ? *dt - '0' : 0;
 }
 
-void draws_reset(void) { draw_n = draw_run_on = 0; }
+void draws_reset(int wall) {
+    wall_draws = wall;
+    draw_n = draw_run_on = wall_saved = 0;
+}
+
+int draws_wall_saved(void) { return wall_saved; }
 
 // 24, not 12: the burn ribbon (M_VFX_GrowingPlant_Burn) binds 7 uniform blocks and 8 buffer textures, and with 12 its
 // last three tables were never copied (dump_feu12/13), so its vertex shader could not be replayed offline from one dump
@@ -78,7 +85,7 @@ static _Thread_local struct {
 void vk_dump_draw_args(const char *kind, int64_t count, int64_t inst, int64_t base, uint64_t ibuf, uint32_t isize,
                        uint64_t ind, uint32_t indbytes) {
     vk_dump_oq_args(kind, count, base, ibuf, isize);
-    if (!draw_pending) return;
+    if (!draw_pending || wall_draws) return;
     pend_args.kind = kind, pend_args.count = count, pend_args.inst = inst, pend_args.base = base;
     pend_args.ibuf = ibuf, pend_args.isize = isize, pend_args.ind = ind, pend_args.indbytes = indbytes;
 }
@@ -95,7 +102,7 @@ static const char *copy_upto(VkExec *ex, uint64_t addr, uint64_t want, uint64_t 
     return buf_copy_named(ex, addr, n, name);
 }
 
-int draws_pending(void) { return draw_pending; }
+int draws_pending(void) { return draw_pending && !wall_draws; }
 
 static void pend_free(void) {   // the CPU copies of a selected draw that will not be written
     for (int i = 0; i < pend_nbuf; i++) free(pend_buf[i].cpu), pend_buf[i].cpu = NULL;
@@ -116,10 +123,21 @@ void draws_note_buf(uint64_t addr, uint64_t bytes, const char *tag) {
     snprintf(pend_buf[pend_nbuf++].tag, sizeof pend_buf[0].tag, "%s", tag);
 }
 
-void draws_select(VkExec *ex, const VkPipeState *s, int pass) {
+int draws_select(VkExec *ex, const VkPipeState *s, int pass) {
     draw_pending = 0;
     pend_free();
     pend_args.kind = NULL;
+    if (wall_draws) {
+        const VkExecTarget *t = &ex->color[3];
+        // The chapter 10 G-buffer carries base color in t3, with normals in packed 10-bit t1. Both views use
+        // the same image. The reported wall was in the left viewport, and its G-buffer spans several passes.
+        draw_pending = frame_now() == dump_frame && draw_n < WALL_DRAW_CAP && ex->pass_ncolor == 8 &&
+                       t->image && t->format == VK_FORMAT_B8G8R8A8_SRGB && t->samples == 1 && !t->is3d &&
+                       ex->color[1].format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 && ex->vp[0][0] == 0 &&
+                       t->width >= 11 && t->height >= 12 && ex->vp[0][2] > 0 && ex->vp[0][2] <= t->width / 2 &&
+                       s->fs && !s->raster_discard && vk_pipeline_target_wmask(s, 3);
+        return draw_pending ? draw_n : -1;
+    }
     if (frame_now() == dump_frame && !draw_run_on) {
         int match = pass >= draw_lo && pass <= draw_hi;
         if (ndraw_fs) {
@@ -129,6 +147,7 @@ void draws_select(VkExec *ex, const VkPipeState *s, int pass) {
         if (match) draw_run_on = 1, draw_targets = targets_sig(ex);   // draw_n goes on: a later run must not reuse names
     }
     if (draw_run_on && frame_now() == dump_frame) draw_pending = 1;
+    return -1;
 }
 
 const char *draws_pass_end(uint64_t sig, const char *skip) {
@@ -141,13 +160,15 @@ const char *draws_pass_end(uint64_t sig, const char *skip) {
 // are invalid and otherwise produce a plausible-looking but unchanged PNG.
 void vk_dump_draw_after(VkExec *ex) {
     plat_mutex_lock(&rec_lock);
-    if (!draw_pending || !draw_run_on || frame_now() != dump_frame || draw_n >= DRAW_CAP) {
+    if (!draw_pending || (!wall_draws && !draw_run_on) || frame_now() != dump_frame ||
+        draw_n >= (wall_draws ? WALL_DRAW_CAP : DRAW_CAP)) {
         draw_pending = 0;
         plat_mutex_unlock(&rec_lock);
         pend_free();
         return;
     }
     draw_pending = 0;
+    int wall = wall_draws;
     int n = draw_n++;
     plat_mutex_unlock(&rec_lock);
     int reopen;
@@ -198,22 +219,34 @@ void vk_dump_draw_after(VkExec *ex) {
         plat_mutex_unlock(&rec_lock);
         pend_args.kind = NULL;
     }
-    const VkExecTarget *t = &ex->color[draw_target];
+    int target = wall ? 3 : draw_target;
+    const VkExecTarget *t = &ex->color[target];
     if (!t->image || t->samples > 1 || t->is3d) {
         vk_exec_inline_end(reopen);
         return;
     }
     uint32_t x = 0, y = 0, w = t->width, h = t->height;
-    if (draw_rect[2] && draw_rect[0] < t->width && draw_rect[1] < t->height) {   // clamped to the target
+    if (wall) {
+        // In the 1920x1080 capture the boundary was x=694, y=470..550. Scale relative to the render target.
+        // Center the small readback on it so hundreds of snapshots fit in one diagnostic ZIP.
+        x = t->width / 3;
+        y = t->height * 5 / 12;
+        w = t->width / 11;
+        h = t->height / 7;
+        if (w > 176) w = 176;
+        if (h > 154) h = 154;
+    } else if (draw_rect[2] && draw_rect[0] < t->width && draw_rect[1] < t->height) {   // clamped to the target
         x = draw_rect[0], y = draw_rect[1];
         w = draw_rect[2] < t->width - x ? draw_rect[2] : t->width - x;
         h = draw_rect[3] < t->height - y ? draw_rect[3] : t->height - y;
     }
     char fn[16], name[160];
-    snprintf(name, sizeof name, "draw_%03d_t%d_%ux%u_%d_%s", n, draw_target, w, h, (int)t->format, fmt_name(t->format, fn));
+    snprintf(name, sizeof name, "%s_%03d_t%d_%ux%u_%d_%s", wall ? "wall" : "draw", n, target, w, h,
+             (int)t->format, fmt_name(t->format, fn));
     const char *why = copy_region(ex, t->image, t->format, t->aspect, t->level, t->base_layer,
                                   (VkOffset3D){(int32_t)x, (int32_t)y, 0}, (VkExtent3D){w, h, 1}, w, h, 1, name);
     plat_mutex_lock(&rec_lock);
+    if (wall && !why) wall_saved++;
     fprintf(passes_f, "    draw snapshot %s.png at %u,%u of %ux%u%s%s\n", name, x, y, t->width, t->height,
             why ? " skipped: " : "", why ? why : "");
     plat_mutex_unlock(&rec_lock);

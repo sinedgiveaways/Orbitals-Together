@@ -55,12 +55,14 @@ void capture_take(int mode) {
     session_dir();
     char png[400], dir[400], msg[96];
     int n = shots + 1;
-    const char *kind = mode == CAPTURE_WALL ? "wall" : mode == CAPTURE_VULKAN ? "vulkan" : "light";
+    const char *kind = mode == CAPTURE_WALL_DRAWS ? "wall-draws" : mode == CAPTURE_WALL ? "wall"
+                       : mode == CAPTURE_VULKAN ? "vulkan" : "light";
     if (mode != CAPTURE_LIGHT) {
         snprintf(dir, sizeof dir, "%s/dump-%d", session, n);
         // The Chapter 10 composite (09/12/2026, capture 3, pass 0488). Select by shader so moving the camera
         // or changing the number of earlier lighting passes cannot shift the requested capture to another draw.
-        int armed = mode == CAPTURE_WALL ? vk_dump_rearm_inputs(dir, "ad9a4fa84403a692")
+        int armed = mode == CAPTURE_WALL_DRAWS ? vk_dump_rearm_albedo(dir)
+                    : mode == CAPTURE_WALL ? vk_dump_rearm_inputs(dir, "ad9a4fa84403a692")
                     : vk_dump_rearm(dir, 0, 0, 0, 0, -1, 1, NULL, 0, NULL);
         if (!armed) {
             menu_notice("The previous Vulkan capture is still being written", 3);
@@ -81,7 +83,8 @@ void capture_take(int mode) {
         fclose(index);
     }
     kern_threads_dump();   // every guest thread's wait and frames, into the log
-    snprintf(msg, sizeof msg, mode == CAPTURE_WALL ? "Wall capture %d" : mode == CAPTURE_VULKAN ? "Vulkan capture %d" : "Capture %d", n);
+    snprintf(msg, sizeof msg, mode == CAPTURE_WALL_DRAWS ? "Wall draws %d" : mode == CAPTURE_WALL ? "Wall capture %d"
+             : mode == CAPTURE_VULKAN ? "Vulkan capture %d" : "Capture %d", n);
     menu_notice(msg, 3);
 }
 

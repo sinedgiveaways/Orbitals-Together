@@ -50,8 +50,9 @@ const char *buf_copy_named(VkExec *ex, uint64_t addr, uint64_t size, const char 
 
 // vk_dump_draws.c: ORBITALS_DUMP_DRAWS, called with rec_lock held
 void draws_init(void);    // reads the environment (vk_dump_init)
-void draws_reset(void);   // a new dump (vk_dump_rearm)
-void draws_select(VkExec *ex, const VkPipeState *s, int pass);   // a draw of pass: starts the run, marks it
+void draws_reset(int wall);   // a new dump (vk_dump_rearm)
+int draws_select(VkExec *ex, const VkPipeState *s, int pass);   // returns the selected wall snapshot index, or -1
+int draws_wall_saved(void);   // successful wall copies at the end of the frame
 const char *draws_pass_end(uint64_t sig, const char *skip);      // the pass's skip reason, "draw snapshots instead" in a run
 int draws_pending(void);   // the draw being recorded is selected for a snapshot
 void draws_note_buf(uint64_t addr, uint64_t bytes, const char *tag);   // one of its buffer textures, copied after the draw

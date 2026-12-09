@@ -84,6 +84,7 @@ static int skip_runs, dump_ubo;        // ORBITALS_DUMP_SKIP_RUNS, ORBITALS_DUMP
 static int pass_from, pass_to = -1;   // ORBITALS_DUMP_PASSES; -1: every pass
 static uint64_t want_fs[16];           // ORBITALS_DUMP_FS
 static int nwant_fs, fs_hit;           // fs_hit: a draw of the pass being recorded used one of want_fs
+static int focus_albedo;              // chapter 10 wall: copy only cropped t3 draw snapshots
 static int focus_inputs;              // bounded capture of a selected fragment shader's sampled inputs
 static int fs_after, fs_after_left;    // ORBITALS_DUMP_FS_AFTER; passes still to copy after the last hit
 static int luts_only;                  // ORBITALS_CTL "dump DIR lut": only the 3D volumes and small textures, no targets
@@ -439,7 +440,7 @@ static void describe_bindings(Str *b, const VkExec *ex, const VkPipeInfo *info, 
                ssw[3]);
             if (hv && v.set_swizzle) sp(b, " view %u%u%u%u", v.swz[0], v.swz[1], v.swz[2], v.swz[3]);
             sp(b, "\n");
-            if (focus_inputs) {
+            if (focus_inputs || focus_albedo) {
                 if (save_inputs && st == 1 && !img && (r->type & 0x1ff) == 3)
                     queue_input(t, &v, hv, NVN_HANDLE_TEX(h), bd->binding);
                 continue;
@@ -635,7 +636,7 @@ void vk_dump_draw(VkExec *ex, const VkPipeState *s, VkPipeline p, const VkPipeIn
     plat_mutex_lock(&rec_lock);
     trace_ubo(ex, s);
     if (!active()) goto out;
-    draws_select(ex, s, seq);
+    int wall_draw = draws_select(ex, s, seq);
     if (draws_pending()) note_draw_buffers(ex, info);
     pass_draws++;
     if (!s->fs && !vk_pipeline_target_wmask(s, 0) && s->ds.dt && frame_now() == dump_frame) {
@@ -653,6 +654,10 @@ void vk_dump_draw(VkExec *ex, const VkPipeState *s, VkPipeline p, const VkPipeIn
         save_inputs = focus_inputs && fs_hit && copied < MAX_FOCUS_PASSES && frame_now() == dump_frame;
     }
     uint64_t th = bindings_hash(ex, info);
+    if (wall_draw >= 0)
+        fprintf(passes_f, "wall draw %03d: pass %04d vs %016llx fs %016llx prog %llu bindings %016llx\n",
+                wall_draw, seq, (unsigned long long)shader_hash(s->vs), (unsigned long long)shader_hash(s->fs),
+                (unsigned long long)(ex->prog ? ex->prog->serial : 0), (unsigned long long)th);
     for (int i = 0; i < nents; i++)
         if (ents[i].p == p && ents[i].th == th) {
             ents[i].draws++;
@@ -670,6 +675,7 @@ void vk_dump_draw(VkExec *ex, const VkPipeState *s, VkPipeline p, const VkPipeIn
         goto out;
     }
     Str b = {0};
+    if (focus_albedo) sp(&b, "bindings %016llx | ", (unsigned long long)th);
     if (s->gs) sp(&b, "gs %016llx ", (unsigned long long)shader_hash(s->gs));   // a geometry stage between them
     sp(&b, "vs %016llx fs %016llx prog %llu prim %d; depth test %d write %d func %d; wmask t0 %#x t1 %#x; blend0 %llx "
            "fs outputs %#x; discard %d vp %.0f,%.0f %.0fx%.0f z %.2f-%.2f range %.2f-%.2f scissor %d,%d %dx%d (set %d) samples %u\n",
@@ -745,7 +751,8 @@ uint64_t targets_sig(const VkExec *ex) {
 static void pass_decide(int same_targets, int wanted_fs) {
     if (frame_now() != dump_frame) copied = 0;
     int n = seq - 1;   // the caller numbered this pass already
-    pass_skip = luts_only                                      ? "volumes only"
+    pass_skip = focus_albedo                                   ? "wall draw snapshots only"
+                : luts_only                                    ? "volumes only"
                 : pass_to >= 0 && (n < pass_from || n > pass_to) ? "outside ORBITALS_DUMP_PASSES"
                 : nwant_fs && !wanted_fs && fs_after_left <= 0 ? "no draw by ORBITALS_DUMP_FS"
                 : copied >= (focus_inputs ? MAX_FOCUS_PASSES : MAX_PASSES) ? "pass cap"
@@ -999,7 +1006,7 @@ void vk_dump_dispatch(VkExec *ex, const GfxShader *cs, VkPipeline p, const VkPip
     int n = seq++;
     pass_decide(0, 0);
     last_targets = 0;
-    if (nwant_cs && frame_now() == dump_frame) {
+    if (nwant_cs && !focus_albedo && frame_now() == dump_frame) {
         uint64_t ch = shader_hash(cs);
         for (int k = 0; k < nwant_cs; k++)
             if (want_cs[k] == ch) each_buffer(ex, info, emit_cs_buf, &(CsArg){ex, n});
@@ -1010,7 +1017,7 @@ void vk_dump_dispatch(VkExec *ex, const GfxShader *cs, VkPipeline p, const VkPip
             d->z, (unsigned long long)shader_hash(cs), (unsigned long long)(ex->prog ? ex->prog->serial : 0),
             (unsigned long long)d->caller, (unsigned long long)ex->fence, b.s ? b.s : "");
     free(b.s);
-    if (ind) {   // an indirect dispatch: its group counts as the GPU reads them (dispind_<pass>.bin, drawbufs.txt)
+    if (ind && !focus_albedo) {   // an indirect dispatch: its group counts as the GPU reads them (dispind_<pass>.bin, drawbufs.txt)
         char name[40];
         snprintf(name, sizeof name, "dispind_%04d", n);
         const char *why = buf_copy_named(ex, ind, 12, name);
@@ -1139,7 +1146,7 @@ static void set_want_fs(const char *q) {
 // left-view post-process at 517-520 in one frame, 535-538 in the next, both outside the ranges asked), so fs and after
 // pick the passes by what they draw instead: the fire's and the smoke's shaders, and the post-process after them.
 static int dump_rearm(const char *d, int ubo, int luts, int log_n, int from, int to, int runs, const char *fs, int after,
-                      const char *cs, int inputs_only_for_fs) {
+                      const char *cs, int inputs_only_for_fs, int albedo_only) {
     plat_mutex_lock(&rec_lock);
     int busy = passes_f != NULL;
     if (!busy) {
@@ -1147,12 +1154,13 @@ static int dump_rearm(const char *d, int ubo, int luts, int log_n, int from, int
         pass_from = from, pass_to = to, skip_runs = runs;
         set_want_fs(fs);
         focus_inputs = inputs_only_for_fs;
+        focus_albedo = albedo_only;
         fs_after = after > 0 ? after : 0;
         if (cs) set_want_cs(cs);   // none given: ORBITALS_DUMP_CS's list stays
         open_dir(d);
         seq = copied = nluts = nluts_done = ninputs = fs_hit = stat_n = 0, stat_open = -1, png_bytes = 0;
         pass_oq = oq_view_copied[0] = oq_view_copied[1] = 0;
-        draws_reset();
+        draws_reset(focus_albedo);
         dump_ubo = ubo, luts_only = luts, log_from = 0, finished = 0;
         if (stat_pool) vkResetQueryPool(vk_ctx()->device, stat_pool, 0, STAT_MAX);
         dump_frame = frame_now() + 1 + (uint64_t)(log_n > 0 ? log_n : 0);
@@ -1166,11 +1174,15 @@ static int dump_rearm(const char *d, int ubo, int luts, int log_n, int from, int
 
 int vk_dump_rearm(const char *d, int ubo, int luts, int log_n, int from, int to, int runs, const char *fs, int after,
                   const char *cs) {
-    return dump_rearm(d, ubo, luts, log_n, from, to, runs, fs, after, cs, 0);
+    return dump_rearm(d, ubo, luts, log_n, from, to, runs, fs, after, cs, 0, 0);
 }
 
 int vk_dump_rearm_inputs(const char *dir, const char *fs) {
-    return dump_rearm(dir, 0, 0, 0, 0, -1, 0, fs, 0, NULL, 1);
+    return dump_rearm(dir, 0, 0, 0, 0, -1, 0, fs, 0, NULL, 1, 0);
+}
+
+int vk_dump_rearm_albedo(const char *dir) {
+    return dump_rearm(dir, 0, 0, 0, 0, -1, 0, NULL, 0, NULL, 0, 1);
 }
 
 // The diagnostic build's occlusion.txt (vk_exec_xfer.c oq_segment): 1 while the dump frame is being recorded, with the
@@ -1254,6 +1266,7 @@ void vk_dump_present(uint64_t frame) {
     plat_mutex_lock(&rec_lock);
     if (focus_inputs && !copied) rt_log("vk_dump: no pass used the requested fragment shader in frame %llu",
                                        (unsigned long long)frame);
+    if (focus_albedo) rt_log("vk_dump: saved %d wall draw snapshots", draws_wall_saved());
     rt_log("vk_dump: frame %llu: %d passes and dispatches, about %llu MB of PNGs in %s", (unsigned long long)frame, seq,
            (unsigned long long)(png_bytes >> 20), dump_dir);
     fclose(passes_f);
