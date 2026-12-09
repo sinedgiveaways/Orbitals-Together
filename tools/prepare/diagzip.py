@@ -9,6 +9,7 @@ In the zip:
                      size, never their content), the setup's state and the game's settings in the environment
     logs/            logs/orbitals*.log (this run's and the earlier ones) and logs/setup.log, the last 25 MiB of each
     orbitals.ini, setup-state.json, recomplauncher.json, spirv/failed-setup.tsv     when they exist
+    captures/        with --captures, the latest session's frame reports, screenshots and selected depth captures
 Never in it: the game's files (exefs, romfs, aoc), the saves (profile/) and the shaders. The Windows user name in a path
 (C:\\Users\\<name>) is replaced with <user>; other names a path holds (a network share's, a folder's) are not. A
 https://<words>.trycloudflare.com address, the browser stream's room (whoever has it can take the free seat), is replaced
@@ -18,7 +19,7 @@ RECOMPLAUNCHER, RECOMPLAUNCHER_VERSION, RECOMPLAUNCHER_MODE, RECOMPLAUNCHER_PAD 
 with SECRET, TOKEN, KEY, PASS, AUTH, CRED or COOKIE in it) are written: nothing else of it is the report's business.
 
 Output: the last line on stdout, for the start screen: "done <path of the zip>" (exit 0) or "error <why>" (exit 1).
-Usage: python diagzip.py --game DIR --version VERSION [--out DIR]
+Usage: python diagzip.py --game DIR --version VERSION [--out DIR] [--captures]
 The zip goes to <game>/diagnostic/orbitals-diagnostic-<date>.zip; the five newest of those stay, older ones are removed.
 """
 
@@ -36,6 +37,9 @@ from pathlib import Path
 
 TAIL = 25 * 1024 * 1024  # a log longer than this keeps its last 25 MiB
 KEEP = 5  # the diagnostic zips kept in the folder
+CAPTURE_LIMIT = 256 * 1024 * 1024  # uncompressed input; full Vulkan dumps can be nearly a GiB each
+CAPTURE_TEXT = ("passes.txt", "images.txt", "occlusion.txt", "oqdraws.txt")
+CAPTURE_IMAGES = re.compile(r"pass_\d+_.*_d(?:16|24|32)[a-z0-9_]*\.(?:bin|png)")
 TEXT_FILES = ["orbitals.ini", "setup-state.json", "recomplauncher.json", "spirv/failed-setup.tsv"]
 # What the setup leaves (tools/prepare/prepare.py): present or not, and their size. Never their content.
 LEFT = ["orbitalgame.dll", "orbitalgame.so", "orbitalgame.id", "setup-complete", "setup-state.json", "exefs/main",
@@ -153,12 +157,50 @@ def clean_old(folder: Path) -> None:
         old.unlink(missing_ok=True)
 
 
+def add_captures(z: zipfile.ZipFile, game: Path, hide, notes: list[str]) -> None:
+    """Keep the text for every incident ahead of screenshots and raw depth data."""
+    root = game / "captures"
+    sessions = sorted((p for p in root.glob("*") if re.fullmatch(r"\d{8}-\d{6}", p.name)), reverse=True)
+    remaining = CAPTURE_LIMIT
+    for session in sessions:
+        if not session.is_dir() or not session.resolve().is_relative_to(game.resolve()):
+            continue
+        tables = [session / "captures.tsv"]
+        tables.extend(session.glob("flight/*/frames.tsv"))
+        dumps = [p for p in sorted(session.glob("dump-*")) if re.fullmatch(r"dump-\d+", p.name) and p.is_dir()]
+        tables.extend(dump / name for dump in dumps for name in CAPTURE_TEXT)
+        screens = [p for p in sorted(session.glob("cap-*.png")) if re.fullmatch(r"cap-\d+\.png", p.name)]
+        depth = [p for dump in dumps for p in sorted(dump.iterdir()) if CAPTURE_IMAGES.fullmatch(p.name)]
+        written = omitted = 0
+        for p in [*tables, *screens, *depth]:
+            if not p.is_file() or not p.resolve().is_relative_to(session.resolve()):
+                continue
+            n = p.stat().st_size
+            if n > remaining:
+                omitted += 1
+                continue
+            rel = p.relative_to(game).as_posix()
+            if p.suffix in {".tsv", ".txt"}:
+                z.writestr(rel, hide(p.read_text(encoding="utf-8", errors="replace")))
+            else:
+                z.write(p, rel)
+            remaining -= n
+            written += 1
+        if written or omitted:
+            notes.append(f"captures/{session.name}: {written} files, {omitted} omitted by the {CAPTURE_LIMIT // 2**20} MiB limit.")
+            if dumps:
+                notes.append("The full Vulkan dumps are in the game's captures folder.")
+            return
+    notes.append("No frame reports or screenshots in the captures folder.")
+
+
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--game", required=True, type=Path)
     ap.add_argument("--version", default="unknown")
     ap.add_argument("--out", type=Path, help="the folder of the zip (default: <game>/diagnostic)")
+    ap.add_argument("--captures", action="store_true", help="include the latest diagnostic capture session")
     a = ap.parse_args()
     game = a.game.absolute()
     if not game.is_dir():
@@ -183,6 +225,8 @@ def main() -> None:
                 p = game / rel
                 if p.is_file():
                     z.writestr(rel, hide(p.read_text(encoding="utf-8", errors="replace")))
+            if a.captures:
+                add_captures(z, game, hide, notes)
             if notes:
                 z.writestr("notes.txt", "\n".join(notes) + "\n")
         clean_old(folder)

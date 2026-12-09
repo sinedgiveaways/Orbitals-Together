@@ -1191,8 +1191,11 @@ void vk_dump_present(uint64_t frame) {
     images_f = NULL;
     if (bufs_f) fclose(bufs_f), bufs_f = NULL;
     plat_mutex_unlock(&img_lock);
-    fclose(passes_f);
-    passes_f = NULL;
+    // Keep the frame label and directory stable until the SDL thread can arm another capture.
+    plat_mutex_lock(&rec_lock);
     rt_log("vk_dump: frame %llu: %d passes and dispatches, about %llu MB of PNGs in %s", (unsigned long long)frame, seq,
            (unsigned long long)(png_bytes >> 20), dump_dir);
+    fclose(passes_f);
+    passes_f = NULL;
+    plat_mutex_unlock(&rec_lock);
 }

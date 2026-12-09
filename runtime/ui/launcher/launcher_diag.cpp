@@ -59,7 +59,7 @@ void diag_start(const char *exe_dir, const char *game_dir) {
     SDL_UnlockMutex(g_lock);
     char python[1200], script[1200];
     if (busy || !game_dir || !*game_dir || !setup_tool(exe_dir, "prepare/diagzip.py", python, script, sizeof python)) return;
-    const char *args[] = {python, "-I", script, "--game", game_dir, "--version", rt_port_version, nullptr};
+    const char *args[] = {python, "-I", script, "--game", game_dir, "--version", rt_port_version, "--captures", nullptr};
     SDL_LockMutex(g_lock);
     g_state = DiagState{};
     g_state.running = 1;
