@@ -55,3 +55,4 @@ void draws_select(VkExec *ex, const VkPipeState *s, int pass);   // a draw of pa
 const char *draws_pass_end(uint64_t sig, const char *skip);      // the pass's skip reason, "draw snapshots instead" in a run
 int draws_pending(void);   // the draw being recorded is selected for a snapshot
 void draws_note_buf(uint64_t addr, uint64_t bytes, const char *tag);   // one of its buffer textures, copied after the draw
+void vk_dump_oq_args(const char *kind, int64_t count, int64_t base, uint64_t ibuf, uint32_t isize);   // vk_dump.c: oqdraws.txt
