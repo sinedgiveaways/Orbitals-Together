@@ -41,11 +41,25 @@
 // Taking it sends the parts waiting for the submit thread first (vk_sync.c, ORBITALS_SUBMIT_THREAD): what the taker submits
 // comes after them in queue order.
 static PlatRMutex g_ql;
+static int ql_depth;          // under g_ql
+static uint32_t ql_owner;     // plat_thread_id of the holder, 0 when free: the thread dump (vk_sync.c kern_host_state_log)
+static int64_t ql_since;
 void vk_queue_lock(void) {
     plat_rmutex_lock(&g_ql);
+    if (!ql_depth++) {
+        __atomic_store_n(&ql_since, (int64_t)kern_now_ns(), __ATOMIC_RELAXED);
+        __atomic_store_n(&ql_owner, plat_thread_id(), __ATOMIC_RELEASE);
+    }
     vk_sync_parts_flush();
 }
-void vk_queue_unlock(void) { plat_rmutex_unlock(&g_ql); }
+void vk_queue_unlock(void) {
+    if (!--ql_depth) __atomic_store_n(&ql_owner, 0, __ATOMIC_RELEASE);
+    plat_rmutex_unlock(&g_ql);
+}
+void vk_queue_lock_holder(uint32_t *tid, int64_t *since_ns) {
+    *tid = __atomic_load_n(&ql_owner, __ATOMIC_ACQUIRE);
+    *since_ns = __atomic_load_n(&ql_since, __ATOMIC_RELAXED);
+}
 
 // ---- window state shared with the back end
 static VkSurfaceKHR g_surface;

@@ -566,6 +566,10 @@ static void stuck_detail(const RtThread *t, const Cpu *c) {
     (void)t;
 }
 
+// What the host side is doing (the Vulkan back end's submissions, vk_sync.c), after the guest threads: a thread inside
+// nvnQueueSubmitCommands for 120 s (#25, RX 6650 XT, 09/12/2026) logged nothing else, so the step it was in was unknown.
+__attribute__((weak)) void kern_host_state_log(void) {}
+
 void kern_threads_dump(void) {
     static const char *const wk[] = {"running or ready", "waiting on a mutex", "waiting on a condition variable",
                                      "waiting on an address", "waiting on handles"};
@@ -579,9 +583,12 @@ void kern_threads_dump(void) {
         char name[40] = "", d[160];
         if (!thread_name(t, name, sizeof name)) snprintf(name, sizeof name, "?");
         int k = t->wkind >= 0 && t->wkind < 5 ? t->wkind : 0;
+        const char *fn = __atomic_load_n(&t->host_fn, __ATOMIC_RELAXED);
+        char in[96] = "";
+        if (dg_in_host(t) && fn) snprintf(in, sizeof in, ", inside the host function %s", fn);
+        else if (dg_in_host(t)) snprintf(in, sizeof in, ", inside an SVC");
         rt_logf("  thread %#x \"%s\" prio %d core %d%s: %s %#llx%s\n", t->handle, name, t->prio, t->cur_core,
-                t == tcur ? " (this one)" : "", wk[k], (unsigned long long)(k ? t->waddr : 0),
-                dg_in_host(t) ? ", inside an SVC or host function" : "");
+                t == tcur ? " (this one)" : "", wk[k], (unsigned long long)(k ? t->waddr : 0), in);
         if (k == W_CONDVAR) cv_line(t, kern_now_ns());
         else if (k) rt_logf("    waiting %.3f s\n", (kern_now_ns() - t->wait_ns) / 1e9);
         if (t->waker) rt_logf("    the last wait was ended by %#x\n", t->waker);
@@ -606,4 +613,5 @@ void kern_threads_dump(void) {
         stuck_detail(t, t->cur ? t->cur : t->cpu);
     }
     if (locked) plat_mutex_unlock(&G);
+    kern_host_state_log();
 }

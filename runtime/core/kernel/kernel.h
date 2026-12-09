@@ -31,6 +31,7 @@ uint64_t kern_threads_created(void);
 void kern_backtrace(const Cpu *c);
 // Every guest thread's name, wait and frame-pointer chain to the log, at a fatal guest abort (kernel_diag.c).
 void kern_threads_dump(void);
+void kern_host_state_log(void);   // weak, kernel_diag.c; the back end's submission state (vk_sync.c)
 
 // ---- probe support
 enum { KERN_WAIT_NONE, KERN_WAIT_LOCK, KERN_WAIT_CONDVAR, KERN_WAIT_ADDRESS, KERN_WAIT_SYNC };

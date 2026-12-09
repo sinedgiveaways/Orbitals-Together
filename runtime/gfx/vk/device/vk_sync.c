@@ -35,6 +35,39 @@ static PlatThread *completion_thread;
 
 // Submissions: one at a time, so timeline values are signalled in the order they are handed out.
 static PlatMutex sub_lock = PLAT_MUTEX_INIT;
+// What the thread holding sub_lock is doing, for the thread dump (kern_host_state_log below): an RX 6650 XT's RHIThread
+// spent 120 s inside nvnQueueSubmitCommands with the synchronous replay and nothing in the log said where (#25).
+static uint32_t sub_owner;            // plat_thread_id of the holder, 0 when free
+static const char *sub_step;          // its step
+static int64_t sub_since, sub_step_since;
+static int sub_waiting;               // threads waiting for sub_lock
+
+static void step_set(const char *step) {   // the holder only
+    __atomic_store_n(&sub_step_since, (int64_t)kern_now_ns(), __ATOMIC_RELAXED);
+    __atomic_store_n(&sub_step, step, __ATOMIC_RELEASE);
+}
+
+const char *vk_sync_step(const char *step) {
+    if (__atomic_load_n(&sub_owner, __ATOMIC_RELAXED) != plat_thread_id()) return NULL;
+    const char *was = __atomic_load_n(&sub_step, __ATOMIC_RELAXED);
+    step_set(step);
+    return was;
+}
+
+static void sub_take(void) {
+    __atomic_add_fetch(&sub_waiting, 1, __ATOMIC_RELAXED);
+    plat_mutex_lock(&sub_lock);
+    __atomic_sub_fetch(&sub_waiting, 1, __ATOMIC_RELAXED);
+    __atomic_store_n(&sub_since, (int64_t)kern_now_ns(), __ATOMIC_RELAXED);
+    __atomic_store_n(&sub_owner, plat_thread_id(), __ATOMIC_RELAXED);
+    step_set("recording");
+}
+
+static void sub_give(void) {
+    __atomic_store_n(&sub_owner, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&sub_step, NULL, __ATOMIC_RELEASE);
+    plat_mutex_unlock(&sub_lock);
+}
 static VkCommandPool cmd_pool;
 static CmdSlot *slots;
 static int nslots;
@@ -469,10 +502,13 @@ VkCommandBuffer vk_sync_split_with(const VkCommandBuffer *extra, int nextra) {
     }
     vkEndCommandBuffer(cb);
     if (ss) q1 = kern_now_ns(), ss_ns[SS_SPLIT_END] += q1 - q0, q0 = q1;
+    const char *was = vk_sync_step("split: queue lock for the sparse order");
     vk_queue_lock();
     vk_sparse_order(cur_fence, 2);   // its sparse binds first: the uploads may copy into the levels they bind
     vk_queue_unlock();
+    vk_sync_step("split: upload flush");
     vk_upload_flush(0);   // the uploads this part asked for precede it in queue order
+    vk_sync_step("split: prologue");
     VkCommandBuffer pro = prologue(c, cur_fence);
     if (ss) q1 = kern_now_ns(), ss_ns[SS_SPLIT_PRO] += q1 - q0, q0 = q1;
     VkCommandBufferSubmitInfo cbi[3 + VK_SPLIT_EXTRA] = {
@@ -487,8 +523,11 @@ VkCommandBuffer vk_sync_split_with(const VkCommandBuffer *extra, int nextra) {
                         .pCommandBufferInfos = pro ? cbi : cbi + 1};
     VkSemaphoreSubmitInfo sig[2] = {{.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = part_sem,
                                      .value = part_val + 1, .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}};
+    vk_sync_step("split: write-back wait");
     wb_wait(cur_fence);
+    vk_sync_step("split: queue lock");
     vk_queue_lock();
+    vk_sync_step("split: queue submit");
     VkSparseOrder so = vk_sparse_order(cur_fence, 1);   // sparse binds made for it, behind every earlier submission
     VkSemaphoreSubmitInfo bw = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = so.wsem, .value = so.wait,
                                 .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT},
@@ -518,6 +557,7 @@ VkCommandBuffer vk_sync_split_with(const VkCommandBuffer *extra, int nextra) {
     if (vk_guard_on()) vk_guard_cb_begin(s->cb);
     vk_ts_begin(s->cb);
     rec_begin(s->cb);
+    if (was) vk_sync_step(was);
     if (ss) ss_ns[SS_SPLIT_Q] += kern_now_ns() - q0;
     return s->cb;
 }
@@ -538,7 +578,7 @@ uint64_t vk_sync_submit(const uint64_t *handles, int n) {
     VkCtx *c = vk_ctx();
     int ss = (rt_trace & RT_TRACE_PERF) != 0;
     uint64_t q0 = ss ? kern_now_ns() : 0, q1;
-    plat_mutex_lock(&sub_lock);
+    sub_take();
     uint64_t c0 = 0;
     if (ss) q1 = kern_now_ns(), __atomic_fetch_add(&ss_ns[SS_LOCK], q1 - q0, __ATOMIC_RELAXED), q0 = q1, c0 = thread_cpu_ns();
     vk_mem_dirty_submit();   // ORBITALS_TRACE=perf: what a mirror would upload before this submit
@@ -564,11 +604,14 @@ uint64_t vk_sync_submit(const uint64_t *handles, int n) {
     if (ss) q1 = kern_now_ns(), ss_ns[SS_RECORD] += q1 - q0, q0 = q1, ss_ns[SS_RECORD_CPU] += thread_cpu_ns() - c0;
     // After the recording: the uploads it asked for (and every earlier one) precede it in queue order, behind the
     // sparse binds it made (the uploads may copy into the levels they bind).
+    step_set("queue lock for the sparse order");
     vk_queue_lock();
     vk_sparse_order(fence, 2);
     vk_queue_unlock();
+    step_set("upload flush");
     vk_upload_flush(0);
     if (ss) q1 = kern_now_ns(), ss_ns[SS_UPLOAD] += q1 - q0, q0 = q1;
+    step_set("prologue");
     VkCommandBuffer pro = prologue(c, fence);
     if (ss) q1 = kern_now_ns(), ss_ns[SS_PROLOGUE] += q1 - q0, q0 = q1;
     s = &slots[cur_slot];
@@ -582,8 +625,11 @@ uint64_t vk_sync_submit(const uint64_t *handles, int n) {
                         .commandBufferInfoCount = (pro ? 1u : 0u) + (recorded ? 1u : 0u),
                         .pCommandBufferInfos = pro ? cbi : cbi + 1, .signalSemaphoreInfoCount = 3,
                         .pSignalSemaphoreInfos = sig};
+    step_set("write-back wait");
     wb_wait(fence);
+    step_set("queue lock");
     vk_queue_lock();
+    step_set("queue submit");
     VkSparseOrder so = vk_sparse_order(fence, 1);   // sparse binds made for it, behind every earlier submission
     VkSemaphoreSubmitInfo bw = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = so.wsem, .value = so.wait,
                                 .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
@@ -621,7 +667,7 @@ uint64_t vk_sync_submit(const uint64_t *handles, int n) {
         ss_ns[SS_QUEUE] += kern_now_ns() - q0;
         if (++ss_subs >= 1200) ss_log();
     }
-    plat_mutex_unlock(&sub_lock);
+    sub_give();
     return fence;
 }
 
@@ -699,6 +745,39 @@ static void stall_log(uint64_t value, uint64_t waited_ns, uint64_t res, uint64_t
            (unsigned long long)value, (double)waited_ns / 1e6, (unsigned long long)res, (unsigned long long)iss,
            (unsigned long long)vk_sync_fence_queued(), (unsigned long long)gpu, (unsigned long long)dn,
            __atomic_load_n(&pend_n, __ATOMIC_ACQUIRE), sub, comp, inflight, building);
+}
+
+// The thread dump's host part (kernel_diag.c kern_threads_dump): the submission lock's holder and step, the queue lock's
+// holder, the submit and completion threads, the pipeline workers. Read without the locks: a dump at a hang must not wait.
+void kern_host_state_log(void) {
+    int64_t now = (int64_t)kern_now_ns();
+    uint32_t owner = __atomic_load_n(&sub_owner, __ATOMIC_RELAXED), qt = 0;
+    const char *st = __atomic_load_n(&sub_step, __ATOMIC_ACQUIRE);
+    int64_t since = __atomic_load_n(&sub_since, __ATOMIC_RELAXED), ss = __atomic_load_n(&sub_step_since, __ATOMIC_RELAXED);
+    int64_t qsince = 0;
+    vk_queue_lock_holder(&qt, &qsince);
+    rt_logf("  host: submissions: %s", owner ? "" : "the lock is free");
+    if (owner)
+        rt_logf("thread %u has held the lock %.3f s, in \"%s\" for %.3f s", owner, (now - since) / 1e9, st ? st : "?",
+                (now - ss) / 1e9);
+    rt_logf("; %d threads wait for it\n", __atomic_load_n(&sub_waiting, __ATOMIC_RELAXED));
+    if (qt) rt_logf("  host: queue lock held by thread %u for %.3f s\n", qt, (now - qsince) / 1e9);
+    else rt_logf("  host: queue lock free\n");
+    int64_t qs = __atomic_load_n(&qsub_since, __ATOMIC_RELAXED), gs = __atomic_load_n(&comp_gpu_since, __ATOMIC_RELAXED);
+    int64_t cs = __atomic_load_n(&comp_cb_since, __ATOMIC_RELAXED);
+    unsigned inflight = 0;
+    int building = 0;
+    vk_pipeline_async_busy(&inflight, &building);
+    uint64_t gpu = 0;
+    VkCtx *c = vk_ctx();
+    if (c && c->timeline) vkGetSemaphoreCounterValue(c->device, c->timeline, &gpu);
+    rt_logf("  host: values issued %llu queued %llu gpu %llu done %llu; parts waiting %d; vkQueueSubmit2 %s%.3f s; "
+            "completion thread %s %.3f s; pipelines %u queued or building, %d workers busy\n",
+            (unsigned long long)__atomic_load_n(&issued, __ATOMIC_RELAXED), (unsigned long long)vk_sync_fence_queued(),
+            (unsigned long long)gpu, (unsigned long long)vk_sync_fence_done(), __atomic_load_n(&pend_n, __ATOMIC_RELAXED),
+            qs ? "running for " : "idle, ", qs ? (now - qs) / 1e9 : 0.0,
+            cs ? "in a callback for" : gs ? "waiting for the GPU for" : "idle,", cs ? (now - cs) / 1e9 : gs ? (now - gs) / 1e9 : 0.0,
+            inflight, building);
 }
 
 static int fence_wait_impl(uint64_t value, uint64_t timeout_ns) {

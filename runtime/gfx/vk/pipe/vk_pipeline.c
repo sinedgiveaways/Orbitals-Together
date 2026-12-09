@@ -839,7 +839,9 @@ static VkPipeline create_mesh(const VkPipeState *s, const GKey *k, const Layout 
                                        .pMultisampleState = &ms, .pDepthStencilState = &ds, .pColorBlendState = &cb,
                                        .pDynamicState = &dy, .layout = l->layout};
     uint64_t p0 = perf_begin();
+    const char *was = vk_sync_step("building a graphics pipeline");
     VkResult r = vkCreateGraphicsPipelines(P.device, P.cache, 1, &pi, NULL, &pipe);
+    if (was) vk_sync_step(was);
     perf_end(PERF_PIPE, p0);
     if (r != VK_SUCCESS) {
         rt_log("vk_pipeline: mesh pipeline creation failed (%d)", (int)r);
@@ -1117,7 +1119,9 @@ VkPipeline create_graphics(const VkPipeState *s, const GKey *k, const Layout *l,
     if (vk_ctx()->has_exec_stats) pi.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
     if (vk_ctx()->has_exec_stats && cfg_get("ORBITALS_SPEC_ISA")) pi.flags |= VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR;
     uint64_t p0 = perf_begin();
+    const char *was = vk_sync_step("building a graphics pipeline");
     VkResult r = vkCreateGraphicsPipelines(P.device, P.cache, 1, &pi, NULL, &pipe);
+    if (was) vk_sync_step(was);
     perf_end(PERF_PIPE, p0);   // counts on the render thread only, so background builds stay out of it
     if (r != VK_SUCCESS) {
         rt_log("vk_pipeline: vkCreateGraphicsPipelines failed (%d)", (int)r);

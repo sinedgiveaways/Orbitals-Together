@@ -133,11 +133,18 @@ __attribute__((noinline, noreturn, cold)) static void bad_entry(Cpu *c) {
 // kern_host_track: the call counted in the thread's host depth. Not a tail call, so the host stack holds this frame
 // while fn runs; longjmp out of fn (ExitThread) leaves the depth raised on a thread that ends.
 // fn may be SwitchToFiber: the fiber can come back on another guest thread, which the switch wrote to c->thread.
-__attribute__((noinline)) static void hostfn_tracked(Cpu *c, GuestFn fn) {
-    int *d = kern_host_depth(c->thread);
+// name: the function's, for the thread dump (host.h kern_host_fn); the caller's comes back after it (a host function
+// that runs guest code that calls another).
+__attribute__((noinline)) static void hostfn_tracked(Cpu *c, GuestFn fn, const char *name) {
+    void *t0 = c->thread;
+    int *d = kern_host_depth(t0);
+    const char **in = kern_host_fn(t0), *was = *in;
+    __atomic_store_n(in, name, __ATOMIC_RELAXED);
     __atomic_store_n(d, *d + 1, __ATOMIC_RELAXED);
     fn(c);
     void *t = __atomic_load_n(&c->thread, __ATOMIC_RELAXED);
+    // back on another guest thread (SwitchToFiber): that one's name is not this call's to restore
+    __atomic_store_n(kern_host_fn(t), t == t0 ? was : NULL, __ATOMIC_RELAXED);
     d = kern_host_depth(t);
     int n = *d - 1;
     __atomic_store_n(d, n, __ATOMIC_RELAXED);
@@ -147,9 +154,9 @@ __attribute__((noinline)) static void hostfn_tracked(Cpu *c, GuestFn fn) {
 // nn::fs: the call waits for the disk and the OS, and on the Switch it is an IPC request that blocks its thread, so
 // the thread gives its virtual core up for it. ORBITALS_CORE_DIAG found the game's loader threads (priority 58) holding
 // a core through CloseFile and CreateCacheStorage while job workers and better threads waited 2-6 ms for it.
-__attribute__((noinline)) static void hostfn_blocking(Cpu *c, GuestFn fn) {
+__attribute__((noinline)) static void hostfn_blocking(Cpu *c, GuestFn fn, const char *name) {
     int away = kern_core_away();
-    if (kern_host_track && c->thread) hostfn_tracked(c, fn);
+    if (kern_host_track && c->thread) hostfn_tracked(c, fn, name);
     else fn(c);
     kern_core_back(&away);
 }
@@ -162,8 +169,8 @@ static int host_time = -1;
 __attribute__((noinline)) static void hostfn_timed(Cpu *c, Slot *s) {
     uint64_t t0 = plat_now_ns();
     int render = plat_thread_id() == prof_render_tid;
-    if (s->blocking) hostfn_blocking(c, s->fn);
-    else if (kern_host_track && c->thread) hostfn_tracked(c, s->fn);
+    if (s->blocking) hostfn_blocking(c, s->fn, s->name);
+    else if (kern_host_track && c->thread) hostfn_tracked(c, s->fn, s->name);
     else s->fn(c);
     uint64_t d = plat_now_ns() - t0;
     if (render) __atomic_fetch_add(&s->ns_render, d, __ATOMIC_RELAXED), __atomic_fetch_add(&s->n_render, 1, __ATOMIC_RELAXED);
@@ -228,11 +235,11 @@ static void hostfn_entry(Cpu *c) {
     }
     if (__builtin_expect(zone_hot, 0)) zone_hostcall(c, s->name);   // testing: a zone the menu asked for (core/hacks/zone.c)
     if (s->blocking) {
-        hostfn_blocking(c, s->fn);
+        hostfn_blocking(c, s->fn, s->name);
         return;
     }
     if (__builtin_expect(kern_host_track && c->thread, 0)) {
-        hostfn_tracked(c, s->fn);
+        hostfn_tracked(c, s->fn, s->name);
         return;
     }
     __attribute__((musttail)) return s->fn(c);

@@ -164,7 +164,9 @@ static VkPipeline lib_create(int kind, const VkPipeState *s, const GKey *k, VkPi
         rt_log("vk_pipeline: compiling %s %s thread %u", kind == LIB_PR ? "vs" : "fs", sk ? hex : "(none)", plat_thread_id());
         fflush(stderr);
     }
+    const char *was = vk_sync_step(kind == LIB_PR ? "building a pre-rasterization library" : "building a fragment library");
     if (vkCreateGraphicsPipelines(P.device, P.cache, 1, &pi, NULL, &pipe) != VK_SUCCESS) pipe = VK_NULL_HANDLE;
+    if (was) vk_sync_step(was);
 out:
     if (m) vkDestroyShaderModule(P.device, m, NULL);
     free(patched);
@@ -262,7 +264,11 @@ static VkPipeline lib_get(int kind, const VkPipeState *s, const GKey *k, Layout 
             return VK_NULL_HANDLE;
         }
         if (have->job) U.stolen++, lib_steal(have);
-        else plat_cond_wait(&done_cv, &P.lock);
+        else {
+            const char *was = vk_sync_step("waiting for a pipeline library another thread builds");
+            plat_cond_wait(&done_cv, &P.lock);
+            if (was) vk_sync_step(was);
+        }
     }
     if (have) return have->pipe;
     VkPipelineLayout lay = kind == LIB_PR ? half_layout(l, 0) : kind == LIB_FS ? half_layout(l, 1) : VK_NULL_HANDLE;
@@ -352,7 +358,9 @@ VkPipeline gpl_link(const VkPipeState *s, const GKey *k, const Layout *lc, int b
                                            .layout = l->layout};
         if (build) plat_mutex_unlock(&P.lock);
         uint64_t t1 = pipe_qpc();
+        const char *was = vk_sync_step("linking a pipeline from its libraries");
         if (vkCreateGraphicsPipelines(P.device, VK_NULL_HANDLE, 1, &pi, NULL, &pipe) != VK_SUCCESS) pipe = VK_NULL_HANDLE;
+        if (was) vk_sync_step(was);
         double ms = ms_since(t1);   // the link alone: library builds are counted apart
         if (build) plat_mutex_lock(&P.lock);
         P.g.link_ms += ms;

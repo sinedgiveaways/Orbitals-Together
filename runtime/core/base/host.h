@@ -257,6 +257,9 @@ static inline int kern_preempt_pending(const void *thread) { return __atomic_loa
 // the thread's second int, so the kernel knows whether a core owner runs game code at the top level.
 extern int kern_host_track;
 static inline int *kern_host_depth(void *thread) { return (int *)thread + 1; }
+// The host function a guest thread is in (its name in hostfn.c's table), NULL outside one or in an SVC: the thread dump
+// names what a thread stuck "inside a host function" is in (kernel_diag.c; a 120 s nvnQueueSubmitCommands, #25).
+static inline const char **kern_host_fn(void *thread) { return (const char **)(void *)((int *)thread + 2); }
 void kern_host_left(void *thread);                         // back at depth 0 with a preempt request pending
 void kern_core_diag_frame(uint64_t frame, uint64_t interval_ns);   // perf_present, every present (also logs the
                                                            // asynchronous preemption counters)
