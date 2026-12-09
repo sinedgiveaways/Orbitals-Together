@@ -1343,13 +1343,7 @@ void bind_resources(VkExec *ex, const VkPipeInfo *info) {
             if (b->type == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER || b->type == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER) {
                 kind = 2;
                 for (uint32_t k = 0; k < cnt; k++) {   // the handle as for images and textures, then its view
-                    int slot = r->slot + (int)k;
-                    uint64_t h = 0;
-                    if (r->cbuf_slot >= 3)
-                        h = ubo_word(ex, st, r->cbuf_slot, r->handle + k) |
-                            (r->handle2 >= 0 ? ubo_word(ex, st, r->cbuf_slot, (uint32_t)r->handle2 + k) : 0);
-                    else if (img) h = slot >= 0 && slot < 32 ? ex->img[st][slot] : 0;
-                    else h = slot >= 0 && slot < 128 ? ex->tex[st][slot] : 0;
+                    uint64_t h = image_res_handle(ex, st, r, k, img);
                     o[k].w[0] = 0, o[k].w[1] = 0, o[k].w[2] = 0;
                     texel_stage = st;
                     o[k].view = texel_view(ex, h, img, img && (r->format == 11 || (r->flags & 0x10)));
@@ -1365,12 +1359,7 @@ void bind_resources(VkExec *ex, const VkPipeInfo *info) {
                 int locked = 0;   // tex_info takes the texture lock for the lookups that need it
                 for (uint32_t k = 0; k < cnt; k++) {
                     int slot = r->slot + (int)k;
-                    uint64_t h = 0;
-                    if (r->cbuf_slot >= 3)   // the handle is in a user uniform block (ubo_word), OR'ed with handle2
-                        h = ubo_word(ex, st, r->cbuf_slot, r->handle + k) |
-                            (r->handle2 >= 0 ? ubo_word(ex, st, r->cbuf_slot, (uint32_t)r->handle2 + k) : 0);
-                    else if (img) h = slot >= 0 && slot < 32 ? ex->img[st][slot] : 0;
-                    else h = slot >= 0 && slot < 128 ? ex->tex[st][slot] : 0;
+                    uint64_t h = image_res_handle(ex, st, r, k, img);
                     tex_info(ex, r, h, img, r->separate, &o[k].image, &locked);
                     if (ru_cap && !img && slot >= 0 && slot < 128) ru_note_slot(0, st, slot);   // others read 0
                     o[k].w[2] = (uint32_t)o[k].image.imageLayout;   // zero the tail padding

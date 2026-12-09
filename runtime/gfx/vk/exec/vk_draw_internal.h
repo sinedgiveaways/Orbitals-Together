@@ -214,6 +214,7 @@ void tex_info_full(VkExec *ex, const GfxShaderRes *r, uint64_t h, int storage, i
                    VkImage *image);
 // GFX_TYPE_* of the view TEX/IMG resource r gets for handle h (FLOAT when nothing is bound): shader_for's answers
 int vk_exec_res_numeric(uint64_t h, const GfxShaderRes *r, int storage);
+int vk_exec_sampled_numeric(uint64_t h, const GfxShaderRes *r);
 // vk_exec_draw.c
 int find_stage(const prog_t *p, int nvn_stage, const uint8_t **ctl, const uint8_t **code, uint32_t *len);
 const GfxShader *shader_for(VkExec *ex, int st, int *present);
@@ -222,6 +223,16 @@ int prepare_draw_ex(VkExec *ex, int prim, int32_t count, int restart, int mesh);
 // vk_exec_ubuf.c
 uint64_t ubo_ptr(const VkExec *ex, int st, const GfxShaderRes *r);
 uint32_t ubo_word(const VkExec *ex, int st, int cbuf_slot, uint32_t word);   // a user uniform block's word (handles)
+
+static inline uint64_t image_res_handle(const VkExec *ex, int st, const GfxShaderRes *r, uint32_t k, int storage) {
+    if (r->cbuf_slot >= 3)
+        return ubo_word(ex, st, r->cbuf_slot, r->handle + k) |
+               (r->handle2 >= 0 ? ubo_word(ex, st, r->cbuf_slot, (uint32_t)r->handle2 + k) : 0);
+    int slot = r->slot + (int)k;
+    if (storage) return slot >= 0 && slot < 32 ? ex->img[st][slot] : 0;
+    return slot >= 0 && slot < 128 ? ex->tex[st][slot] : 0;
+}
+
 // ORBITALS_BIND_XF (vk_exec_xbind.c, a measurement): descriptors kept across frames by the draw's inputs
 int xb_mode(void);
 const VkDescSlot *xb_get(uint64_t key, const VkPipeInfo *info, uint32_t nd);

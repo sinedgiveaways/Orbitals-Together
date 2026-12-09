@@ -35,8 +35,8 @@ typedef struct {                                           // what a draw's stat
                                                            // ones get an integer-input variant (int_input_variant)
     uint8_t out_type[8];                                   // fragment: GFX_TYPE_* of each colour target's format,
                                                            // integer ones an integer-output variant (int_output_variant)
-    uint64_t img_uint, img_sint;                           // compute: bindings (bit = binding) of the TEX/IMG whose
-                                                           // bound view has a uint / sint format (int_image_variant)
+    uint64_t img_uint, img_sint;                           // bindings (bit = binding) with uint / sint views:
+                                                           // compute TEX/IMG or fragment sampled textures
 } GfxShaderAnswers;
 typedef struct GfxShader GfxShader;                        // SPIR-V words + parsed reflection; owned by the cache
 // The prepared SPIR-V of a program (tools/shaders/translate.py), as its integer-input variant for the attribute types
@@ -47,8 +47,7 @@ const GfxShader *gfx_shader_get(const uint8_t *control, const uint8_t *code, con
 void gfx_shader_auto_dumped(const char *dump_dir, const uint8_t key[32]);
 uint32_t gfx_shader_gen(void);
 uint64_t gfx_shader_key8(const uint8_t *control, const uint8_t *code);   // the first 8 bytes of the program key as the tools write it (16 hex digits); hashes the whole code
-// The integer variant of a prepared vertex or fragment shader for the attribute or target types in a, or s (pipeline
-// key records).
+// The variant of a prepared shader matching the integer inputs, outputs and image bindings in a.
 const GfxShader *gfx_shader_int_variant(const GfxShader *s, const GfxShaderAnswers *a);
 // gfx_spirv_io.c: w with the variables of storage class sc (1 Input, 3 Output) at the Locations in umask / smask
 // retyped to uvec4 / ivec4, each load bitcast back to float and each stored value to the integer type

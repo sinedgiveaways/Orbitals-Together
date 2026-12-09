@@ -260,7 +260,7 @@ static const GfxShader *int_image_variant(GfxShader *s, const GfxShaderAnswers *
 static const GfxShader *int_variant(GfxShader *s, const GfxShaderAnswers *a) {
     if (!s) return s;
     return s->stage == GFX_STAGE_CS ? int_image_variant(s, a)
-         : s->stage == GFX_STAGE_FS ? int_output_variant(s, a)
+         : s->stage == GFX_STAGE_FS ? int_image_variant((GfxShader *)int_output_variant(s, a), a)
                                     : int_input_variant(s, a);
 }
 
@@ -546,10 +546,10 @@ static void reflect(GfxShader *s) {
 
 // The prepared shader of a program, as its integer-input variant when a vertex shader's attributes in a have integer
 // formats; NULL when the program has no prepared SPIR-V (logged).
-// The variant of a prepared compute shader for the integer-format views in a (GfxShaderAnswers.img_uint/img_sint), or
-// s (gfx_spirv_img.c).
+// The variant for the integer-format views in a (GfxShaderAnswers.img_uint/img_sint), or s (gfx_spirv_img.c).
 static const GfxShader *int_image_variant(GfxShader *s, const GfxShaderAnswers *a) {
-    if (!s || !a || s->stage != GFX_STAGE_CS || !(a->img_uint | a->img_sint)) return s;
+    if (!s || !a || !(a->img_uint | a->img_sint)) return s;
+    int fs = s->stage == GFX_STAGE_FS;
     uint8_t key[32];
     memcpy(key, s->key, 32);
     key[30] ^= 0x3c, key[31] ^= 0xc3;   // as int_input_variant's, with other marks
@@ -559,10 +559,10 @@ static const GfxShader *int_image_variant(GfxShader *s, const GfxShaderAnswers *
     uint64_t nw = 0;
     uint32_t *code = spirv_int_images(s->spirv, s->words, a->img_uint, a->img_sint, &nw);
     if (!code) {
-        static volatile int32_t n_fail;
-        if (plat_inc32(&n_fail) <= 8)
-            rt_log("gfx_shader: integer images %#llx/%#llx not patched in", (unsigned long long)a->img_uint,
-                   (unsigned long long)a->img_sint);
+        static volatile int32_t n_fail[2];
+        if (plat_inc32(&n_fail[fs]) <= 8)
+            rt_log("gfx_shader: %s integer images %#llx/%#llx not patched in", fs ? "fragment" : "compute",
+                   (unsigned long long)a->img_uint, (unsigned long long)a->img_sint);
         return s;
     }
     if (!(v = calloc(1, sizeof *v)) || !(v->reflection = malloc(s->reflection_size + 1))) rt_fatal("gfx_shader: out of memory");
@@ -571,6 +571,8 @@ static const GfxShader *int_image_variant(GfxShader *s, const GfxShaderAnswers *
     memcpy(v->reflection, s->reflection, s->reflection_size), v->reflection[s->reflection_size] = 0;
     v->reflection_size = s->reflection_size;
     memcpy(v->cs_table, s->cs_table, sizeof v->cs_table), v->cs_known = s->cs_known;   // reflect places the resources by it
+    // Graphics prewarm records have no bound textures from which to reconstruct this variant.
+    if (fs) v->variant_of = s;
     reflect(v);
     const char *dd = cfg_get("ORBITALS_SPIRV_INT_DUMP");   // the variants for spirv-val
     if (dd && *dd) {
@@ -580,10 +582,13 @@ static const GfxShader *int_image_variant(GfxShader *s, const GfxShaderAnswers *
         snprintf(path, sizeof path, "%s/%s.spv", dd, hex);
         plat_file_write(path, code, nw * 4);
     }
-    static volatile int32_t n_var;
-    if (plat_inc32(&n_var) <= 8)
-        rt_log("gfx_shader: compute shader variant with integer images uint %#llx sint %#llx", (unsigned long long)a->img_uint,
-               (unsigned long long)a->img_sint);
+    static volatile int32_t n_var[2];
+    if (plat_inc32(&n_var[fs]) <= (fs ? 32 : 8)) {
+        char hex[65];
+        key_hex(s->iid, hex);
+        rt_log("gfx_shader: %s shader %.16s variant with integer images uint %#llx sint %#llx", fs ? "fragment" : "compute",
+               hex, (unsigned long long)a->img_uint, (unsigned long long)a->img_sint);
+    }
     return mem_insert(v);
 }
 

@@ -1,4 +1,4 @@
-// Integer-format images of a compute program (gfx_shader.c int_image_variant). The translator declares every texture
+// Integer-format images of compute and fragment programs (gfx_shader.c int_image_variant). The translator declares every texture
 // and storage image with a float sampled type and moves raw bits through it (floatBitsToUint after a read,
 // uintBitsToFloat before a write), as SM86's TLD/TLD4/SULD/SUST do; the bound view's format decides what the bits
 // are. In Vulkan a float image over a UINT/SINT view is undefined (VUID format-07753): AMD and NVIDIA return the

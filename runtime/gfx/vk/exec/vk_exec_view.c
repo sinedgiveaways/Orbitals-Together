@@ -259,8 +259,7 @@ int vk_exec_res_numeric(uint64_t h, const GfxShaderRes *r, int storage) {
     return vk_format_numeric(view_format(img, &v, hv, storage, r->format, vk_exec_view_aspect(img, &v, hv)));
 }
 
-static VkImageView get_view(VkExec *ex, const VkTexImage *img, const view_t *v, int hv, uint16_t rtype, int storage,
-                            uint8_t res_format) {
+static VkImageView get_view(const VkTexImage *img, const view_t *v, int hv, uint16_t rtype, int storage, uint8_t res_format) {
     VkImageViewType vt = res_view_type(rtype);
     int ms = (rtype & 0x200) != 0;
     if ((img->samples > 1) != ms || (storage && ms)) return VK_NULL_HANDLE;
@@ -359,6 +358,37 @@ static VkImageView get_view(VkExec *ex, const VkTexImage *img, const view_t *v, 
     return view;
 }
 
+// Use the same view as descriptor binding, including its fallback to a float dummy if the view cannot be made.
+// The texture token also changes when the registered storage resolves to a different live image.
+int vk_exec_sampled_numeric(uint64_t h, const GfxShaderRes *r) {
+    if (!h) return GFX_TYPE_FLOAT;
+    static _Thread_local struct {
+        uint64_t token;
+        uint32_t gen;
+        int slot, type, numeric;
+    } memo[256];
+    int slot = NVN_HANDLE_TEX(h);
+    uint32_t gen = vk_texture_slots_gen();
+    typeof(memo[0]) *m = &memo[slot % (sizeof memo / sizeof *memo)];
+    if (m->token && m->slot == slot && m->type == r->type && slot_still(&m->gen, m->token, h, gen))
+        return m->numeric;
+    uint64_t token = token_of(h);
+    int numeric = GFX_TYPE_FLOAT;
+    vk_texture_lock();
+    view_t v;
+    int hv;
+    const VkTexImage *img = vk_texture_by_id_locked(slot, &v, &hv);
+    if (img) {
+        uint32_t aspect = vk_exec_view_aspect(img, &v, hv);
+        VkFormat fmt = view_format(img, &v, hv, 0, r->format, aspect);
+        int type = vk_format_numeric(fmt);
+        if (type != GFX_TYPE_FLOAT && get_view(img, &v, hv, r->type, 0, r->format)) numeric = type;
+    }
+    vk_texture_unlock();
+    *m = (typeof(*m)){.token = token, .gen = gen, .slot = slot, .type = r->type, .numeric = numeric};
+    return numeric;
+}
+
 // An attachment view of a registered texture, kept with its sampled views for the image's lifetime: made per command
 // buffer, every render target's views were created again each frame (vkCreateImageView under vk_exec_pass_begin, 2%
 // of the fight replay on the 7900X). Attachment keys carry a swizzle word no sampled key has (those hold four NVN
@@ -411,7 +441,7 @@ void tex_info_full(VkExec *ex, const GfxShaderRes *r, uint64_t h, int storage, i
         view_t v;
         int hv;
         const VkTexImage *img = vk_texture_by_id_locked((int)(h & 0xfffff), &v, &hv);
-        if (img) view = get_view(ex, img, &v, hv, r->type, storage, r->format), *image = img->image;
+        if (img) view = get_view(img, &v, hv, r->type, storage, r->format), *image = img->image;
         if (img && view && storage) vk_texture_storage_bound_locked(img, (r->flags & 4) != 0);
         if (img && !storage && ex->nfbl && in_fbl(ex, img->image)) layout = VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
         if (!storage && !separate) {
@@ -420,6 +450,10 @@ void tex_info_full(VkExec *ex, const GfxShaderRes *r, uint64_t h, int storage, i
             int sid = (int)(h >> 20 & 0xfff);
             int point = img && (img->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) && !(r->type & 0x400) &&
                         vk_exec_view_aspect(img, &v, hv) != VK_IMAGE_ASPECT_STENCIL_BIT;
+            // Vulkan integer views cannot be filtered. The point sampler keeps the original addressing modes.
+            if (view && img->aspect == VK_IMAGE_ASPECT_COLOR_BIT &&
+                vk_format_numeric(view_format(img, &v, hv, 0, r->format, img->aspect)) != GFX_TYPE_FLOAT)
+                point = 1;
             samp = point ? vk_sampler_point_by_id_locked(sid) : vk_sampler_by_id_locked(sid);
         }
     }
