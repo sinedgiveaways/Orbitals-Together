@@ -110,8 +110,10 @@ def parse(lines: list[str]):
             if any(s.startswith(x) for x in stop):
                 return out
             pos += 1
-            if not s or s.startswith("bool "):
-                continue
+            if not s or s.startswith("bool ") or s.startswith("#"):
+                continue  # the flag array's #define lines and flow_flags' array declaration carry no simulation
+            if re.fullmatch(r"for \(int i = 0; i < \d+; i\+\+\) fb\[i\] = false;", s):
+                continue  # its zeroing loop either
             if s == "do {":
                 body = block(("} while",))
                 end = lines[pos].strip()
