@@ -47,9 +47,11 @@ void settings_list_gpus(VkInstance inst) {
     g_gpu_n = (int)n;
 }
 
-// Window sizes: the common 16:9 sizes that fit the monitor, the 1920x1080 default and the current size.
-static const int kSizes[][2] = {{1280, 720}, {1366, 768}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3200, 1800},
-                                {3840, 2160}};
+// Window sizes: the common 16:9 sizes that fit the monitor, the 21:9 ones (issue #38, they pass the
+// monitor filter when the display is wide or tall enough: 2560x1080 and 3440x1440 list on a 1440p+ or
+// 4K screen, 3840x1600 on a 4K one), the 1920x1080 default and the current size.
+static const int kSizes[][2] = {{1280, 720}, {1366, 768}, {1600, 900}, {1920, 1080}, {2560, 1080}, {2560, 1440},
+                                {3440, 1440}, {3200, 1800}, {3840, 1600}, {3840, 2160}};
 enum { MAX_SIZES = sizeof kSizes / sizeof *kSizes + 1 };
 
 static void row_window_size(void) {
@@ -155,6 +157,8 @@ static void tab_screen(float scale) {
     opt_begin("##screen", scale);
     opt_toggle("ORBITALS_FULLSCREEN", UI_MENU_FULLSCREEN, UI_MENU_FULLSCREEN_DESC);
     row_window_size();
+    // the ultrawide FOV patch set (patches-v1.txt, issue #38): rt_patches_live applies it at the next present
+    opt_toggle("ORBITALS_ULTRAWIDE", UI_MENU_ULTRAWIDE, UI_MENU_ULTRAWIDE_DESC);
     static const UiTextId present[] = {UI_MENU_PRESENT_MAILBOX, UI_MENU_PRESENT_VSYNC, UI_MENU_PRESENT_IMMEDIATE};
     opt_choice("ORBITALS_VK_PRESENT", UI_MENU_PRESENT, present, 3, UI_MENU_PRESENT_DESC, present_note());
     row_gpu();

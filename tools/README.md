@@ -20,3 +20,4 @@ default, or `ORBITALS_GAME=<dir>`, with `exefs/` and `romfs/` inside) and write 
 | [test/](test/README.md) | Runtime tests without the game: frame captures replayed serially and in chunks |
 | [save/](save/README.md) | The checkpoint a save resumes at: show it and set it, for testing a later place without playing to it |
 | [shaders/](shaders/README.md) | Extraction of the GPU programs, SM86 opcode census and translation to SPIR-V |
+| [ultrawide_hunt.py](ultrawide_hunt.py) | Static scan for the ultrawide FOV decision (issue #38): reciprocal `fdiv` pairs, enum compares, π/180 references |

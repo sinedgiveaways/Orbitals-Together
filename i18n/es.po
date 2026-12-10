@@ -161,6 +161,16 @@ msgctxt "UI_MENU_WINDOW_SIZE_DESC"
 msgid "Size of the game window when not fullscreen."
 msgstr "Tamaño de la ventana del juego fuera de pantalla completa."
 
+msgctxt "UI_MENU_ULTRAWIDE"
+msgid "Ultrawide FOV"
+msgstr ""
+
+msgctxt "UI_MENU_ULTRAWIDE_DESC"
+msgid ""
+"Keeps the game's vertical field of view: wide windows show more of the course on the sides. The "
+"wider picture applies at the next game start."
+msgstr ""
+
 msgctxt "UI_MENU_QUALITY"
 msgid "Quality"
 msgstr "Calidad"

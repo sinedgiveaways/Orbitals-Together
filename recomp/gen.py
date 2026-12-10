@@ -361,7 +361,7 @@ class Emitter:
                 exits.add(i)   # through rt_dispatch, also a table's default
             if a in self.patched:
                 effects.append(self.patched_effect(ins, a))
-                if any(r.kind == 'bl' for r in self.replacements(a)):
+                if any(r.kind in ('bl', 'blr') for r in self.replacements(a)):
                     calls.add(i)
             else:
                 effects.append(flags.effect(ins.cond if k == 'bcond' else ins.code or ''))
@@ -469,6 +469,11 @@ class Emitter:
                     repl.append(op(i, r.code))
                 elif r.kind == 'bl' and j == len(words) - 1:
                     repl.append(call(r.target, a))
+                elif r.kind == 'blr' and j == len(words) - 1 and ins.kind == 'bl':
+                    # a call the site makes through a register in place of its own bl (a host function on the patch
+                    # page): the return address is the site's, as for the original call, so the code after it runs
+                    # unchanged; the host function reaches the original callee itself (rt_call)
+                    repl.append(f'c->pc = {r.target}; c->x[30] = {hx(a + 4)}; {spill}rt_dispatch(c);{reload_call}')
                 else:
                     raise patches.PatchError(f'{a:#x}: replacement word {w:08x} is a {r.kind}')
             orig = op(i, ins.code) if ins.kind == 'op' else call(ins.target, a)

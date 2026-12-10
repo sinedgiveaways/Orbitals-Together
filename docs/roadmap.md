@@ -659,3 +659,145 @@ comme avant. Les deux défauts de la mission « Fouiller le vaisseau abandonné 
 **Diagnostics à retirer quand ils ne servent plus :** `ORBITALS_OCCLUSION=visible` (`68d2a22`), le log des écritures
 dans une copie transitoire (`97bc308`), les notes de signal des variables de condition (`c03f2a0`, utile tant que le
 gel n'est pas résolu).
+
+### 6.9 Ultrawide (issue #38) : où la décision de champ de vision est, et ce qui reste à trouver (10/12/2026)
+
+L'issue demande du Hor+ (le vertical gardé, du jeu en plus sur les côtés). L'expérience `feat/ultrawide-experiment`
+(`26ed347`) élargit ce que `FParse::Resolution` renvoie ; le jeu rend alors plus large mais garde son FOV horizontal,
+donc l'image perd le haut et le bas : le jeu construit sa projection en `MaintainXFOV` (dans Unreal,
+`FMinimalViewInfo::CalculateProjectionMatrixGivenView`, atteint de `ULocalPlayer::GetProjectionData` : en
+MaintainXFOV le multiplicateur X vaut 1 et Y = aspect du viewport / aspect du jeu, donc un viewport plus large réduit
+le vertical). Retourner ce choix (MaintainYFOV : X = aspect du jeu / aspect du viewport, Y = 1) donne le Hor+ partout,
+split-screen compris, calculé par le moteur lui-même.
+
+Ce que le binaire (build `d6efcc0a51c1c792`, `exefs.7z` de la release `analysis-data`) établit :
+
+- La réflexion est intacte : les FName `AspectRatioAxisConstraint`, `bOverrideAspectRatioAxisConstraint`,
+  `SetAspectRatioAxisConstraint`, `EAspectRatioAxisConstraint` (0x761be58..0x761bed0) et
+  `AspectRatio_MaintainYFOV` / `AspectRatio_MaintainXFOV` (0x778969c, 0x77896b5) sont dans le blob de noms. Aucun
+  pointeur statique ni référence ADRP vers eux (les FName partent d'index à l'amorçage), et la cvar
+  `r.AspectRatioAxisConstraint` n'existe pas : pas de raccourci par cvar ni par défaut de classe.
+- Le double pi/180 (la conversion degrés→radians du FOV) est en `main+0x75e7890`, chargé depuis 150 sites de code.
+- La forme compilée de la décision : une paire de `fdiv` simple précision à opérandes échangés (les multiplicateurs
+  des deux branches divisent les mêmes aspects dans les deux ordres), un `fmov s, #1.0` près de chaque division (le
+  multiplicateur que la branche ne divise pas), des tailles entières converties en flottant (`scvtf`/`ucvtf`) et un
+  octet d'enum comparé à 1. Le scan (`tools/ultrawide_hunt.py`, lance `uv run tools/ultrawide_hunt.py --exefs
+  <dir> --pairs`) réduit 327 paires réciproques à 11 candidates ; la plus riche (`main+0x1402930`, trois paires =
+  trois branches) s'est révélée être du redimensionnement d'images, pas la projection. Aucune candidate ne contient
+  encore l'appel à tan ni l'écriture des 16 flottants de la matrice ; les fonctions à beaucoup de paires
+  (`0x5a84d80`, `0x5a861c0`, 44 paires chacune) sont du découpage de tuiles.
+
+Pour la suite : lever tout `main` en C (`recomp/gen.py --exefs ... --out build/generated`) et chercher
+rhétoriquement la fonction qui divise par un résultat de tan et écrit 16 flottants près d'une paire candidate ; ou,
+pour valider Hor+ sans attendre, une chirurgie de matrice côté hôte — dans l'update d'uniform la plus large du
+view, multiplier les rangées 0 et 1 de ViewProjection par s = (16:9)/(aspect du viewport) (le ViewProjection du
+jeu est MaintainXFOV : même facteur sur les deux rangées = garder le vertical du 16:9 et élargir l'horizontal ;
+attention, le frustum de culling CPU n'est pas touché, donc des objets peuvent apparaître en retard aux nouveaux
+bords). Les films plein écran sont déjà pillarboxés quand `g_aspect` est posé (`gfx_present.c`, sans appelant), le
+crochet 2D du premier jeu (`host_ui_proj`) reste le modèle pour ancrer le HUD.
+
+#### 6.9.1 Le lift complet de `main` est passé, les 11 candidates d'origine sont éliminées (10/12/2026)
+
+`recomp/gen.py --exefs ... --out ... --jobs 3` (sans `--patches`, inutile pour lire) a émis `sdk` (45 899 fonctions,
+56 chunks) et `subsdk0` en entier, et 768/769 chunks de `main` (2,1 Go) : les workers sont morts en OOM sur les
+derniers gros chunks et il manque `main_0303.c` (à refaire avec `--jobs 1` si un jour une fonction y manque ; aucune
+candidate ni appelant de trig dedans d'après les adresses des chunks voisins).
+
+Deux enseignements de méthode :
+
+- Les seeds de fonctions du scanner ne sont pas les frontières de gen : le binaire lifté porte 357 843 `FN_ENTER`
+  contre 203 919 seeds (gen découvre des fonctions derrière les tail-calls). Les 11 sites de paires appartiennent en
+  vérité à six fonctions différentes de celles annoncées : `7001bfa100` (5 542 lignes, ~130 appelés), `700205a880`
+  (146), `70029b0b90` (61), `7002c405a0` (278), `7003c1c960` (255), `7005cd7c40` (77).
+- Les six fonctions ont été lues en entier dans le C lifté : aucune n'est `CalculateProjectionMatrixGivenView`
+  (constantes UI `0.1f`, screen-percentage `0x322BCC77`, comparaisons d'octets sans rapport avec l'enum, boucles de
+  tuiles). La piste « paire réciproque + enum » seule est trop bruitée.
+
+La source UE 4.27 publique (`CameraStackTypes.cpp`, copie vérifiée) donne maintenant la forme exacte de la fonction à
+trouver :
+
+- `bMaintainXFOV = (SizeX > SizeY && constraint == MajorAxisFOV(2)) || constraint == MaintainXFOV(1) || ortho` —
+  donc **deux** comparaisons de l'octet d'enum (à 1 et à 2) et une comparaison entière des tailles du ViewRect
+  (largeur/hauteur = soustractions de deux `LD32` consécutifs) ;
+- multiplicateurs : branche X → `(1.0f, SizeX/(float)SizeY)`, branche Y → `(SizeY/(float)SizeX, 1.0f)` — la paire
+  réciproque avec `ucvtf` des deux côtés (c'est ce que le scan d'origine voyait) ;
+- `MatrixHalfFOV = max(0.001f, FOV) * PI / 360` avec **π inline** (`0x40490FDB`), `360.0f` (`0x43B40000`) et
+  `0.001f` (`0x3A83126F`) — le jeu n'utilise pas le double π/180 de `0x75e7890` ici : les ~140 fonctions qui chargent
+  ce double n'en contiennent aucune avec `0.001f` (croisement nul) ;
+- la branche MaintainYFOV calcule `atan(tan(halfX)/aspect)` (deux appels trig), et la matrice
+  `FReversedZPerspectiveMatrix` fait deux divisions `mult/tan(halfFOV)` puis écrit la rangée 2 = `(0, 0, 0, NearZ)`
+  et la rangée 3 = `(0, 0, 1, 0)`.
+
+Scans faits sur le C lifté : tan n'est pas identifiable statiquement (les stubs `0x70c2a60..0x70c2cc0` passent par
+la GOT, `rt_dispatch` au runtime) ; « appel trig puis FOP_DIV à ≤15 lignes » donne 129 fonctions, « 1.0f divisé par
+un résultat de trig à ≤10 lignes » en donne 16, aucune n'écrit de matrice 4x4. `f_7002c85240` (clamp à 90°, π/180,
+tan, `1/(tan-tan)`, stores dans un objet à +0x250..+0x268) est un pipeline FOV annexe (blend/zoom), pas la matrice.
+
+Prochaine requête, plus serrée que la précédente : une fonction qui contient la paire `fdiv` réciproque sur des
+`ucvtf`, **deux** comparaisons d'octet d'enum (1 et 2), les constantes inline `0x40490FDB` + `0x43B40000` +
+`0x3A83126F`, et l'écriture des rangées 2-3 de la matrice ; le tout probablement inliné dans une fonction de
+calcul de view (comme le suggère `7001bfa100`, 5 542 lignes, dont la paire est à +0x4C14).
+
+#### 6.9.2 La famille de projection est trouvée, le patch enum est dans `patches-v1.txt` (10/12/2026)
+
+La requête 5-signaux (moitiés MOVK `0x40490000`/`0x43b40000`/`0x3a830000` + `cmp` enum 1 & 2 + FOP_DIV + int→float
++ 1.0f) sur les 9 chunks à constantes donne **deux** fonctions, et ce sont les bonnes : `f_7002af3a50` (260 lignes,
+le `CalculateProjectionMatrixGivenView` du jeu) et `f_7002af3860` (135 lignes, le constructeur de matrice appelé
+dans la branche `bConstrainAspectRatio`). Preuves, ligne à ligne contre la source UE 4.27 :
+
+- l'enum vit à **`ViewInfo+0x69`** (`ldrb w23, [x0, #0x69]` à `main+0x2af3a5c`, `w21` à `main+0x2af386c`) ;
+- la chaîne `cmp w10, #2` + double `ccmp` à `main+0x2af3ac4` encode exactement
+  `bUseXFOV = (constraint == 1) || (constraint == 2 && SizeX > SizeY)` (le ViewRect est à `ProjectionData+0x120`,
+  `ldp d1, d0` puis soustraction vectorielle des deux paires d'int) ;
+- branche X : `half = FOV(+0x40) * 0.5`, la paire réciproque sur `scvtf` des tailles ; branche Y :
+  `max(0.001f, FOV(+0x30)) * π(0x40490FDB inline) / 360(0x43B40000)` puis `atan(tan(halfX)/aspect(+0x5c))` via les
+  PLT `tan` `0x70070c2dd0` / `atan` `0x70070c3340` — et la matrice écrite à `ProjectionData+0xa0..0x120`.
+
+Les six lecteurs de `ViewInfo+0x69` de tout `main` (scan numpy LDRB imm 0x69, 193 sites dont la plupart sont
+d'autres structs) : la comparaison d'égalité de deux vues `main+0x2af3628` (agnostique de la valeur), les deux
+constructeurs, l'aide XFOV `f_7002af3e10` (appelée de `f_7002af3a50` seulement quand l'enum vaut 1, et qui retourne
+0 sur sa propre lecture sinon), `f_70032e2dd0` (idem, un seul appel), et le dolly caméra YFOV `f_7002af4250`
+(`cbz` sur 0 : ajustement de position par rapport tan/tan, laissé tel quel).
+
+**Le patch** (`recomp/patches-v1.txt`, set `ultrawide-yfov`, env `ORBITALS_ULTRAWIDE`, **off par défaut**) : les cinq
+branchements de FOV sont cinq `cmp wN, #1` (`0x710006bf`/`0x710006ff`) ; remplacer l'immédiat par **3** fait qu'un
+enum stocké à 1 (MaintainXFOV) prend exactement le chemin d'un enum stocké à 0 (MaintainYFOV = Hor+), tandis que 0
+et 2 gardent branche par branche leur comportement d'origine (0≠3 et 2≠3 sautent comme 0≠1 et 2≠1) — comportement
+stock paysage (MajorAxis) intact, 16:9 des caméras XFOV compris. `f_7002af3e10` et `f_70032e2dd0` deviennent
+inatteignables, aucun autre site n'est nécessaire. Sites :
+
+- `main+0x2af388c` `710006bf` → `71000ebf` (`f_7002af3860`, l'axe de matrice) ;
+- `main+0x2af3a8c`, `+0x2af3aec`, `+0x2af3b08`, `+0x2af3b6c` `710006ff` → `71000eff` (`f_7002af3a50`, l'appel XFOV,
+  la branche précise, le second appel XFOV, l'axe de matrice).
+
+Validations faites localement : `patches.load` + `patches.check` passent contre l'exefs fourni (les mots originaux
+des sites existants aussi, même build `d6efcc0a51c1c792`) ; le décodeur du dépôt donne `subs32` pour original et
+remplacement — même effet flags (`'sub32'`), donc le plan de flags du lifter ne change pas ; les mots de
+remplacement ne branchent pas.
+
+La liste de tailles de fenêtre du menu (settings_tabs.cpp) ne proposait que du 16:9 ; elle liste maintenant les
+tailles 21:9 usuelles (2560×1080, 3440×1440, 3840×1600) qui passent le filtre écran quand il est assez large ou
+grand — et `ORBITALS_WINDOW_SIZE` accepte de toute façon n'importe quelle taille en ini/env.
+
+Le set a aussi son interrupteur dans le menu F1 > Screen (11/12/2026) : la ligne `Ultrawide FOV` écrit
+`ORBITALS_ULTRAWIDE` dans orbitals.ini, et `rt_patches_live` (patches.c, appelé de `window_settings_live` à chaque
+present) recopie `cfg_version` dans les octets `rt_patch_on[set]` — le code généré relit l'octet à chaque passage sur
+un site, donc le basculement prend effet sans redémarrage ; précédence identique à `rt_patches_init` (ligne de
+table > env > défaut généré).
+
+**La moitié manquante, confirmée en jeu (11/12/2026)** : le toggle seul ne montre rien, car la sortie du jeu est
+1920×1080 fixe — la fenêtre 3840×1600 reçoit l'image 16:9 en pillarbox (`gfx_fit_rect`), et la projection du patch,
+calculée avec un ViewRect 16:9, donne la même image. Le log d'un run (`patches: ultrawide-yfov on`, fenêtre
+960×540 sous un scaling Windows 200 %) le vérifie. La branche expérimentale du owner (`feat/ultrawide-experiment`,
+26ed347) fournit l'autre moitié et est intégrée : les quatre appels de `FParse::Resolution` (`main+0x35d2360`)
+passent par une fonction hôte (slot de page +0x120, `runtime/core/boot/ultrawide.c`) qui, toggle on, élargit un
+1920×1080 analysé à l'aspect de la fenêtre (`ORBITALS_ASPECT` reste l'override explicite). Il fallait pour ça le
+remplacement `blr` de `gen.py` et la ligne `build` de `patches.py` (de `feat/native-oodle`) : les sites sont des
+`bl` devenus `adrp x16/ldr x16/blr x16`, le lifter donne `target = c->x[16]`. Un seul interrupteur pilote les deux
+sets (`ultrawide-yfov` et `ultrawide` partagent `ORBITALS_ULTRAWIDE`, off par défaut) : image interne élargie +
+Hor+ = le vrai 21:9. `patches.load` + `patches.check` passent contre l'exefs (build id vérifié, 15 sites).
+
+Ce qui reste : un run en jeu avec `ORBITALS_ULTRAWIDE=1` (le FOV est réinterprété comme vertical, donc l'image
+change aussi en 16:9 — plus large ; c'est le Hor+ demandé), et sinon le plan B hôte (multiplication des rangées
+0-1 par s = (16/9)/(W/H), s=1 exactement en 16:9) qui reste décrit en 6.9. Culling CPU non touché dans les deux
+cas (frustum calculé avant la matrice, objets pouvant apparaître en retard aux nouveaux bords).

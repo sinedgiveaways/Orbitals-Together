@@ -295,6 +295,8 @@ void rt_patch_hosts(void);                                 // before the dispatc
                                                            // patch page holds (hostfn_seal)
 void rt_patch_switch(int set, int on);                     // at run time (live settings): each site takes the new code
                                                            // the next time it runs
+void rt_patches_live(void);                                // at each present (gfx_present.c): the menu's toggles reach the
+                                                           // sets, same precedence as rt_patches_init
 int64_t frame_step_world_us(void);                         // game time since the first present, -1 before
 void ctl_init(void);                                       // ORBITALS_CTL=<fifo>: commands to the running game (ctl.c)
 void ctl_run(char *line);                                  // one ctl command now
