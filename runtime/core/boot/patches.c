@@ -272,3 +272,22 @@ void rt_patch_switch(int set, int on) {
     const RtGame *g = rt_game();
     if (set >= 0 && set < g->npatch_sets) __atomic_store_n(&g->patch_on[set], (uint8_t)(on != 0), __ATOMIC_RELAXED);
 }
+
+// The menu's live settings (gfx_present.c window_settings_live, every present): a cfg_set reaches the sets here. The
+// generated site code reads rt_patch_on[set] the next time it runs (cpu.h), so the projection family (issue #38) takes
+// the F1 toggle without a restart. Precedence as rt_patches_init: a settings-table row over the environment, else the
+// generated default.
+void rt_patches_live(void) {
+    const RtGame *g = rt_game();
+    if (!g->npatch_sets) return;
+    static unsigned seen;
+    unsigned v = cfg_version();
+    if (v == seen) return;   // seen 0 and version 0 at start: rt_patches_init already set the bytes
+    seen = v;
+    for (int i = 0; i < g->npatch_sets; i++) {
+        const RtPatchSet *s = &g->patch_sets[i];
+        const char *e = cfg_get(s->env);
+        int on = cfg_meta(s->env) ? cfg_bool(s->env) : e && *e ? strcmp(e, "0") != 0 : s->on;
+        __atomic_store_n(&g->patch_on[i], (uint8_t)(on != 0), __ATOMIC_RELAXED);
+    }
+}

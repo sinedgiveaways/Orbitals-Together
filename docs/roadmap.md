@@ -779,6 +779,12 @@ La liste de tailles de fenêtre du menu (settings_tabs.cpp) ne proposait que du 
 tailles 21:9 usuelles (2560×1080, 3440×1440, 3840×1600) qui passent le filtre écran quand il est assez large ou
 grand — et `ORBITALS_WINDOW_SIZE` accepte de toute façon n'importe quelle taille en ini/env.
 
+Le set a aussi son interrupteur dans le menu F1 > Screen (11/12/2026) : la ligne `Ultrawide FOV` écrit
+`ORBITALS_ULTRAWIDE` dans orbitals.ini, et `rt_patches_live` (patches.c, appelé de `window_settings_live` à chaque
+present) recopie `cfg_version` dans les octets `rt_patch_on[set]` — le code généré relit l'octet à chaque passage sur
+un site, donc le basculement prend effet sans redémarrage ; précédence identique à `rt_patches_init` (ligne de
+table > env > défaut généré).
+
 Ce qui reste : un run en jeu avec `ORBITALS_ULTRAWIDE=1` (le FOV est réinterprété comme vertical, donc l'image
 change aussi en 16:9 — plus large ; c'est le Hor+ demandé), et sinon le plan B hôte (multiplication des rangées
 0-1 par s = (16/9)/(W/H), s=1 exactement en 16:9) qui reste décrit en 6.9. Culling CPU non touché dans les deux

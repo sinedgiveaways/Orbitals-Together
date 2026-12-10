@@ -162,6 +162,16 @@ msgctxt "UI_MENU_WINDOW_SIZE_DESC"
 msgid "Size of the game window when not fullscreen."
 msgstr "Jokoaren leihoaren tamaina, pantaila osoan ez dagoenean."
 
+msgctxt "UI_MENU_ULTRAWIDE"
+msgid "Ultrawide FOV"
+msgstr ""
+
+msgctxt "UI_MENU_ULTRAWIDE_DESC"
+msgid ""
+"Keeps the game's vertical field of view: wide windows show more of the course on the sides. "
+"Applies at once."
+msgstr ""
+
 msgctxt "UI_MENU_QUALITY"
 msgid "Quality"
 msgstr "Kalitatea"

@@ -247,6 +247,7 @@ static void window_settings_live(void) {
     static unsigned seen;
     static int started, fg;
     static char present[16];   // the ORBITALS_VK_PRESENT the swapchain was made with
+    rt_patches_live();   // the patch sets (the ultrawide FOV, issue #38) follow the menu's toggles like the window does
     unsigned v = cfg_version();
     if (started && v == seen) return;
     seen = v;

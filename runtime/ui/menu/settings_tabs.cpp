@@ -157,6 +157,8 @@ static void tab_screen(float scale) {
     opt_begin("##screen", scale);
     opt_toggle("ORBITALS_FULLSCREEN", UI_MENU_FULLSCREEN, UI_MENU_FULLSCREEN_DESC);
     row_window_size();
+    // the ultrawide FOV patch set (patches-v1.txt, issue #38): rt_patches_live applies it at the next present
+    opt_toggle("ORBITALS_ULTRAWIDE", UI_MENU_ULTRAWIDE, UI_MENU_ULTRAWIDE_DESC);
     static const UiTextId present[] = {UI_MENU_PRESENT_MAILBOX, UI_MENU_PRESENT_VSYNC, UI_MENU_PRESENT_IMMEDIATE};
     opt_choice("ORBITALS_VK_PRESENT", UI_MENU_PRESENT, present, 3, UI_MENU_PRESENT_DESC, present_note());
     row_gpu();

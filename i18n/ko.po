@@ -159,6 +159,16 @@ msgctxt "UI_MENU_WINDOW_SIZE_DESC"
 msgid "Size of the game window when not fullscreen."
 msgstr "전체 화면이 아닐 때의 게임 창 크기입니다."
 
+msgctxt "UI_MENU_ULTRAWIDE"
+msgid "Ultrawide FOV"
+msgstr ""
+
+msgctxt "UI_MENU_ULTRAWIDE_DESC"
+msgid ""
+"Keeps the game's vertical field of view: wide windows show more of the course on the sides. "
+"Applies at once."
+msgstr ""
+
 msgctxt "UI_MENU_QUALITY"
 msgid "Quality"
 msgstr "품질"
