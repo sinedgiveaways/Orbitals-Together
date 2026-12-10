@@ -5,6 +5,40 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.16] - 2026-12-10
+
+**Ultrawide** support (#38): with the new **Ultrawide FOV** switch (F1 > Screen), a 21:9 or wider window shows more of
+the level on the sides instead of black bars, split-screen included. It is off by default. The game code builds again
+during the setup after the update (about 10 to 15 minutes); the shaders do not.
+
+### Changes
+
+- **Ultrawide FOV** (F1 > Screen, or `ultrawide = 1` in `[display]`; off by default): the game keeps its vertical field
+  of view and widens the horizontal one (Hor+), with its own projection code, in both views. It is a patch of five
+  comparisons where the game picks the field-of-view axis (`ultrawide-yfov` in `recomp/patches-v1.txt`). The game's
+  1920x1080 picture is also widened to the window's aspect (2592x1080 in a 2.4:1 window), so it fills the window
+  without bars. The field of view changes as soon as the switch is turned on; the wider picture comes at the next game
+  start. `ORBITALS_ASPECT` (`21:9`, `32:9` or a number) forces an aspect.
+- The window size list offers the 21:9 sizes 2560x1080, 3440x1440 and 3840x1600 when the screen is large enough.
+- The log gives, once per new shape, the size of the picture the game hands over and where it lands in the window.
+
+### Tested
+
+- Windows (10/12/2026), the CI build of the change: windowed at 3840x1600 with the switch on, the game renders
+  2592x1080 and the picture fills the window with no black columns, HUD intact, for the whole session; the setting is
+  loaded and applied from the F1 menu, checked in the log.
+- The Windows build passes in CI.
+- Not run: 32:9, a 21:9 fullscreen display, an AMD GPU (issue #25), Linux.
+
+### Known issues
+
+- With Ultrawide FOV on, the main menu keeps side bars: the game draws them itself inside its picture. The HUD stays
+  where the game places it for 16:9.
+- As in 0.6.15: chapters 6, 10 and 12 now and then show wrong textures or lose scenery in one view (in chapter 12, a
+  bright patch on the ship's ceiling in the left view), chapter 8 can start without its cutscene, the sky turning
+  orange and some wrong floors (`occlusion = visible` works around it), the Level tab writing the save, 38 shaders not
+  translated, issue #25 on AMD.
+
 ## [0.6.15] - 2026-12-09
 
 Fixes for wrong textures in chapters 6 and 10, a faster replay of each draw, and a **diagnostic mode** for players who
