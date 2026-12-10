@@ -165,8 +165,8 @@ msgstr ""
 
 msgctxt "UI_MENU_ULTRAWIDE_DESC"
 msgid ""
-"Keeps the game's vertical field of view: wide windows show more of the course on the sides. "
-"Applies at once."
+"Keeps the game's vertical field of view: wide windows show more of the course on the sides. The "
+"wider picture applies at the next game start."
 msgstr ""
 
 msgctxt "UI_MENU_QUALITY"
