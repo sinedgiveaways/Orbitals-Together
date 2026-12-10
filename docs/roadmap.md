@@ -775,6 +775,10 @@ des sites existants aussi, même build `d6efcc0a51c1c792`) ; le décodeur du dé
 remplacement — même effet flags (`'sub32'`), donc le plan de flags du lifter ne change pas ; les mots de
 remplacement ne branchent pas.
 
+La liste de tailles de fenêtre du menu (settings_tabs.cpp) ne proposait que du 16:9 ; elle liste maintenant les
+tailles 21:9 usuelles (2560×1080, 3440×1440, 3840×1600) qui passent le filtre écran quand il est assez large ou
+grand — et `ORBITALS_WINDOW_SIZE` accepte de toute façon n'importe quelle taille en ini/env.
+
 Ce qui reste : un run en jeu avec `ORBITALS_ULTRAWIDE=1` (le FOV est réinterprété comme vertical, donc l'image
 change aussi en 16:9 — plus large ; c'est le Hor+ demandé), et sinon le plan B hôte (multiplication des rangées
 0-1 par s = (16/9)/(W/H), s=1 exactement en 16:9) qui reste décrit en 6.9. Culling CPU non touché dans les deux
