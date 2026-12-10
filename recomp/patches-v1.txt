@@ -81,6 +81,40 @@
 #   main+0x1583df4: d61f00c0  br x6                   ; unchanged: jumps to the probe, which calls the lock
 # Words read from the 25/11 minidump's guest memory and decoded with Capstone.
 
+# ultrawide-yfov: issue #38, the game's cameras are MaintainXFOV (horizontal FOV fixed, the vertical
+# view shrinks as the window gets wider). The aspect-axis constraint lives in the view info at +0x69
+# (TEnumAsByte, UE-style: 0 MaintainYFOV, 1 MaintainXFOV, 2 MajorAxisFOV) and exactly six places read
+# it: an equality compare of two view infos (main+0x2af3628, value-agnostic), the two perspective
+# matrix builders (f_7002af3860 at +0x2af386c and f_7002af3a50 at +0x2af3a5c, which own every FOV
+# branch), the XFOV-only helper f_7002af3e10 (called from f_7002af3a50 only when the constraint is 1,
+# and returning 0 on its own load otherwise) and a YFOV-only camera dolly (f_7002af4250, cbz on 0).
+#
+# The five FOV branches all test `cmp wN, #1` (710006bf / 710006ff); replacing the immediate with 3
+# makes a stored MaintainXFOV(1) take exactly the code path a stored MaintainYFOV(0) takes, while
+# values 0 and 2 (MajorAxis: unchanged landscape behaviour, stock on every aspect) keep every branch
+# they had, because 0 != 3 and 2 != 3 branch the same way 0 != 1 and 2 != 1 did. f_7002af3e10 and
+# f_70032e2dd0 (both only reachable through a `cmp #1`) become unreachable, no other site needed.
+# Evidence: the matrix builders match UE 4.27's CalculateProjectionMatrixGivenView shape -- two enum
+# compares (1 and 2), SizeX > SizeY via a ccmp chain at +0x2af3ac4, max(0.001f, FOV) * PI / 360 with
+# inline 0x40490FDB / 0x43B40000 / 0x3A83126F, reciprocal int-to-float pairs from the view rect at
+# +0x120, and the Y branch's atan(tan(halfX)/aspect) through PLT tan 0x70070c2dd0 / atan 0x70070c3340.
+#
+#   main+0x2af388c: 710006bf  cmp w21, #1   -> 71000ebf  cmp w21, #3   (f_7002af3860, matrix axis)
+#   main+0x2af3a8c: 710006ff  cmp w23, #1   -> 71000eff  cmp w23, #3   (f_7002af3a50, XFOV helper call)
+#   main+0x2af3aec: 710006ff  cmp w23, #1   -> 71000eff  cmp w23, #3   (f_7002af3a50, precise branch)
+#   main+0x2af3b08: 710006ff  cmp w23, #1   -> 71000eff  cmp w23, #3   (f_7002af3a50, XFOV helper call)
+#   main+0x2af3b6c: 710006ff  cmp w23, #1   -> 71000eff  cmp w23, #3   (f_7002af3a50, matrix axis)
+# Off by default: reinterpreting the FOV axis widens the view at every aspect ratio, not only on
+# 21:9, so it is an opt-in switch.
+
+set  ultrawide-yfov   ORBITALS_ULTRAWIDE  0
+
+site ultrawide-yfov main 0x2af388c 710006bf 71000ebf
+site ultrawide-yfov main 0x2af3a8c 710006ff 71000eff
+site ultrawide-yfov main 0x2af3aec 710006ff 71000eff
+site ultrawide-yfov main 0x2af3b08 710006ff 71000eff
+site ultrawide-yfov main 0x2af3b6c 710006ff 71000eff
+
 set  rec-null-guard     ORBITALS_PATCH_REC_NULL_GUARD  1
 set  rec-null-guard-vector ORBITALS_PATCH_REC_NULL_GUARD_VECTOR 1
 set  orbitals-vcall-probe ORBITALS_TRACE_VCALL          1

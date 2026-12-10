@@ -737,3 +737,45 @@ Prochaine requête, plus serrée que la précédente : une fonction qui contient
 `ucvtf`, **deux** comparaisons d'octet d'enum (1 et 2), les constantes inline `0x40490FDB` + `0x43B40000` +
 `0x3A83126F`, et l'écriture des rangées 2-3 de la matrice ; le tout probablement inliné dans une fonction de
 calcul de view (comme le suggère `7001bfa100`, 5 542 lignes, dont la paire est à +0x4C14).
+
+#### 6.9.2 La famille de projection est trouvée, le patch enum est dans `patches-v1.txt` (10/12/2026)
+
+La requête 5-signaux (moitiés MOVK `0x40490000`/`0x43b40000`/`0x3a830000` + `cmp` enum 1 & 2 + FOP_DIV + int→float
++ 1.0f) sur les 9 chunks à constantes donne **deux** fonctions, et ce sont les bonnes : `f_7002af3a50` (260 lignes,
+le `CalculateProjectionMatrixGivenView` du jeu) et `f_7002af3860` (135 lignes, le constructeur de matrice appelé
+dans la branche `bConstrainAspectRatio`). Preuves, ligne à ligne contre la source UE 4.27 :
+
+- l'enum vit à **`ViewInfo+0x69`** (`ldrb w23, [x0, #0x69]` à `main+0x2af3a5c`, `w21` à `main+0x2af386c`) ;
+- la chaîne `cmp w10, #2` + double `ccmp` à `main+0x2af3ac4` encode exactement
+  `bUseXFOV = (constraint == 1) || (constraint == 2 && SizeX > SizeY)` (le ViewRect est à `ProjectionData+0x120`,
+  `ldp d1, d0` puis soustraction vectorielle des deux paires d'int) ;
+- branche X : `half = FOV(+0x40) * 0.5`, la paire réciproque sur `scvtf` des tailles ; branche Y :
+  `max(0.001f, FOV(+0x30)) * π(0x40490FDB inline) / 360(0x43B40000)` puis `atan(tan(halfX)/aspect(+0x5c))` via les
+  PLT `tan` `0x70070c2dd0` / `atan` `0x70070c3340` — et la matrice écrite à `ProjectionData+0xa0..0x120`.
+
+Les six lecteurs de `ViewInfo+0x69` de tout `main` (scan numpy LDRB imm 0x69, 193 sites dont la plupart sont
+d'autres structs) : la comparaison d'égalité de deux vues `main+0x2af3628` (agnostique de la valeur), les deux
+constructeurs, l'aide XFOV `f_7002af3e10` (appelée de `f_7002af3a50` seulement quand l'enum vaut 1, et qui retourne
+0 sur sa propre lecture sinon), `f_70032e2dd0` (idem, un seul appel), et le dolly caméra YFOV `f_7002af4250`
+(`cbz` sur 0 : ajustement de position par rapport tan/tan, laissé tel quel).
+
+**Le patch** (`recomp/patches-v1.txt`, set `ultrawide-yfov`, env `ORBITALS_ULTRAWIDE`, **off par défaut**) : les cinq
+branchements de FOV sont cinq `cmp wN, #1` (`0x710006bf`/`0x710006ff`) ; remplacer l'immédiat par **3** fait qu'un
+enum stocké à 1 (MaintainXFOV) prend exactement le chemin d'un enum stocké à 0 (MaintainYFOV = Hor+), tandis que 0
+et 2 gardent branche par branche leur comportement d'origine (0≠3 et 2≠3 sautent comme 0≠1 et 2≠1) — comportement
+stock paysage (MajorAxis) intact, 16:9 des caméras XFOV compris. `f_7002af3e10` et `f_70032e2dd0` deviennent
+inatteignables, aucun autre site n'est nécessaire. Sites :
+
+- `main+0x2af388c` `710006bf` → `71000ebf` (`f_7002af3860`, l'axe de matrice) ;
+- `main+0x2af3a8c`, `+0x2af3aec`, `+0x2af3b08`, `+0x2af3b6c` `710006ff` → `71000eff` (`f_7002af3a50`, l'appel XFOV,
+  la branche précise, le second appel XFOV, l'axe de matrice).
+
+Validations faites localement : `patches.load` + `patches.check` passent contre l'exefs fourni (les mots originaux
+des sites existants aussi, même build `d6efcc0a51c1c792`) ; le décodeur du dépôt donne `subs32` pour original et
+remplacement — même effet flags (`'sub32'`), donc le plan de flags du lifter ne change pas ; les mots de
+remplacement ne branchent pas.
+
+Ce qui reste : un run en jeu avec `ORBITALS_ULTRAWIDE=1` (le FOV est réinterprété comme vertical, donc l'image
+change aussi en 16:9 — plus large ; c'est le Hor+ demandé), et sinon le plan B hôte (multiplication des rangées
+0-1 par s = (16/9)/(W/H), s=1 exactement en 16:9) qui reste décrit en 6.9. Culling CPU non touché dans les deux
+cas (frustum calculé avant la matrice, objets pouvant apparaître en retard aux nouveaux bords).
