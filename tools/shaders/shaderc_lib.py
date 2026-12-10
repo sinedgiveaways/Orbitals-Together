@@ -5,12 +5,19 @@ Why: one glslc per program spends most of its time setting up glslang's built-in
 carries the library beside its glslc (conda-forge shaderc: lib/libshaderc.so.1, shaderc.dll); a system install has
 libshaderc_shared. Without either, translate.py runs glslc as before.
 
-Usage: comp = Shaderc.near(glslc_path); spv, err = comp.compile(src, "ps", "name.glsl")
+The compiler the pass talks to is Isolated: the library lives in a child of each translate.py worker, and a compile
+that crashes the library or spins past the timeout costs its program a verdict instead of the pass (the player's setup
+died on one program's access violation inside shaderc_compile_into_spv, issue #25, 10/12/2026).
+
+Usage: comp = Isolated.near(glslc_path); spv, err = comp.compile(src, "ps", "name.glsl")
 """
 
 import ctypes
 import ctypes.util
 import os
+import subprocess
+import sys
+import threading
 from pathlib import Path
 
 # shaderc.h shaderc_shader_kind (printed from the header: task and mesh come after the ray tracing kinds)
@@ -74,3 +81,108 @@ class Shaderc:
             return ctypes.string_at(self.lib.shaderc_result_get_bytes(r), self.lib.shaderc_result_get_length(r)), ""
         finally:
             self.lib.shaderc_result_release(r)
+
+
+class Isolated:
+    """libshaderc in a child of this process: a compile that crashes the library or spins past the timeout marks its
+    program failed instead of ending the pass (one program's GLSL raised an access violation inside
+    shaderc_compile_into_spv on the player's RX 6650 XT, 2 200 programs into a pass, and a program before it had the
+    compiler spin over the setup's 2-minute watchdog; issue #25, 10/12/2026). The child answers a request per line:
+    '<kind> <size> <name>' then the source; the reply is its size then 'S' + SPIR-V or 'E' + why on one line.
+    Requests and replies go through pipes, so a name may hold spaces (the player's install path can)."""
+
+    TIMEOUT = 100.0   # s, under the setup's own watchdog; a compile over it was lost anyway
+
+    def __init__(self, lib: str, argv: list[str] | None = None, timeout: float | None = None) -> None:
+        self.argv = argv if argv is not None else [sys.executable, str(Path(__file__).resolve()), "--child", lib]
+        self.timeout = self.TIMEOUT if timeout is None else timeout
+        self.compiled = 0   # programs this instance got a reply for (a child that dies before any reply is a broken
+        self._lost_runs = 0   # environment, not a program to mark: two of those and the pass says so instead
+        self._start()
+
+    @classmethod
+    def near(cls, glslc: str, **kw) -> "Isolated | None":
+        lib = find(glslc)
+        return cls(lib, **kw) if lib else None
+
+    def _start(self) -> None:
+        self.proc = subprocess.Popen(self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+
+    def _read(self, n: int) -> bytes | None:
+        """Exactly n bytes, or None at the child's end."""
+        out = b""
+        while len(out) < n:
+            got = self.proc.stdout.read(n - len(out))
+            if not got:
+                return None
+            out += got
+        return out
+
+    def _lost(self, blew: list[int]) -> tuple[bytes, str]:
+        why = f"the compiler did not answer within {self.timeout:g} s" if blew else "the compiler crashed"
+        try:
+            self.proc.kill()
+        except OSError:
+            pass
+        self._lost_runs += 1
+        if self.compiled == 0 and self._lost_runs >= 2:
+            raise SystemExit(f"shaderc died on its first two compiles ({why}): the library is broken, not a program")
+        self._start()
+        return b"", why
+
+    def compile(self, src: str, stage: str, name: str) -> tuple[bytes, str]:
+        """(SPIR-V, "") or (b"", why): the library's error text, or the child's crash or timeout."""
+        if stage not in KIND:
+            return b"", f"unknown stage {stage}"
+        data = src.encode()
+        blew: list[int] = []
+        watchdog = threading.Timer(self.timeout, lambda: (blew.append(1), self.proc.kill()))
+        watchdog.daemon = True
+        try:
+            watchdog.start()
+            self.proc.stdin.write(f"{KIND[stage]} {len(data)} {name}\n".encode() + data)
+            self.proc.stdin.flush()
+            size = self._read(8)
+            if size is None:
+                return self._lost(blew)
+            payload = self._read(int.from_bytes(size, "little"))
+            if payload is None:
+                return self._lost(blew)
+        except OSError:   # a child that died before the reply (the write can raise too)
+            return self._lost(blew)
+        finally:
+            watchdog.cancel()
+        self.compiled += 1
+        self._lost_runs = 0
+        if payload[0:1] == b"E":
+            return b"", payload[1:].decode(errors="replace")
+        return payload[1:], ""
+
+
+def _child(lib: str) -> None:
+    """The compile loop of Isolated's child: one request per line, one reply per request, until the pipe closes."""
+    comp = Shaderc(lib)
+    out = sys.stdout.buffer
+    while True:
+        head = sys.stdin.buffer.readline()
+        if not head:
+            return
+        kind, size, name = head.decode().split(" ", 2)
+        src = sys.stdin.buffer.read(int(size)).decode(errors="replace")
+        try:
+            spv, err = comp.compile(src, {v: k for k, v in KIND.items()}[int(kind)], name.strip())
+        except Exception as e:   # never let the child die on a request: the parent restarts it all the same
+            err = f"{type(e).__name__}: {e}"
+            spv = b""
+        if err:
+            err = err.replace("\r", " ").replace("\n", " ")
+            payload = b"E" + err.encode(errors="replace")
+        else:
+            payload = b"S" + spv
+        out.write(len(payload).to_bytes(8, "little") + payload)
+        out.flush()
+
+
+if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--child":
+    _child(sys.argv[2])
+    sys.exit(0)
