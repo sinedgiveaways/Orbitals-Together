@@ -815,6 +815,11 @@ static void present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w
     const int rect[4] = {cx, cy, cw, ch};
     int to[4];   // where the picture goes in the swapchain image: {x, y, w, h}
     gfx_fit_rect(cw, ch, (int)g_sc_vis.width, (int)g_sc_vis.height, to);
+    static int lw, lh, lcw, lch;   // once per new picture shape: what the game hands us and where it lands (the
+    if (src && (lw != w || lh != h || lcw != cw || lch != ch)) {   // ultrawide hunt: does the game render 2592x1080?)
+        lw = w, lh = h, lcw = cw, lch = ch;
+        rt_log("gfx: picture %dx%d crop %d,%d %dx%d -> %d,%d %dx%d", w, h, cx, cy, cw, ch, to[0], to[1], to[2], to[3]);
+    }
     if (!src || to[2] != (int)g_sc_ext.width || to[3] != (int)g_sc_ext.height) {   // black bars, or all black
         VkClearColorValue black = {.float32 = {0, 0, 0, 1}};
         VkImageSubresourceRange all = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
