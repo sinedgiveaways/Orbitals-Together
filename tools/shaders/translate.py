@@ -32,11 +32,11 @@ sys.path.insert(0, str(ROOT / "tools/shaders"))
 import glsl
 from extract import constants, sph_stage, trim
 from program import Decoder
-from shaderc_lib import Shaderc
+from shaderc_lib import Isolated
 
 GLSLC_STAGE = {"ps": "frag", "vs": "vert", "cs": "comp", "gs": "geom", "task": "task", "mesh": "mesh"}
 _dec = None
-_shaderc: Shaderc | None = None  # libshaderc in this process when found; else one glslc a program
+_shaderc: Isolated | None = None  # libshaderc in a child of this process when found; else one glslc a program
 
 
 SPEC = ROOT / "build/sm86/instructions.json"
@@ -49,7 +49,7 @@ def init(spec: Path = SPEC, glslc: str = GLSLC, validate: bool = True) -> None:
     global _dec, GLSLC, VALIDATE, _shaderc
     _dec = Decoder(spec)
     GLSLC, VALIDATE = glslc, validate
-    _shaderc = Shaderc.near(glslc)
+    _shaderc = Isolated.near(glslc)
 
 
 def translator_hash(spec: Path = SPEC) -> str:
