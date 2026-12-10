@@ -659,3 +659,39 @@ comme avant. Les deux défauts de la mission « Fouiller le vaisseau abandonné 
 **Diagnostics à retirer quand ils ne servent plus :** `ORBITALS_OCCLUSION=visible` (`68d2a22`), le log des écritures
 dans une copie transitoire (`97bc308`), les notes de signal des variables de condition (`c03f2a0`, utile tant que le
 gel n'est pas résolu).
+
+### 6.9 Ultrawide (issue #38) : où la décision de champ de vision est, et ce qui reste à trouver (10/12/2026)
+
+L'issue demande du Hor+ (le vertical gardé, du jeu en plus sur les côtés). L'expérience `feat/ultrawide-experiment`
+(`26ed347`) élargit ce que `FParse::Resolution` renvoie ; le jeu rend alors plus large mais garde son FOV horizontal,
+donc l'image perd le haut et le bas : le jeu construit sa projection en `MaintainXFOV` (dans Unreal,
+`FMinimalViewInfo::CalculateProjectionMatrixGivenView`, atteint de `ULocalPlayer::GetProjectionData` : en
+MaintainXFOV le multiplicateur X vaut 1 et Y = aspect du viewport / aspect du jeu, donc un viewport plus large réduit
+le vertical). Retourner ce choix (MaintainYFOV : X = aspect du jeu / aspect du viewport, Y = 1) donne le Hor+ partout,
+split-screen compris, calculé par le moteur lui-même.
+
+Ce que le binaire (build `d6efcc0a51c1c792`, `exefs.7z` de la release `analysis-data`) établit :
+
+- La réflexion est intacte : les FName `AspectRatioAxisConstraint`, `bOverrideAspectRatioAxisConstraint`,
+  `SetAspectRatioAxisConstraint`, `EAspectRatioAxisConstraint` (0x761be58..0x761bed0) et
+  `AspectRatio_MaintainYFOV` / `AspectRatio_MaintainXFOV` (0x778969c, 0x77896b5) sont dans le blob de noms. Aucun
+  pointeur statique ni référence ADRP vers eux (les FName partent d'index à l'amorçage), et la cvar
+  `r.AspectRatioAxisConstraint` n'existe pas : pas de raccourci par cvar ni par défaut de classe.
+- Le double pi/180 (la conversion degrés→radians du FOV) est en `main+0x75e7890`, chargé depuis 150 sites de code.
+- La forme compilée de la décision : une paire de `fdiv` simple précision à opérandes échangés (les multiplicateurs
+  des deux branches divisent les mêmes aspects dans les deux ordres), un `fmov s, #1.0` près de chaque division (le
+  multiplicateur que la branche ne divise pas), des tailles entières converties en flottant (`scvtf`/`ucvtf`) et un
+  octet d'enum comparé à 1. Le scan (`tools/ultrawide_hunt.py`, lance `uv run tools/ultrawide_hunt.py --exefs
+  <dir> --pairs`) réduit 327 paires réciproques à 11 candidates ; la plus riche (`main+0x1402930`, trois paires =
+  trois branches) s'est révélée être du redimensionnement d'images, pas la projection. Aucune candidate ne contient
+  encore l'appel à tan ni l'écriture des 16 flottants de la matrice ; les fonctions à beaucoup de paires
+  (`0x5a84d80`, `0x5a861c0`, 44 paires chacune) sont du découpage de tuiles.
+
+Pour la suite : lever tout `main` en C (`recomp/gen.py --exefs ... --out build/generated`) et chercher
+rhétoriquement la fonction qui divise par un résultat de tan et écrit 16 flottants près d'une paire candidate ; ou,
+pour valider Hor+ sans attendre, une chirurgie de matrice côté hôte — dans l'update d'uniform la plus large du
+view, multiplier les rangées 0 et 1 de ViewProjection par s = (16:9)/(aspect du viewport) (le ViewProjection du
+jeu est MaintainXFOV : même facteur sur les deux rangées = garder le vertical du 16:9 et élargir l'horizontal ;
+attention, le frustum de culling CPU n'est pas touché, donc des objets peuvent apparaître en retard aux nouveaux
+bords). Les films plein écran sont déjà pillarboxés quand `g_aspect` est posé (`gfx_present.c`, sans appelant), le
+crochet 2D du premier jeu (`host_ui_proj`) reste le modèle pour ancrer le HUD.
