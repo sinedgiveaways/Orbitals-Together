@@ -785,6 +785,18 @@ present) recopie `cfg_version` dans les octets `rt_patch_on[set]` — le code g�
 un site, donc le basculement prend effet sans redémarrage ; précédence identique à `rt_patches_init` (ligne de
 table > env > défaut généré).
 
+**La moitié manquante, confirmée en jeu (11/12/2026)** : le toggle seul ne montre rien, car la sortie du jeu est
+1920×1080 fixe — la fenêtre 3840×1600 reçoit l'image 16:9 en pillarbox (`gfx_fit_rect`), et la projection du patch,
+calculée avec un ViewRect 16:9, donne la même image. Le log d'un run (`patches: ultrawide-yfov on`, fenêtre
+960×540 sous un scaling Windows 200 %) le vérifie. La branche expérimentale du owner (`feat/ultrawide-experiment`,
+26ed347) fournit l'autre moitié et est intégrée : les quatre appels de `FParse::Resolution` (`main+0x35d2360`)
+passent par une fonction hôte (slot de page +0x120, `runtime/core/boot/ultrawide.c`) qui, toggle on, élargit un
+1920×1080 analysé à l'aspect de la fenêtre (`ORBITALS_ASPECT` reste l'override explicite). Il fallait pour ça le
+remplacement `blr` de `gen.py` et la ligne `build` de `patches.py` (de `feat/native-oodle`) : les sites sont des
+`bl` devenus `adrp x16/ldr x16/blr x16`, le lifter donne `target = c->x[16]`. Un seul interrupteur pilote les deux
+sets (`ultrawide-yfov` et `ultrawide` partagent `ORBITALS_ULTRAWIDE`, off par défaut) : image interne élargie +
+Hor+ = le vrai 21:9. `patches.load` + `patches.check` passent contre l'exefs (build id vérifié, 15 sites).
+
 Ce qui reste : un run en jeu avec `ORBITALS_ULTRAWIDE=1` (le FOV est réinterprété comme vertical, donc l'image
 change aussi en 16:9 — plus large ; c'est le Hor+ demandé), et sinon le plan B hôte (multiplication des rangées
 0-1 par s = (16/9)/(W/H), s=1 exactement en 16:9) qui reste décrit en 6.9. Culling CPU non touché dans les deux

@@ -26,6 +26,9 @@
 #define ORBITALS_READBACK_PROBE_PAGE_SLOT 0x110
 #define ORBITALS_READBACK_PROBE_LIMIT 24
 
+#define ORBITALS_ULTRAWIDE_PAGE_SLOT 0x120   // ultrawide: ultrawide.c, the calls of FParse::Resolution
+void ultrawide_resolution(Cpu *c);
+
 // vk_exec_bind.c, vk_mem_wback.c, vk_mem_capture.c (gfx/vk/device/vk.h)
 int vk_unsized_written_find(int kind, uint64_t addr, uint64_t size, uint64_t *baddr, uint64_t *bsize, uint64_t *submit,
                             uint64_t *key, int *stage);
@@ -253,7 +256,8 @@ void rt_patches_init(void) {
 
 // The host entry points on the patch page, before the dispatch table is built (hostfn.c).
 // The vcall probe at main+0x1d761cc uses slot +0x100; the record-source probe at
-// main+0x17505b8/+0x17505e0 uses slot +0x108; the readback probe at main+0x1583df0 slot +0x110.
+// main+0x17505b8/+0x17505e0 uses slot +0x108; the readback probe at main+0x1583df0 slot +0x110; the four calls of
+// FParse::Resolution (ultrawide.c) slot +0x120.
 void rt_patch_hosts(void) {
     const RtGame *g = rt_game();
     // The page is in main's data, mapped once ldr_load placed the modules. Probes that seal the host functions without
@@ -266,6 +270,7 @@ void rt_patch_hosts(void) {
     ST64(g->patch_page + ORBITALS_RECORD_SOURCE_PROBE_PAGE_SLOT, record_probe);
     uint64_t readback_probe = hostfn_register("orbitals_readback_probe", orbitals_readback_probe);
     ST64(g->patch_page + ORBITALS_READBACK_PROBE_PAGE_SLOT, readback_probe);
+    ST64(g->patch_page + ORBITALS_ULTRAWIDE_PAGE_SLOT, hostfn_register("orbitals_ultrawide_resolution", ultrawide_resolution));
 }
 
 void rt_patch_switch(int set, int on) {
