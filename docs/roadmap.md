@@ -695,3 +695,45 @@ jeu est MaintainXFOV : même facteur sur les deux rangées = garder le vertical 
 attention, le frustum de culling CPU n'est pas touché, donc des objets peuvent apparaître en retard aux nouveaux
 bords). Les films plein écran sont déjà pillarboxés quand `g_aspect` est posé (`gfx_present.c`, sans appelant), le
 crochet 2D du premier jeu (`host_ui_proj`) reste le modèle pour ancrer le HUD.
+
+#### 6.9.1 Le lift complet de `main` est passé, les 11 candidates d'origine sont éliminées (10/12/2026)
+
+`recomp/gen.py --exefs ... --out ... --jobs 3` (sans `--patches`, inutile pour lire) a émis `sdk` (45 899 fonctions,
+56 chunks) et `subsdk0` en entier, et 768/769 chunks de `main` (2,1 Go) : les workers sont morts en OOM sur les
+derniers gros chunks et il manque `main_0303.c` (à refaire avec `--jobs 1` si un jour une fonction y manque ; aucune
+candidate ni appelant de trig dedans d'après les adresses des chunks voisins).
+
+Deux enseignements de méthode :
+
+- Les seeds de fonctions du scanner ne sont pas les frontières de gen : le binaire lifté porte 357 843 `FN_ENTER`
+  contre 203 919 seeds (gen découvre des fonctions derrière les tail-calls). Les 11 sites de paires appartiennent en
+  vérité à six fonctions différentes de celles annoncées : `7001bfa100` (5 542 lignes, ~130 appelés), `700205a880`
+  (146), `70029b0b90` (61), `7002c405a0` (278), `7003c1c960` (255), `7005cd7c40` (77).
+- Les six fonctions ont été lues en entier dans le C lifté : aucune n'est `CalculateProjectionMatrixGivenView`
+  (constantes UI `0.1f`, screen-percentage `0x322BCC77`, comparaisons d'octets sans rapport avec l'enum, boucles de
+  tuiles). La piste « paire réciproque + enum » seule est trop bruitée.
+
+La source UE 4.27 publique (`CameraStackTypes.cpp`, copie vérifiée) donne maintenant la forme exacte de la fonction à
+trouver :
+
+- `bMaintainXFOV = (SizeX > SizeY && constraint == MajorAxisFOV(2)) || constraint == MaintainXFOV(1) || ortho` —
+  donc **deux** comparaisons de l'octet d'enum (à 1 et à 2) et une comparaison entière des tailles du ViewRect
+  (largeur/hauteur = soustractions de deux `LD32` consécutifs) ;
+- multiplicateurs : branche X → `(1.0f, SizeX/(float)SizeY)`, branche Y → `(SizeY/(float)SizeX, 1.0f)` — la paire
+  réciproque avec `ucvtf` des deux côtés (c'est ce que le scan d'origine voyait) ;
+- `MatrixHalfFOV = max(0.001f, FOV) * PI / 360` avec **π inline** (`0x40490FDB`), `360.0f` (`0x43B40000`) et
+  `0.001f` (`0x3A83126F`) — le jeu n'utilise pas le double π/180 de `0x75e7890` ici : les ~140 fonctions qui chargent
+  ce double n'en contiennent aucune avec `0.001f` (croisement nul) ;
+- la branche MaintainYFOV calcule `atan(tan(halfX)/aspect)` (deux appels trig), et la matrice
+  `FReversedZPerspectiveMatrix` fait deux divisions `mult/tan(halfFOV)` puis écrit la rangée 2 = `(0, 0, 0, NearZ)`
+  et la rangée 3 = `(0, 0, 1, 0)`.
+
+Scans faits sur le C lifté : tan n'est pas identifiable statiquement (les stubs `0x70c2a60..0x70c2cc0` passent par
+la GOT, `rt_dispatch` au runtime) ; « appel trig puis FOP_DIV à ≤15 lignes » donne 129 fonctions, « 1.0f divisé par
+un résultat de trig à ≤10 lignes » en donne 16, aucune n'écrit de matrice 4x4. `f_7002c85240` (clamp à 90°, π/180,
+tan, `1/(tan-tan)`, stores dans un objet à +0x250..+0x268) est un pipeline FOV annexe (blend/zoom), pas la matrice.
+
+Prochaine requête, plus serrée que la précédente : une fonction qui contient la paire `fdiv` réciproque sur des
+`ucvtf`, **deux** comparaisons d'octet d'enum (1 et 2), les constantes inline `0x40490FDB` + `0x43B40000` +
+`0x3A83126F`, et l'écriture des rangées 2-3 de la matrice ; le tout probablement inliné dans une fonction de
+calcul de view (comme le suggère `7001bfa100`, 5 542 lignes, dont la paire est à +0x4C14).
