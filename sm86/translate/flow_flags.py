@@ -8,7 +8,13 @@ whose then-part at 80 jumps into the else-part at 84, and CS a9e4fdb1…; Samro2
 screen at 6.4 fps, 12 with the FS's draw left out), where the owner's RTX 4080 draws the whole title in 1-2 ms; AMD's
 compiler also took 2-6 s on 21 switch-form programs (flow.py _dup_tails). Here only the program's own loops are loops.
 
-The form: one bool per block, true while control is on its way there. A block runs under `if (its flag)`, clears it,
+The form: one flag per block, true while control is on its way there. The flags are the elements of one local bool
+array, each block's flag a #define of its element: a flag per scalar variable made glslang's SPIR-V explode under
+spirv-opt -O, whose ssa-rewrite puts a phi for every variable live across a join at it, and a big program's 1 400+
+flags x its 10 000 joins passed the 4 194 303 ids of the SPIR-V bound (12 census programs: 4 crashed shaderc inside
+shaderc_compile_into_spv -- the setup's access violation, issue #25, 10/12/2026 -- and 8 gave 'ID overflow'; the same
+GLSL with the flags in an array compiles in 16 s to a module a third smaller than the switch's). A block runs under
+`if (its flag)`, clears it,
 runs its instructions and sets the flag of the block it goes to (the branch's target or the next block). Blocks are in
 program order and every jump that is not a loop's back edge goes forward, so one pass over them in order follows the
 program. A loop (the instructions from a back edge's target to the last back edge to it) is
@@ -60,7 +66,10 @@ def structure(stmts: list[str], branches: dict[int, tuple[int, str | None]]) -> 
     def go(t: int) -> list[str]:
         return [f"        g{t} = true;"] if t < n else []  # the end: no flag, nothing more runs
 
-    out = [f"    bool g{x} = false;" for x in leaders]
+    # the flags live in one array behind a #define each: lines keep the gK form flow_sim parses, while the elements
+    # stay in memory, where ssa-rewrite leaves them alone (a scalar per flag passed the SPIR-V id bound, see above)
+    out = [f"    bool fb[{n}];", f"    for (int i = 0; i < {n}; i++) fb[i] = false;"]
+    out += [f"    #define g{x} fb[{x}]" for x in leaders]
     out.append("        g0 = true;")
 
     def emit(lo: int, hi: int) -> None:

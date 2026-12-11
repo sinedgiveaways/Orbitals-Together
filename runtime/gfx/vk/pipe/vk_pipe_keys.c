@@ -832,8 +832,18 @@ static VkPipeline compute_create(const GfxShader *cs, const Layout *l) {
     if (vk_ctx()->has_exec_stats && cfg_get("ORBITALS_SPEC_ISA")) ci.flags |= VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR;
     VkPipeline pipe = VK_NULL_HANDLE;
     const char *was = vk_sync_step("building a compute pipeline");
+    uint64_t t0 = plat_now_ns();
     VkResult cr = vkCreateComputePipelines(P.device, P.cache, 1, &ci, NULL, &pipe);
+    uint64_t build_ns = plat_now_ns() - t0;
     if (was) vk_sync_step(was);
+    if (build_ns > 200000000ull) {   // #67: a one-shot build this slow runs on the recording thread with sub_lock held,
+        const uint8_t *k = gfx_shader_key(cs);   // so every submission waits for it and the game's watchdog aborts at 120 s
+        uint64_t words;
+        gfx_shader_spirv(cs, &words);
+        rt_log("vk_pipeline: compute cs %02x%02x%02x%02x%02x%02x%02x%02x took %.1f ms to build (%llu SPIR-V words): the "
+               "dispatch waited for it, and with it every submission",
+               k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7], (double)build_ns / 1e6, (unsigned long long)words);
+    }
     if (cr != VK_SUCCESS) pipe = VK_NULL_HANDLE;
     else if (vk_ctx()->has_exec_stats) log_stats(pipe, &(VkPipeState){.vs = cs});
     if (pipe && vk_ctx()->set_name) {   // validation messages name the program (build/spirv/<key>.glsl)

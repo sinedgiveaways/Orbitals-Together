@@ -144,19 +144,59 @@ def spirv_written(spv: Path) -> bool:
     return len(head) == 20 and head[:4] == b"\x03\x02\x23\x07"
 
 
+# GLSL from this size on is compiled by a glslc of its own, not by libshaderc in the worker: a crash of SPIRV-Tools'
+# optimizer in the library is an OSError (Windows) or a dead worker (Linux) that ends the whole setup. With a scalar
+# per flag (ea35b02), 4 of the 13 compute programs of 1.5 to 2.9 MiB of GLSL read address 0x30 in libSPIRV-Tools-opt
+# (shaderc 2026.4, Linux and the player's Windows setup, issue #25, 10/12/2026) and 9 stopped at "ID overflow". The
+# flag array of 34e32c5 compiles all of them with -O; this stays for the next form the optimizer cannot take. 43
+# programs are this large; the largest -O compile takes 56 s (10/12/2026).
+ISOLATE_BYTES = 1 << 20
+GLSLC_TIMEOUT = 900  # s
+
+
+def run_glslc(gl: Path, spv: Path, stage: str, opt: str) -> str:
+    """An empty string, or glslc's error text, a crash or a timeout included."""
+    try:
+        r = subprocess.run([GLSLC, "--target-env=vulkan1.3", f"-fshader-stage={GLSLC_STAGE[stage]}", opt, str(gl),
+                            "-o", str(spv)], capture_output=True, text=True, check=False,
+                           timeout=GLSLC_TIMEOUT)  # fmt: skip
+    except subprocess.TimeoutExpired:
+        return f"error: timed out after {GLSLC_TIMEOUT} s"
+    if not r.returncode:
+        return ""
+    if r.returncode != 1:  # glslc exits 1 on its errors; a crash is a signal (-11) or 0xC0000005 on Windows
+        return f"error: glslc crashed (exit code {r.returncode}) {r.stderr.strip()[-200:]}"
+    return r.stderr.strip() or f"error: exited with code {r.returncode} and no message"
+
+
+def optimizer_failed(err: str) -> bool:
+    """The GLSL compiled and only the optimizer gave up or crashed: the same program without -O is valid SPIR-V (the
+    13 programs above compile with -O0), and the driver optimizes it anyway. A GLSL error is the translator's."""
+    return "failed to optimize" in err or "exited with code" in err or "crashed" in err or "timed out" in err
+
+
 def compile_check(gl: Path, spv: Path, stage: str) -> str:
     """'ok' or why glslc or spirv-val refused the GLSL. A compile counts by its exit code and by the module it wrote, not
     by its messages: a glslc that exits in error without a word on stderr (simulated under Wine, 04/12/2026) passed as
     valid with no .spv, and the setup said the game was ready."""
     spv.unlink(missing_ok=True)   # an older pass's file must not stand for this one
-    if _shaderc:
-        code, err = _shaderc.compile(gl.read_text(), stage, str(gl))
+    src = gl.read_text()
+    if _shaderc and len(src) < ISOLATE_BYTES:
+        try:
+            code, err = _shaderc.compile(src, stage, str(gl))
+        except OSError as e:  # Windows: an access violation in the library comes back as an OSError
+            code, err = b"", f"error: libshaderc crashed ({e})"
         if code:
             spv.write_bytes(code)
     else:
-        r = subprocess.run([GLSLC, "--target-env=vulkan1.3", f"-fshader-stage={GLSLC_STAGE[stage]}", "-O", str(gl),
-                            "-o", str(spv)], capture_output=True, text=True, check=False)  # fmt: skip
-        err = (r.stderr.strip() or f"exited with code {r.returncode} and no message") if r.returncode else ""
+        err = run_glslc(gl, spv, stage, "-O")
+    if err and optimizer_failed(err):
+        spv.unlink(missing_ok=True)
+        first = err.strip().splitlines()[-1][:120]
+        if not run_glslc(gl, spv, stage, "-O0"):
+            print(f"translate: {gl.stem} compiled without optimization, the optimizer failed: {first}",
+                  file=sys.stderr, flush=True)  # fmt: skip
+            err = ""
     if err:
         spv.unlink(missing_ok=True)
         first = next((ln for ln in err.splitlines() if "error" in ln), err.strip()[:120])

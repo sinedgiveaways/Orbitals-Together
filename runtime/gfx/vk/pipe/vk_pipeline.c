@@ -1119,10 +1119,15 @@ VkPipeline create_graphics(const VkPipeState *s, const GKey *k, const Layout *l,
     if (vk_ctx()->has_exec_stats) pi.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
     if (vk_ctx()->has_exec_stats && cfg_get("ORBITALS_SPEC_ISA")) pi.flags |= VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR;
     uint64_t p0 = perf_begin();
+    uint64_t t0 = plat_now_ns();
     const char *was = vk_sync_step("building a graphics pipeline");
     VkResult r = vkCreateGraphicsPipelines(P.device, P.cache, 1, &pi, NULL, &pipe);
+    uint64_t build_ns = plat_now_ns() - t0;
     if (was) vk_sync_step(was);
     perf_end(PERF_PIPE, p0);   // counts on the render thread only, so background builds stay out of it
+    if (build_ns > 200000000ull)   // #67: a one-shot build this slow (Samro2364's split-screen stall: a compute one held
+        rt_log("vk_pipeline: a graphics pipeline took %.1f ms to build: the draw waited for it, and with it every "   // sub_lock)
+               "submission", (double)build_ns / 1e6);
     if (r != VK_SUCCESS) {
         rt_log("vk_pipeline: vkCreateGraphicsPipelines failed (%d)", (int)r);
         pipe = VK_NULL_HANDLE;
