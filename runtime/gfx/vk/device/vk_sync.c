@@ -733,18 +733,25 @@ static void stall_log(uint64_t value, uint64_t waited_ns, uint64_t res, uint64_t
     unsigned inflight;
     int building;
     vk_pipeline_async_busy(&inflight, &building);
-    char sub[48] = "idle", comp[96] = "idle";
+    char sub[48] = "idle", comp[96] = "idle", held[160] = "";
     if (qs) snprintf(sub, sizeof sub, "in vkQueueSubmit2 for %.1f ms", (double)(now - qs) / 1e6);
     if (cs)
         snprintf(comp, sizeof comp, "in the callback build/orbitals-together+%#llx for %.1f ms",
                  (unsigned long long)((uintptr_t)fn - plat_exe_base()), (double)(now - cs) / 1e6);
     else if (gs)
         snprintf(comp, sizeof comp, "waiting for the GPU for %.1f ms", (double)(now - gs) / 1e6);
+    uint32_t ho = __atomic_load_n(&sub_owner, __ATOMIC_RELAXED);   // #67: these lines fire every 500 ms through a stall,
+    if (ho) {                                                       // so naming the submission lock's holder here tells a
+        const char *hs = __atomic_load_n(&sub_step, __ATOMIC_ACQUIRE);   // build wedge (held, in "building a compute
+        int64_t hs_since = __atomic_load_n(&sub_since, __ATOMIC_RELAXED);   // pipeline (cs ..)") from a queued-but-never-
+        snprintf(held, sizeof held, "; submission lock held by thread %u for %.1f s%s%s%s", ho,   // issued (free) at once
+                 (double)(now - hs_since) / 1e9, hs ? " in \"" : "", hs ? hs : "", hs ? "\"" : "");
+    }
     rt_log("vk: fence wait %u for %llu gave up after %.1f ms: reserved %llu issued %llu queued %llu gpu %llu done %llu, "
-           "parts waiting %d; submit %s; completion thread %s; pipelines %u queued or building, %d workers busy", k,
+           "parts waiting %d; submit %s; completion thread %s; pipelines %u queued or building, %d workers busy%s", k,
            (unsigned long long)value, (double)waited_ns / 1e6, (unsigned long long)res, (unsigned long long)iss,
            (unsigned long long)vk_sync_fence_queued(), (unsigned long long)gpu, (unsigned long long)dn,
-           __atomic_load_n(&pend_n, __ATOMIC_ACQUIRE), sub, comp, inflight, building);
+           __atomic_load_n(&pend_n, __ATOMIC_ACQUIRE), sub, comp, inflight, building, held);
 }
 
 // The thread dump's host part (kernel_diag.c kern_threads_dump): the submission lock's holder and step, the queue lock's
