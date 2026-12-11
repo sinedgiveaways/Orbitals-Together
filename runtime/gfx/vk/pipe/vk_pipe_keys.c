@@ -832,10 +832,12 @@ static VkPipeline compute_create(const GfxShader *cs, const Layout *l) {
     if (vk_ctx()->has_exec_stats && cfg_get("ORBITALS_SPEC_ISA")) ci.flags |= VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR;
     VkPipeline pipe = VK_NULL_HANDLE;
     const uint8_t *k = gfx_shader_key(cs);   // named in the step below: an abort at 120 s must say which program wedged
-    char step[96];
+    // Thread-local, not on the stack: the thread dump and the stall lines read sub_step from other threads without a
+    // lock, and one that loaded the pointer just before this function returns would read a reused stack frame.
+    static _Thread_local char step[96];
     snprintf(step, sizeof step, "building a compute pipeline (cs %02x%02x%02x%02x%02x%02x%02x%02x)",
              k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7]);
-    const char *was = vk_sync_step(step);   // the stack buffer lives through the build, and the step is restored after it
+    const char *was = vk_sync_step(step);   // restored after the build
     uint64_t t0 = plat_now_ns();
     VkResult cr = vkCreateComputePipelines(P.device, P.cache, 1, &ci, NULL, &pipe);
     uint64_t build_ns = plat_now_ns() - t0;
