@@ -154,6 +154,18 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   draw et que le total serait nul. Mesurer l'effet de la capacité de l'anneau avant de lui attribuer la
   baisse de FPS. Les deux sessions se terminent à la fermeture de la fenêtre.
 
+### 12 décembre 2026 — `SUBMIT_CATCHUP=report` ne récupère pas le coût de l'attente
+
+- Statut : **écarté** (une mesure). RTX 4080, build `0.6.17-21-g7a1bd81` (PR #81), `ORBITALS_AB=30`,
+  `ORBITALS_SUBMIT_CATCHUP=report-ab` (B = attente partout, A = seulement les soumissions avec occlusion).
+- Scène légère (4 premières minutes, 30 fps) : A et B égaux (médiane 33,3 ms). Scène lourde (à partir de f8200) :
+  B 53-59 ms (moyenne 54,9 sur 30 fenêtres), A **55,4 ms** (7 fenêtres, fin de partie).
+- Cause probable : environ 8 % des soumissions ont des rapports d'occlusion (≈120 sur 1500), à peu près une par
+  frame, et leur attente porte sur la fence de la soumission, donc sur tout le travail envoyé avant elle : une
+  attente par frame suffit à sérialiser.
+- Prochain pas : servir les résultats d'occlusion sans attendre toute la file (attente de la seule requête, ou
+  résultats de la frame précédente comme sur console). Artefacts visuels des blocs A non relevés.
+
 ### 12 décembre 2026 — 0.6.17 : pipelines propres, anneau d'occlusion, capture de la tache manquée
 
 - Statut : **vérifié** pour les pipelines ; **hypothèse** pour l'occlusion ; **capture manquée** pour la tache. Deux
