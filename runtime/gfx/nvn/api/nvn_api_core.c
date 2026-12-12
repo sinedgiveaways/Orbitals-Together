@@ -819,7 +819,7 @@ NVN_API(nvnQueueSubmitCommands) {
         nvn_sub_sync[i]->fence = f;
         __atomic_store_n(&nvn_sub_sync[i]->fenced, 1, __ATOMIC_RELEASE);
     }
-    // ORBITALS_SUBMIT_CATCHUP (default 0 with ORBITALS_USNAP_AT_SUBMIT, rec without it; 0 on Linux; 1 the full wait; "ab", "report"): with 1 the submit returns once its replay and GPU work are done, as on the console,
+    // ORBITALS_SUBMIT_CATCHUP (default rec, 0 on Linux; 1 the full wait; 0 no wait; "ab", "report"): with 1 the submit returns once its replay and GPU work are done, as on the console,
     // where the GPU runs a submit right after it and what it writes (timestamps the game decides what to draw with,
     // among others) is there when the CPU reads it. With the replay ~3 submits behind, trees and cacti flickered dark for
     // one frame (lf9: 1 such frame with it, ~32 without in the same stretch). It costs ~6 ms a frame (37 against 31 in
@@ -859,9 +859,12 @@ NVN_API(nvnQueueSubmitCommands) {
         // chapters 6 and 10, the 3 windows on each side of each A/B switch: about 20 ms a frame less than the full wait
         // (rec: 10-12 ms), no artefact seen. With USNAP_AT_SUBMIT turned off, rec instead: without either, the coloured
         // blocks of 09/12 came back. =1 is the full wait.
-        const char *ua = cfg_get("ORBITALS_USNAP_AT_SUBMIT");
-        int at_submit = !ua || !*ua ? 1 : strcmp(ua, "0") && strcmp(ua, "ab");
-        if ((!e || !*e) && !mem_early_waits()) e = at_submit ? "0" : "rec";
+        // 0.6.19: rec again by default. Without any wait, 0.6.18 drew huge black polygons in the depth prepass of the
+        // gunner's seat once (owner's co-op run of 12/12/2026, RTX 4080, a browser guest as player 2): instance data the
+        // compute passes read from storage buffers, which the uniform copy at the submit does not cover. With rec the
+        // replay has read what it reads of guest memory before the game goes on. =0 is the no-wait mode, back as the
+        // default once the storage buffers the CPU writes are copied at the submit too.
+        if ((!e || !*e) && !mem_early_waits()) e = "rec";
         only_reports = !e ? 0 : !strcmp(e, "report") ? 1 : !strcmp(e, "report-ab") ? 2 : !strcmp(e, "rec") ? 3
                      : !strcmp(e, "rec-ab") ? 4 : 0;
         if (only_reports >= 3 && !gfx_backend()->fence_wait_issued) only_reports = 0;
