@@ -91,6 +91,37 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   vue droite. Problème connu depuis 0.6.15.
 - Prochain test : refaire la série de chargements F1 avec #72 et laisser le gel durer 2-3 min avant de fermer.
 
+### 12 décembre 2026 — enseignements des ports concurrents (Liftoff, Starfall, orb-ps5)
+
+- Statut : **vérifié** (lecture des notes de publication et du code source public : Dimi-Sama/OrbitalsPCRecomp
+  v0.1.5 à v0.1.7.5, asomimlrxd/Starfall v0.1.4, Cloudiny/orb-ps5-recomp ; aucun de leurs problèmes constatés
+  chez nous, mainteneur, 12/12).
+- Lignes blanches et speckles sur AMD Windows (leurs #49/#57, validé chez eux par un joueur AMD) : les shuffles
+  génériques d'un fragment shader lisent des helper invocations que le driver AMD Windows n'active que pour les
+  opérations quad. Chez nous, `FSWZADD` (`sm86/translate/glsl/thread.py`) est par-lane, donc non concerné ;
+  `SHFL_FN` (`sm86/translate/glsl/common.py`) garde un `subgroupShuffle` générique. Reste à faire : un census des
+  fragment stages utilisant SHFL (corpus `.c1` non présent en local) ; le cas échéant, réécrire la fin de
+  `SHFL_FN` en `subgroupQuadSwap*` quand la source reste dans le quad du lane.
+- Audio (candidate PR, non commencée) : après un stall du device, le ring de `audio_mixer.c` (RING_FRAMES, environ
+  340 ms) garde le vieux son — `output_push` drop les nouvelles frames quand il est plein, la latence persiste
+  toute la session. Le fix Liftoff (#36) : lecture jusqu'à 5 % plus rapide (au plus +0,85 demi-ton) jusqu'à
+  résorption du backlog.
+- Vérifiés absents chez nous : l'abort du watchdog fenêtre minimisée (Liftoff #64), la chute de FPS du pistolet
+  à eau (#51), les flashs rouges/bleus après le film d'intro (taille de la mémoire partagée du tri de particules).
+  Leur switch « precise multiply-add » (#15) est inutile ici : le traducteur émet déjà `precise` partout
+  (`sm86/translate/glsl/core.py:681`).
+
+### 12 décembre 2026 — durcissement proposé : préwarm des pipelines compute
+
+- Statut : **hypothèse** (proposé, non implémenté). Suite de l'entrée du 11-12 décembre (#25, #67).
+- `keys_note` (`runtime/gfx/vk/pipe/vk_pipe_keys.c`) ne record que les draws : les pipelines compute ne sont ni
+  sauvés dans `pipeline-cache.bin` ni préwarmés au boot, et se construisent en ligne sur le replay thread à la
+  première utilisation (`vk_pipeline.c` : « Compute pipelines stay synchronous »).
+- Depuis #70, le programme de l'écran partagé coûte 634,9 ms en ligne et le jeu l'absorbe ; le durcissement
+  (record compute dans `KeyRec`, build sur worker au boot dans la file basse, premier dispatch attendant un pipe
+  en construction au lieu de construire en ligne, sans skip) retirerait même cette frame du chemin de soumission.
+  Sans urgence ; mesurer le coût au boot si fait.
+
 ### 10 décembre 2026 — chapitre 12, tache claire au plafond du vaisseau (vue gauche)
 
 - Statut : **hypothèse**. RTX 4080, 0.6.15, dumps Maj+F9 d'une frame boguée et d'une frame propre.
