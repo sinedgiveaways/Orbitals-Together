@@ -240,6 +240,36 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   2,0 % : la gestion de l'occlusion elle-même est bon marché.
 - Prochain pas : l'étape « textures » de `bind_resources` et `fragment_sampled_variant` pour les draws ordinaires.
 
+### 12 décembre 2026 — replay : pistes écartées et ce qui reste dans `bind_resources`
+
+- **Écarté** `ORBITALS_DRAW_CACHE=1` (une mesure, i7-4790K, chapitre 6) : ressources 1,82 µs par draw au lieu de 1,62,
+  pipeline et état 0,52 au lieu de 0,18, 8,1 fps au lieu de 8,9. `UBO_SKIP` n'y sert jamais (0 rebind).
+- **Écarté** l'index des mises à jour inline (PR #92, fermée) : aucune soumission de cette scène n'en a, `upd_read`
+  sort à son premier test ; le mode n'a même pas été lu dans les runs `check` et `ab`.
+- **Méthode** : ce run A/B où rien ne changeait entre A et B donne +14,1 ms en moyenne et -0,01 en médiane. Dans une
+  scène qui varie, ne pas conclure sur la moyenne de `ab.py`.
+- Ce qui reste, d'après le profil du chapitre 6 (temps actif du replay) : `fragment_sampled_variant` 7,7 % (relit les
+  handles par `ubo_word` 3,7 %, `vk_exec_sampled_numeric` 3,4 % dont 2,5 % sous le verrou des textures, son mémo de 256
+  entrées ratant), `bind_range` 6,8 % (`vk_mem_use` 5,0 %), `bind_vertex_buffers` 6,7 %, `vk_usnap_peek` 4,6 %,
+  `ubo_info` 4,2 % (`vk_usnap_find`). Pas de point chaud unique : des coûts de 3 à 8 % chacun.
+
+### 12 décembre 2026 — références Recompia (`2a82421`) pour le replay et les saccades
+
+- **Vérifié dans le code.** `resolve_once` mémorise la résolution de l'identifiant de texture et du
+  sampler, avec invalidation quand la génération ou les pools changent. Leur journal de la 0.4.0
+  rapporte 4,2 → 1,0 résolutions par draw sur PC. La lecture du mot uniforme précède toujours leur mémo.
+  Chez nous, partager aussi cette lecture entre choix de la variante fragment et descripteur du même
+  draw. Mesurer les lectures et le temps de préparation, puis comparer le rendu sur capture.
+  [Résolution Recompia](https://github.com/Dittobyte/Recompia/blob/2a824216f36a09c0e7562a38e7f30883f37a192d/runtime/src/gfx/nvn/nvn_replay_textures.cpp#L43-L67)
+- **Vérifié dans le code.** `compute_prewarm` enregistre le shader compute avec son layout et le place
+  en tête de file au démarrage. C'est une référence pour préchauffer nos compute déjà rencontrés.
+  Mesurer les pics de première utilisation et le coût au démarrage.
+  [Préchauffage Recompia](https://github.com/Dittobyte/Recompia/blob/2a824216f36a09c0e7562a38e7f30883f37a192d/runtime/src/gfx/nvn/nvn_prewarm.cpp#L364-L385)
+- **Hypothèse à vérifier.** Recompia documente une attente de `vkQueueSubmit2` pendant un gros import
+  de mémoire hôte et importe les gros pools par fenêtres. Orbitals diffère déjà la création de certains
+  pools jusqu'au premier usage. Horodater imports et soumissions au même endroit dans le log avant de
+  rattacher cette piste aux pauses d'entrée ou à la fence de f1414.
+  [Imports Recompia](https://github.com/Dittobyte/Recompia/blob/2a824216f36a09c0e7562a38e7f30883f37a192d/runtime/src/gfx/nvn/nvn_gpu_pool.cpp#L68-L80)
 #### Recoupement du profil et du dernier diagnostic v0.6.18
 
 - **Reproduit hors jeu** avec les symboles de l'exécutable Windows v0.6.18. Sur 71 243 échantillons de pile
