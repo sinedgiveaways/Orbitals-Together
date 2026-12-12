@@ -124,6 +124,18 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   en construction au lieu de construire en ligne, sans skip) retirerait même cette frame du chemin de soumission.
   Sans urgence ; mesurer le coût au boot si fait.
 
+### 12 décembre 2026 — FPS : coût de l'attente `ORBITALS_SUBMIT_CATCHUP`
+
+- Statut : **reproduit** (mesure A/B dans une même partie, 0.6.17, fenêtre 3840x2160, `ORBITALS_AB=30`,
+  `ORBITALS_SUBMIT_CATCHUP=ab`, `uv run tools/run/ab.py`). A = sans l'attente, B = avec (le défaut).
+- i7-4790K + RTX 2060 Super : A 55,3 ms par frame (médiane 51,6), B 78,3 ms (77,0), **+23,0 ms (+41 %)**.
+- i7-13700KF + RTX 4080 : A 37,6 ms (39,0), B 53,0 ms (58,7), **+15,5 ms (+41 %)**.
+- Le temps de replay (~22 ms) et le GPU (12-25 ms) changent peu : l'attente sérialise le jeu, le replay et le GPU.
+- Pourquoi l'attente est active (commentaire de `nvn_api_core.c`) : sans elle, blocs verts et rouges aux
+  chapitres 6 et 10 (09/12/2026), le replay copiant des uniform blocks déjà réécrits par le jeu.
+- Incertitude : artefacts visuels pendant les blocs A de ces deux runs non relevés. Prochain pas : garder l'attente
+  seulement pour les soumissions dont le jeu relit le résultat, puis A/B et vérification visuelle aux chapitres 6/10.
+
 ### 10 décembre 2026 — chapitre 12, tache claire au plafond du vaisseau (vue gauche)
 
 - Statut : **hypothèse**. RTX 4080, 0.6.15, dumps Maj+F9 d'une frame boguée et d'une frame propre.
