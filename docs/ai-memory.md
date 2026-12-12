@@ -136,6 +136,24 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 - Incertitude : artefacts visuels pendant les blocs A de ces deux runs non relevés. Prochain pas : garder l'attente
   seulement pour les soumissions dont le jeu relit le résultat, puis A/B et vérification visuelle aux chapitres 6/10.
 
+#### Vérification des deux diagnostics v0.6.17 (13 h 17 et 13 h 27)
+
+- **Reproduit dans les logs.** Autour de la bascule B→A à f2702, sans nouveau pipeline dans les fenêtres
+  voisines, le temps moyen f2700→f2760 passe de 76,0 à 54,5 ms sur RTX 2060 Super et de 59,3 à 40,4 ms sur
+  RTX 4080. Sur RTX 4080, le passage A→B à f4502 remonte de 39,2 à 57,8 ms. Le mode
+  [`SUBMIT_CATCHUP=report`](../runtime/gfx/nvn/api/nvn_api_core.c) existe déjà pour tester l'attente des
+  soumissions qui rapportent des échantillons visibles. Sa sûreté pour les uniformes reste à vérifier.
+- **Pause de transition à isoler.** f1017 (2 502 ms, RTX 2060 Super) et f1510 (1 544 ms, RTX 4080) ont
+  les mêmes nombres de soumissions, draws et dispatches autour du pic. Le film d'entrée est encore ouvert
+  dans les deux cas, avec 41 nouvelles textures et 0 ms de construction de pipeline sur la frame du pic.
+  Les compteurs de rendu expliquent une petite partie de ces pauses. Le prochain diagnostic utile est
+  une trace CPU et des chargements autour de cette transition.
+- **Occlusion, saturation reproduite.** Jusqu'à 269 181 draws non comptés en 10,1 s sur RTX 2060 Super et
+  1 033 685 en 10 s sur RTX 4080, sans résultat indisponible après sa fence. Le
+  [fallback](../runtime/gfx/vk/exec/vk_exec_xfer.c) renvoie un compte positif si le segment a perdu un
+  draw et que le total serait nul. Mesurer l'effet de la capacité de l'anneau avant de lui attribuer la
+  baisse de FPS. Les deux sessions se terminent à la fermeture de la fenêtre.
+
 ### 10 décembre 2026 — chapitre 12, tache claire au plafond du vaisseau (vue gauche)
 
 - Statut : **hypothèse**. RTX 4080, 0.6.15, dumps Maj+F9 d'une frame boguée et d'une frame propre.
