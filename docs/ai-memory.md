@@ -166,6 +166,19 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 - Prochain pas : servir les résultats d'occlusion sans attendre toute la file (attente de la seule requête, ou
   résultats de la frame précédente comme sur console). Artefacts visuels des blocs A non relevés.
 
+### 12 décembre 2026 — `SUBMIT_CATCHUP=rec` : gain partiel
+
+- Statut : **reproduit** (une mesure). i7-4790K + RTX 2060 Super, 3840x2160, build `0.6.17-22-g8934145` (PR #81),
+  `ORBITALS_AB=30`, `ORBITALS_SUBMIT_CATCHUP=rec-ab` (B = attente complète, A = attente jusqu'à l'enregistrement).
+  5 min au chapitre 6 puis 5 min au chapitre 10.
+- `tools/run/ab.py` : A 77,7 ms par frame (médiane 71,8), B 83,0 ms (82,0) : **+5,3 ms (médiane +10,3)**, contre
+  +23,0 ms pour l'attente coupée entièrement sur le même PC le matin (autre scène).
+- Le replay passe de 29,5 ms (B) à 36,0 ms (A) : il tourne en même temps que le jeu sur 4 cœurs. Le GPU ne bouge pas
+  (26,5 / 26,3 ms). Le reste du coût est l'enregistrement du replay, toujours attendu par le jeu.
+- Incertitude : artefacts visuels des blocs A à confirmer par le mainteneur ; pas de capture F9.
+- Prochain pas : sortir aussi l'enregistrement du chemin du jeu, en faisant à la soumission les copies que le replay
+  fait aujourd'hui en début d'enregistrement (`ORBITALS_USNAP_AT_SUBMIT`, couverture à élargir), puis A/B contre `rec`.
+
 ### 12 décembre 2026 — 0.6.17 : pipelines propres, anneau d'occlusion, capture de la tache manquée
 
 - Statut : **vérifié** pour les pipelines ; **hypothèse** pour l'occlusion ; **capture manquée** pour la tache. Deux
