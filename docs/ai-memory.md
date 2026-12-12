@@ -240,6 +240,19 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   2,0 % : la gestion de l'occlusion elle-même est bon marché.
 - Prochain pas : l'étape « textures » de `bind_resources` et `fragment_sampled_variant` pour les draws ordinaires.
 
+### 12 décembre 2026 — replay : pistes écartées et ce qui reste dans `bind_resources`
+
+- **Écarté** `ORBITALS_DRAW_CACHE=1` (une mesure, i7-4790K, chapitre 6) : ressources 1,82 µs par draw au lieu de 1,62,
+  pipeline et état 0,52 au lieu de 0,18, 8,1 fps au lieu de 8,9. `UBO_SKIP` n'y sert jamais (0 rebind).
+- **Écarté** l'index des mises à jour inline (PR #92, fermée) : aucune soumission de cette scène n'en a, `upd_read`
+  sort à son premier test ; le mode n'a même pas été lu dans les runs `check` et `ab`.
+- **Méthode** : ce run A/B où rien ne changeait entre A et B donne +14,1 ms en moyenne et -0,01 en médiane. Dans une
+  scène qui varie, ne pas conclure sur la moyenne de `ab.py`.
+- Ce qui reste, d'après le profil du chapitre 6 (temps actif du replay) : `fragment_sampled_variant` 7,7 % (relit les
+  handles par `ubo_word` 3,7 %, `vk_exec_sampled_numeric` 3,4 % dont 2,5 % sous le verrou des textures, son mémo de 256
+  entrées ratant), `bind_range` 6,8 % (`vk_mem_use` 5,0 %), `bind_vertex_buffers` 6,7 %, `vk_usnap_peek` 4,6 %,
+  `ubo_info` 4,2 % (`vk_usnap_find`). Pas de point chaud unique : des coûts de 3 à 8 % chacun.
+
 ### 12 décembre 2026 — 0.6.17 : pipelines propres, anneau d'occlusion, capture de la tache manquée
 
 - Statut : **vérifié** pour les pipelines ; **hypothèse** pour l'occlusion ; **capture manquée** pour la tache. Deux
