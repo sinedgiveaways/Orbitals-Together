@@ -226,6 +226,20 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 - Écarté : `ORBITALS_SPLIT_US` 2000 contre 500 (une mesure, peu de soumissions dépassent 64 draws, effet non mesurable).
 - Prochain pas : réduire le coût par draw de `bind_resources`, en premier pour les draws de test d'occlusion.
 
+### 12 décembre 2026 — les boîtes d'occlusion ne coûtent presque rien au replay
+
+- Statut : **écarté** (hypothèse « les draws de test d'occlusion font le coût de `bind_resources` »). Build
+  `0.6.18-3-gf419aaa` (PR #89), `ORBITALS_TRACE=perf,draw`, i7-4790K, chapitre 6 immobile, ~9 fps.
+- `perf: prepare_draw per draw` : les draws de test d'occlusion sont **49 % des draws mais 9 % du temps** de
+  `prepare_draw_ex`, environ 0,5 µs chacun (ressources 0,06 µs). Moyenne de tous les draws : 2,74 µs, donc environ
+  4,9 µs pour les autres.
+- Pour les autres draws (moyenne de tous ×2 environ) : textures ~1,4 µs (4 hits du mémo par draw à 0,03 µs : ce
+  n'est pas la recherche), shaders ~0,9 µs (`fragment_sampled_variant`), descriptor sets et push ~0,6 µs, storage
+  buffers ~0,5 µs, uniforms ~0,45 µs, vertex buffers 0,32 µs.
+- `perf: replay ops` : `DRAW_IDX` 45 % du temps mur (2,79 µs × 290 599), `REPORT_COUNTER` et `RESET_COUNTER` 2,3 et
+  2,0 % : la gestion de l'occlusion elle-même est bon marché.
+- Prochain pas : l'étape « textures » de `bind_resources` et `fragment_sampled_variant` pour les draws ordinaires.
+
 ### 12 décembre 2026 — 0.6.17 : pipelines propres, anneau d'occlusion, capture de la tache manquée
 
 - Statut : **vérifié** pour les pipelines ; **hypothèse** pour l'occlusion ; **capture manquée** pour la tache. Deux
