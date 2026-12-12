@@ -197,6 +197,18 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   jeu (non mesuré à part). Les données lues par le replay hors uniforms (storage, vertex, indirect avec compteur) ne
   sont pas copiées à la soumission.
 
+### 12 décembre 2026 — nouveau défaut sans attente : runs de confirmation (chapitres 4, 8, 12)
+
+- Statut : **corrigé à vérifier** (visuel à confirmer par le mainteneur). Build `0.6.17-24-gfac92f6` (PR #81), sans
+  variable d'attente : le log dit `submits wait for their replay and GPU work: off`. 3840x2160.
+- RTX 4080 + i7-13700KF, environ 18 min : **30 fps tenus** presque partout (1 % bas 27-29), GPU 8-12 ms. Avec
+  l'attente complète, ce PC tombait à 17-26 fps dans les scènes lourdes.
+- RTX 2060 Super + i7-4790K, environ 18 min : 17,2 à 27,1 fps, le pire passage à 17,9 fps avec un GPU à 25 ms et
+  le replay à environ 30 ms par frame (`recording 543 ms per s`) : la limite est maintenant l'enregistrement sur
+  4 cœurs. Avec l'attente, ce PC descendait à 7-14 fps.
+- Aucune ligne `fence wait … gave up`, aucun plantage, aucune copie à la soumission rejetée.
+- Reste : l'enregistrement du replay (~22-30 ms) est la prochaine limite sur les petits CPU.
+
 ### 12 décembre 2026 — 0.6.17 : pipelines propres, anneau d'occlusion, capture de la tache manquée
 
 - Statut : **vérifié** pour les pipelines ; **hypothèse** pour l'occlusion ; **capture manquée** pour la tache. Deux
