@@ -834,7 +834,10 @@ NVN_API(nvnQueueSubmitCommands) {
     // ORBITALS_SUBMIT_CATCHUP=report: only submits that report a samples-passed count wait (occlusion queries, whose results
     // the CPU reads back: here they reach memory at the fence, a frame later than on the console). One census line every
     // 1,500 submits.
-    static int catchup = -1, last = -1, only_reports;
+    // ORBITALS_SUBMIT_CATCHUP=report-ab (with ORBITALS_AB): every submit waits in the B blocks, as by default, and only
+    // those that report samples passed in the A blocks; how much of the wait report keeps, and whether chapters 6 and
+    // 10 show their blocks again without the rest of it (12/12/2026: the wait costs 15-23 ms a frame, docs/ai-memory.md).
+    static int catchup = -1, last = -1, only_reports;   // only_reports: 1 always, 2 in the A blocks (report-ab)
     static uint64_t cs_n, cs_sp, cs_rep, cs_ev, cs_sp_n;
     cs_n++, cs_sp += nvn_sub_sp_reports, cs_rep += nvn_sub_reports, cs_ev += nvn_sub_events, cs_sp_n += nvn_sub_sp_reports != 0;
     if (cs_n == 1500) {
@@ -845,18 +848,24 @@ NVN_API(nvnQueueSubmitCommands) {
     }
     if (catchup < 0) {
         const char *e = cfg_get("ORBITALS_SUBMIT_CATCHUP");
-        only_reports = e && !strcmp(e, "report");
+        only_reports = e && !strcmp(e, "report") ? 1 : e && !strcmp(e, "report-ab") ? 2 : 0;
         catchup = only_reports ? 1 : rt_knob("SUBMIT_CATCHUP", mem_early_waits() ? "0" : "1");
         rt_log("nvn: submits wait for their replay and GPU work%s (ORBITALS_SUBMIT_CATCHUP)",
-               !catchup ? ": off" : catchup == 2 ? " in the B blocks" : only_reports ? " when they report samples passed" : "");
+               !catchup ? ": off" : catchup == 2 ? " in the B blocks" : only_reports == 1 ? " when they report samples passed"
+               : only_reports == 2 ? " in the B blocks, only when they report samples passed in the A blocks" : "");
     }
     if (catchup == 2 && RT_KNOB_ON(catchup) != last)
         last = RT_KNOB_ON(catchup), rt_log("indb: f%llu catchup %s",
                                            (unsigned long long)__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED),
                                            last ? "on" : "off");
+    int reports_only = only_reports == 1 || (only_reports == 2 && !rt_ab());
+    if (only_reports == 2 && reports_only != last)
+        last = reports_only, rt_log("indb: f%llu catchup %s",
+                                    (unsigned long long)__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED),
+                                    reports_only ? "report" : "on");
     ev_note_submit(f);
     // (not a held one: the console's GPU stops at its wait too, until the other queue's submit; that one waits for both)
-    if (catchup && RT_KNOB_ON(catchup) && gfx_replay_async() && !held && (!only_reports || nvn_sub_sp_reports))
+    if (catchup && RT_KNOB_ON(catchup) && gfx_replay_async() && !held && (!reports_only || nvn_sub_sp_reports))
         gfx_backend()->fence_wait(f, 500000000ull);
     uint64_t prev = __atomic_load_n(&last_fence, __ATOMIC_RELAXED);
     while (f > prev && !__atomic_compare_exchange_n(&last_fence, &prev, f, 1, __ATOMIC_RELEASE, __ATOMIC_RELAXED)) {}
