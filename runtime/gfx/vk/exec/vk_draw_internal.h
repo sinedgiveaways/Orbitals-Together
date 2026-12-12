@@ -106,16 +106,39 @@ extern _Thread_local uint64_t td_stat[7] DRAW_SHARED;   // ORBITALS_TRACE=perf: 
 // rewrites its pointer block this way before every draw, all at one address, so ubo_ptr reads the latest update that
 // covers the pointer, else memory. Payloads stay in the recorded command buffer for the whole replay.
 #define UPD_N 4096
+// ORBITALS_UPD_INDEX (vk_exec_ubuf.c upd_read): the newest update touching each 256-byte page of the submission, so a
+// read most updates do not touch (the handle words of Orbitals' bindless textures, two a texture a draw) is answered
+// without scanning the ring. Updates over more than UPD_PG_SPAN pages, or a full table, turn it off for the submission.
+#define UPD_PG 8192
+#define UPD_PG_SPAN 16
 typedef struct {
     uint64_t fence;                      // the submission the entries belong to
     uint32_t n;                          // updates noted in it
     struct { uint64_t lo, hi; const uint8_t *data; } u[UPD_N];
+    uint32_t gen;                        // bumped with each new submission: page entries of an older gen are empty
+    int idx_off;                         // the page index does not hold this submission's updates
+    struct { uint64_t page; uint32_t idx, gen; } pg[UPD_PG];
 } DrawUPD;
 extern _Thread_local DrawUPD *dtl_upd DRAW_SHARED;   // vk_exec_ubuf.c
 #define UPD (*dtl_upd)
 
+static inline void upd_reset(const VkExec *ex) { UPD.fence = ex->fence, UPD.n = 0, UPD.gen++, UPD.idx_off = 0; }
+
+static inline void upd_index(uint64_t lo, uint64_t hi, uint32_t idx) {
+    if (hi <= lo || UPD.idx_off) return;
+    uint64_t p0 = lo >> 8, p1 = (hi - 1) >> 8;
+    if (p1 - p0 >= UPD_PG_SPAN) { UPD.idx_off = 1; return; }
+    for (uint64_t p = p0; p <= p1; p++) {
+        uint32_t k = (uint32_t)(p * 0x9E3779B97F4A7C15ull >> 51) & (UPD_PG - 1), probe = 0;
+        while (UPD.pg[k].gen == UPD.gen && UPD.pg[k].page != p && ++probe < 16) k = (k + 1) & (UPD_PG - 1);
+        if (probe == 16) { UPD.idx_off = 1; return; }
+        UPD.pg[k].page = p, UPD.pg[k].idx = idx, UPD.pg[k].gen = UPD.gen;
+    }
+}
+
 static inline void upd_note(const VkExec *ex, const p_update_ub *u) {
-    if (UPD.fence != ex->fence) UPD.fence = ex->fence, UPD.n = 0;
+    if (UPD.fence != ex->fence) upd_reset(ex);
+    upd_index(u->dst, u->dst + u->size, UPD.n);
     UPD.u[UPD.n++ % UPD_N] = (typeof(UPD.u[0])){u->dst, u->dst + u->size, u->data};
 }
 

@@ -72,13 +72,83 @@ void vk_c0_fill(uint8_t bank[VK_C0_BYTES], int stage, const p_bind_buf ssbo[16],
 _Thread_local DrawUPD *dtl_upd;
 
 void vk_exec_draw_upd_seed(const VkExec *ex, const void *const *upd, int n) {
-    UPD.fence = ex->fence, UPD.n = 0;
+    upd_reset(ex);
     for (int i = n > UPD_N ? n - UPD_N : 0; i < n; i++) upd_note(ex, upd[i]);
 }
 
+// The newest update overlapping [a, a+n) through the page index: 1 found (*idx), 0 none, -1 not known (scan the ring).
+// Any overlapping update touches a's page or the last byte's, so the newest update on those pages is newer than or the
+// newest overlapping one: when it overlaps, it is that one.
+static int upd_find(uint64_t a, size_t n, uint32_t end, uint32_t *idx) {
+    if (UPD.idx_off) return -1;
+    uint64_t pages[2] = {a >> 8, (a + n - 1) >> 8};
+    int found = 0;
+    uint32_t best = 0;
+    for (int j = 0; j < (pages[1] != pages[0] ? 2 : 1); j++) {
+        uint32_t k = (uint32_t)(pages[j] * 0x9E3779B97F4A7C15ull >> 51) & (UPD_PG - 1);
+        for (int probe = 0; probe < 16 && UPD.pg[k].gen == UPD.gen; probe++, k = (k + 1) & (UPD_PG - 1))
+            if (UPD.pg[k].page == pages[j]) {
+                if (UPD.pg[k].idx >= end && (!found || UPD.pg[k].idx > best)) best = UPD.pg[k].idx, found = 1;
+                break;
+            }
+    }
+    if (!found) return 0;
+    const typeof(UPD.u[0]) *e = &UPD.u[best % UPD_N];
+    if (a >= e->hi || a + n <= e->lo) return -1;   // the newest on these pages misses [a, a+n): an older one may not
+    *idx = best;
+    return 1;
+}
+
+// ORBITALS_UPD_INDEX (default 1; "ab"; check: both ways, fatal on a difference). The ring scan cost every bindless
+// texture handle word up to the submission's whole update count: the owner's chapter 6 profile (12/12/2026, i7-4790K)
+// put ubo_word, ubo_ptr and ubo_info at about 14 % of the replay's busy time, the recording the frame's critical path.
+static int upd_index_mode(void) {
+    static int m = -1;
+    if (m < 0) {
+        const char *e = cfg_get("ORBITALS_UPD_INDEX");
+        m = e && !strcmp(e, "check") ? 3 : rt_knob("UPD_INDEX", "1");
+        if (m != 1) rt_log("vk_exec: inline uniform updates looked up by page %s (ORBITALS_UPD_INDEX)",
+                           m == 3 ? "and checked against the ring" : m == 2 ? "in the B blocks" : "off");
+    }
+    return m;
+}
+
+static int upd_scan(const VkExec *ex, uint64_t a, void *out, size_t n);
+
 // 1 when an update of this submission supplied [a, a+n).
 static int upd_read(const VkExec *ex, uint64_t a, void *out, size_t n) {
-    if (UPD.fence != ex->fence) return 0;
+    if (UPD.fence != ex->fence || !n) return 0;
+    int m = upd_index_mode();
+    if (m == 3) {
+        uint8_t want[16];
+        int r = upd_scan(ex, a, want, n > sizeof want ? sizeof want : n), got = 0;
+        uint32_t end = UPD.n > UPD_N ? UPD.n - UPD_N : 0, i;
+        int f = n <= sizeof want ? upd_find(a, n, end, &i) : -1;
+        if (f >= 0) {
+            const typeof(UPD.u[0]) *e = f ? &UPD.u[i % UPD_N] : NULL;
+            got = e && a >= e->lo && a + n <= e->hi;
+            if (got != r || (got && memcmp(want, e->data + (a - e->lo), n)))
+                rt_fatal("vk_exec: ORBITALS_UPD_INDEX=check: the page index says %d, the ring %d at %#llx+%zu", got, r,
+                         (unsigned long long)a, n);
+        }
+        return upd_scan(ex, a, out, n);
+    }
+    if (RT_KNOB_ON(m)) {
+        uint32_t end = UPD.n > UPD_N ? UPD.n - UPD_N : 0, i;
+        int f = upd_find(a, n, end, &i);
+        if (!f) return 0;
+        if (f > 0) {
+            const typeof(UPD.u[0]) *e = &UPD.u[i % UPD_N];
+            if (a < e->lo || a + n > e->hi) return 0;   // partly covered: memory
+            memcpy(out, e->data + (a - e->lo), n);
+            return 1;
+        }
+    }
+    return upd_scan(ex, a, out, n);
+}
+
+static int upd_scan(const VkExec *ex, uint64_t a, void *out, size_t n) {
+    (void)ex;
     for (uint32_t i = UPD.n, end = UPD.n > UPD_N ? UPD.n - UPD_N : 0; i-- > end;) {
         const typeof(UPD.u[0]) *e = &UPD.u[i % UPD_N];
         if (a >= e->hi || a + n <= e->lo) continue;
