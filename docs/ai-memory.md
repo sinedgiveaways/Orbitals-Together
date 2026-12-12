@@ -166,6 +166,20 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 - Prochain pas : servir les résultats d'occlusion sans attendre toute la file (attente de la seule requête, ou
   résultats de la frame précédente comme sur console). Artefacts visuels des blocs A non relevés.
 
+#### Vérification du diagnostic de 14 h 24
+
+- À la bascule f9902 dans la scène lourde, les dernières et premières fenêtres à 100 % dans un mode
+  (f9900 et f10020) affichent 59,0 et 56,2 ms. En excluant les fenêtres mixtes et la transition,
+  de f8280 à f10320, la moyenne est de 56,0 ms en B sur 28 fenêtres et 55,4 ms en A sur 6 fenêtres.
+- La pause pendant le film d'entrée se reproduit pour la troisième fois, à f1300 (1 333 ms). Les trois
+  diagnostics ont la même séquence de soumissions, draws et dispatches autour du pic, 41 nouvelles
+  textures et 0 ms de construction de pipeline. Plus tard, f8075 prend 1 160 ms avec 0 ms d'attente de
+  fence dans le flight recorder et 0 ms de pipeline. Les causes des pauses restent à isoler côté CPU
+  et chargement.
+- [PR #81](https://github.com/sinedgiveaways/Orbitals-Together/pull/81) propose `rec-ab` pour séparer
+  l'attente de la mise en file GPU de l'attente de la fin de son exécution. Mesurer sur un passage lourd
+  stable et vérifier les chapitres 6 et 10 ainsi que les résultats d'occlusion avant de retenir ce mode.
+
 ### 12 décembre 2026 — 0.6.17 : pipelines propres, anneau d'occlusion, capture de la tache manquée
 
 - Statut : **vérifié** pour les pipelines ; **hypothèse** pour l'occlusion ; **capture manquée** pour la tache. Deux
