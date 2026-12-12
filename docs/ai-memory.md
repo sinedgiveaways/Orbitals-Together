@@ -179,6 +179,24 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 - Prochain pas : sortir aussi l'enregistrement du chemin du jeu, en faisant à la soumission les copies que le replay
   fait aujourd'hui en début d'enregistrement (`ORBITALS_USNAP_AT_SUBMIT`, couverture à élargir), puis A/B contre `rec`.
 
+### 12 décembre 2026 — attente coupée + `USNAP_AT_SUBMIT=1` : gros gain, aucun artefact vu
+
+- Statut : **reproduit** (une mesure par mode). i7-4790K + RTX 2060 Super, 3840x2160, build `0.6.17-23-g8353bea`,
+  `ORBITALS_AB=30`, 5 min chapitre 6 puis 5 min chapitre 10, 3 captures F9 par run, aucune texture fausse vue.
+- Lecture : la scène change pendant les blocs (chargement, chapitre 6 lourd, chapitre 10 plus léger), donc les
+  moyennes de `ab.py` par bloc sont trompeuses (A pire en moyenne, meilleur en médiane). Comparer les 3 fenêtres de
+  part et d'autre de chaque bascule.
+- `SUBMIT_CATCHUP=ab` + `USNAP_AT_SUBMIT=1` (A sans attente, copie des uniforms à la soumission : 2 194 régions par
+  soumission prises de la copie) : -31,1 / +24,7 / -17,1 / +14,2 / -14,6 ms aux bascules, soit **environ 20 ms par
+  frame** de gain moyen.
+- `rec-ab` (variables du run précédent restées dans PowerShell, ce n'était pas le test du réglage par défaut) :
+  -19,8 / (-14,8, bascule tombée sur un changement de scène) / -12,0 / +10,1 / -8,0 ms, environ **10-12 ms**.
+- À noter : le commentaire de `nvn_api_core.c` place les blocs de couleur du 09/12 dans les blocs A d'un run
+  `USNAP_AT_SUBMIT=ab`, c'est-à-dire **sans** la copie à la soumission.
+- Reste à vérifier : d'autres scènes (chapitre 12, écran partagé), le RTX 4080, et le coût de la copie sur le thread du
+  jeu (non mesuré à part). Les données lues par le replay hors uniforms (storage, vertex, indirect avec compteur) ne
+  sont pas copiées à la soumission.
+
 ### 12 décembre 2026 — 0.6.17 : pipelines propres, anneau d'occlusion, capture de la tache manquée
 
 - Statut : **vérifié** pour les pipelines ; **hypothèse** pour l'occlusion ; **capture manquée** pour la tache. Deux
