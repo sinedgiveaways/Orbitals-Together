@@ -10,7 +10,7 @@ Orbitals Together is a static recompilation of Orbitals Deluxe Edition (Nintendo
 code is recompiled for the PC from **your own copy of the game**, and it renders through Vulkan. There is no emulator
 and no game file in this repository.
 
-- Current version: **0.6.17**
+- Current version: **0.6.18**
 - Supported game: **Orbitals Deluxe Edition 1.0.5**
 - System: Windows 10 or 11, 64-bit
 
@@ -52,7 +52,7 @@ make it better (see part 8). Day-to-day development and test builds happen on
 ## 2. Download the build
 
 1. Open the releases page: **[Releases](https://github.com/sinedgiveaways/Orbitals-Together/releases/latest)**.
-2. Download **`orbitals-together-0.6.17-windows-x64.zip`**.
+2. Download **`orbitals-together-0.6.18-windows-x64.zip`**.
 3. Unzip it, for example into `C:\Users\<you>\Downloads\`. The zip creates an **`orbitals-together`** folder, which
    becomes the game folder. Avoid `C:\Program Files`: the program writes its files into its own folder.
 
@@ -190,7 +190,7 @@ own version, under the terms of the GPL-3.0.
   compiles `orbitals-together.exe` (cross-compiled from Linux with llvm-mingw) and gives the full package as an
   artifact. Locally, on Linux: `uv run tools/build/windeps.py`, then
   `uv run tools/build/build.py --target windows --dist --runtime-only`, `uv run tools/build/dist.py --target windows`
-  and `uv run tools/build/release.py --target windows --version 0.6.17`.
+  and `uv run tools/build/release.py --target windows --version 0.6.18`.
 - **Before changing anything**, read [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md): no emulation (no
   CPU interpreter, no GPU emulation), **no game file in git**, GPL-3.0-compatible licenses only, the console's
   behaviour by default. [DEVELOPMENT.md](DEVELOPMENT.md) describes how the code is organized and
@@ -210,6 +210,9 @@ own version, under the terms of the GPL-3.0.
 What each version added or fixed, newest first. The full notes, with what was tested and the known issues, are in
 [CHANGELOG.md](CHANGELOG.md).
 
+- **0.6.18** (12/12/2026): **faster**: the game no longer waits for each frame's GPU work before it goes on.
+  An RTX 4080 now holds the console's 30 fps in the heavy scenes (17 to 26 fps before), an i7-4790K with an RTX 2060
+  Super runs 17 to 27 fps (7 to 14 before).
 - **0.6.17** (12/12/2026): fixes for **AMD graphics cards**: the first level no longer hangs on a black screen while
   it loads, and the game no longer stops after two minutes when it enters split screen.
 - **0.6.16** (10/12/2026): **Ultrawide** support. With **Ultrawide FOV** on (F1 > Screen), a 21:9 or wider window shows

@@ -5,6 +5,39 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.18] - 2026-12-12
+
+**Faster on Windows**: the game no longer waits for each submit's replay and GPU work before it goes on. On the PCs it
+was measured on, an RTX 4080 now holds the console's 30 fps in the heavy scenes, and an i7-4790K with an RTX 2060 Super
+gains about 20 ms a frame. Only the program changes: no setup step runs again.
+
+### Changes
+
+- The submits no longer wait (`ORBITALS_SUBMIT_CATCHUP` 0 by default on Windows). The uniform blocks a submission uses
+  are copied when the game submits it (`ORBITALS_USNAP_AT_SUBMIT`, now on by default there), so the replay no longer
+  reads the ones the game has already rewritten for the next frame: that was the cause of the coloured blocks on walls
+  and ice in chapters 6 and 10 when the wait was first removed (09/12). With `ORBITALS_USNAP_AT_SUBMIT=0`, the submits
+  wait until they are recorded (`rec`); `ORBITALS_SUBMIT_CATCHUP=1` brings the full wait back.
+- For measurements: `ORBITALS_SUBMIT_CATCHUP=rec`, `rec-ab` and `report-ab` (with `ORBITALS_AB`).
+
+### Tested
+
+- Windows, owner, 12/12/2026, 3840x2160, A/B inside one run (chapters 6 and 10): about 20 ms a frame saved on an
+  i7-4790K with an RTX 2060 Super, against the full wait.
+- With the new default, chapters 4, 8 and 12, about 18 minutes on each PC: the RTX 4080 (i7-13700KF) at 30 fps almost
+  throughout (17 to 26 fps before in the heavy scenes), the RTX 2060 Super at 17 to 27 fps (7 to 14 before); no wrong
+  texture or coloured block seen, no stall, no crash.
+- The Windows build passes in CI.
+- Not run: an AMD GPU, Linux (unchanged there).
+
+### Known issues
+
+- On CPUs with 4 cores, the replay's recording (about 22 to 30 ms a frame) is now the limit.
+- As in 0.6.17: loading chapters one after another from the F1 menu's **Level** tab can freeze the game; chapter 8
+  loaded from it starts without its cutscene; chapters 6, 10 and 12 now and then show wrong textures (in chapter 12, a
+  bright patch on the ship's ceiling in the left view); the sky turning orange and some wrong floors (`occlusion =
+  visible` works around it); 38 shaders not translated.
+
 ## [0.6.17] - 2026-12-12
 
 Fixes for **AMD graphics cards** (#25, #67): the first level no longer hangs on a black screen while it loads, and the

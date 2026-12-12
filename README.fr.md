@@ -10,7 +10,7 @@ Orbitals Together est une recompilation statique d'Orbitals Deluxe Edition (Nint
 du jeu est recompilé pour PC à partir de **votre propre copie du jeu**, et le rendu passe par Vulkan. Il n'y a ni
 émulateur, ni fichier du jeu dans ce dépôt.
 
-- Version actuelle : **0.6.17**
+- Version actuelle : **0.6.18**
 - Jeu pris en charge : **Orbitals Deluxe Edition 1.0.5**
 - Système : Windows 10 ou 11, 64 bits
 
@@ -52,7 +52,7 @@ peut le forker pour l'améliorer (voir la partie 8). Le développement quotidien
 ## 2. Télécharger le build
 
 1. Ouvrez la page des versions : **[Releases](https://github.com/sinedgiveaways/Orbitals-Together/releases/latest)**.
-2. Téléchargez le fichier **`orbitals-together-0.6.17-windows-x64.zip`**.
+2. Téléchargez le fichier **`orbitals-together-0.6.18-windows-x64.zip`**.
 3. Décompressez-le, par exemple dans `C:\Users\<vous>\Downloads\`. Le zip crée un dossier
    **`orbitals-together`**, qui sera le dossier du jeu. Évitez `C:\Program Files` : le programme écrit ses fichiers
    dans son propre dossier.
@@ -196,7 +196,7 @@ version, dans le respect de la licence GPL-3.0.
   workflow compile `orbitals-together.exe` (compilation croisée depuis Linux avec llvm-mingw) et fournit le paquet
   complet en artefact. En local, sous Linux : `uv run tools/build/windeps.py`, puis
   `uv run tools/build/build.py --target windows --dist --runtime-only`, `uv run tools/build/dist.py --target windows`
-  et `uv run tools/build/release.py --target windows --version 0.6.17`.
+  et `uv run tools/build/release.py --target windows --version 0.6.18`.
 - **Avant de modifier**, lisez [AGENTS.md](AGENTS.md) et [CONTRIBUTING.md](CONTRIBUTING.md) : pas d'émulation (ni
   interpréteur CPU ni émulation GPU), **aucun fichier du jeu dans git**, licences compatibles GPL-3.0 uniquement,
   comportement de la console par défaut. [DEVELOPMENT.md](DEVELOPMENT.md) décrit l'organisation du code et
@@ -216,6 +216,9 @@ version, dans le respect de la licence GPL-3.0.
 Ce que chaque version a ajouté ou corrigé, de la plus récente à la plus ancienne. Les notes complètes, avec ce qui a
 été testé et les problèmes connus, sont dans [CHANGELOG.md](CHANGELOG.md) (en anglais).
 
+- **0.6.18** (12/12/2026) : **plus rapide** : le jeu n'attend plus la fin du travail GPU de chaque image pour
+  continuer. Une RTX 4080 tient maintenant les 30 fps de la console dans les scènes lourdes (17 à 26 fps avant), un
+  i7-4790K avec une RTX 2060 Super tourne entre 17 et 27 fps (7 à 14 avant).
 - **0.6.17** (12/12/2026) : corrections pour les **cartes graphiques AMD** : le premier niveau ne reste plus bloqué
   sur un écran noir pendant son chargement, et le jeu ne s'arrête plus au bout de deux minutes en passant en écran
   partagé.
