@@ -93,23 +93,25 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 
 ### 12 décembre 2026 — enseignements des ports concurrents (Liftoff, Starfall, orb-ps5)
 
-- Statut : **vérifié** (lecture des notes de publication et du code source public : Dimi-Sama/OrbitalsPCRecomp
-  v0.1.5 à v0.1.7.5, asomimlrxd/Starfall v0.1.4, Cloudiny/orb-ps5-recomp ; aucun de leurs problèmes constatés
-  chez nous, mainteneur, 12/12).
-- Lignes blanches et speckles sur AMD Windows (leurs #49/#57, validé chez eux par un joueur AMD) : les shuffles
-  génériques d'un fragment shader lisent des helper invocations que le driver AMD Windows n'active que pour les
-  opérations quad. Chez nous, `FSWZADD` (`sm86/translate/glsl/thread.py`) est par-lane, donc non concerné ;
-  `SHFL_FN` (`sm86/translate/glsl/common.py`) garde un `subgroupShuffle` générique. Reste à faire : un census des
-  fragment stages utilisant SHFL (corpus `.c1` non présent en local) ; le cas échéant, réécrire la fin de
-  `SHFL_FN` en `subgroupQuadSwap*` quand la source reste dans le quad du lane.
-- Audio (candidate PR, non commencée) : après un stall du device, le ring de `audio_mixer.c` (RING_FRAMES, environ
-  340 ms) garde le vieux son — `output_push` drop les nouvelles frames quand il est plein, la latence persiste
-  toute la session. Le fix Liftoff (#36) : lecture jusqu'à 5 % plus rapide (au plus +0,85 demi-ton) jusqu'à
-  résorption du backlog.
-- Vérifiés absents chez nous : l'abort du watchdog fenêtre minimisée (Liftoff #64), la chute de FPS du pistolet
-  à eau (#51), les flashs rouges/bleus après le film d'intro (taille de la mémoire partagée du tri de particules).
-  Leur switch « precise multiply-add » (#15) est inutile ici : le traducteur émet déjà `precise` partout
-  (`sm86/translate/glsl/core.py:681`).
+- Statut : **lecture vérifiée, pistes non testées.** Notes de publication et code public lus : Dimi-Sama/OrbitalsPCRecomp
+  v0.1.5 à v0.1.7.5, asomimlrxd/Starfall v0.1.4, Cloudiny/orb-ps5-recomp. Aucune des pistes ci-dessous n'a été
+  essayée chez nous.
+- **Hypothèse** — lignes blanches et points parasites sur AMD Windows (leurs #49/#57, validé chez eux par un joueur
+  AMD) : un shuffle générique dans un fragment shader lit des helper invocations que le pilote AMD Windows n'active
+  que pour les opérations quad. Chez nous, `FSWZADD` (`sm86/translate/glsl/thread.py`) est calculé par lane, donc
+  non concerné ; `SHFL_FN` (`sm86/translate/glsl/common.py`) utilise `subgroupShuffle`. Recensement fait (corpus
+  GLSL de `0.6.15` + #61, Kiro 12/12) : les **3 886** fragment shaders qui utilisent un shuffle appellent tous
+  `shfl()`, le chiffre de l'entrée du 11 décembre. Prochain test : réécrire la fin de `SHFL_FN` en
+  `subgroupQuadSwap*` quand la source reste dans le quad du lane, puis A/B sur AMD avec le même cache.
+- **Hypothèse** — audio : après un stall du device, le ring de `audio_mixer.c` (`RING_FRAMES` 16384, environ 340 ms)
+  garde le vieux son, car `output_push` jette les nouvelles frames quand il est plein ; la latence resterait toute la
+  session. Non reproduit chez nous. Leur correctif (Liftoff #36) : lecture jusqu'à 5 % plus rapide (au plus +0,85
+  demi-ton) jusqu'à résorption du retard.
+- **Non reproduits chez nous** (aucun test ciblé) : l'abort du watchdog fenêtre minimisée (Liftoff #64), la chute de
+  FPS du pistolet à eau (#51), les flashs rouges/bleus après le film d'intro (taille de la mémoire partagée du tri
+  de particules).
+- **Vérifié dans le code** : leur option « precise multiply-add » (#15) n'a pas d'utilité ici, le traducteur déclare
+  déjà les registres `precise` (`sm86/translate/glsl/core.py`, lignes 685-689).
 
 ### 12 décembre 2026 — durcissement proposé : préwarm des pipelines compute
 
@@ -122,24 +124,54 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   en construction au lieu de construire en ligne, sans skip) retirerait même cette frame du chemin de soumission.
   Sans urgence ; mesurer le coût au boot si fait.
 
-### 12 décembre 2026 — 0.6.17 : anneau d'occlusion saturé mesuré ; tache du chapitre 12, capture non déclenchée
+### 12 décembre 2026 — FPS : coût de l'attente `ORBITALS_SUBMIT_CATCHUP`
 
-- Statut : **hypothèse renforcée** pour l'occlusion ; **capture manquée** pour la tache. Deux diagnostics du
-  mainteneur (`orbitals-diagnostic-20261212-131701.zip`, i7-4790K ; `-132705.zip`, i7-13700KF), tous deux 0.6.17.
-- 4790K (moyenne 11,0 fps sur les 600 dernières frames) : aucun stall pipeline (`pipe_waited 0`,
-  `oneshot_waited 0` partout, préwarm 743 pipelines en 735 ms) — la famille #25/#67 est propre sur 0.6.17.
-  L'anneau d'occlusion (`OQ_N 4096`, `vk_exec_xfer.c:161`) sature dans le segment lourd : environ 26 000 rapports/s
-  dont 97 % lus à zéro, jusqu'à **256 554 draws non comptés en 10 s** (`orbitals.log:2241`), pendant les frames à
-  160 ms (13 600-16 200 draws, 338-649 passes). La moyenne reste aussi tirée par le replay (77-124 ms par frame
-  sur ce CPU). Le pic de 2502 ms (frame 1017) est un stream-in côté jeu (41 textures nouvelles, ~97 ms imputés
-  seulement), comme le pic de 1298 ms du 8/12.
-- Prochain test FPS : A/B (`ORBITALS_AB`) avec l'anneau élargi — `OQ_N` est une constante, il faut un build dédié
-  ou en faire un réglage ; mesurer la même portion (frames ~3900-4600) et le taux de « draws uncounted ».
-- 13700KF (2160p, 30 fps, sain) : le setup de la tache était le bon (`capture_fs = f20a4a9373658c9c`,
-  `ORBITALS_DUMP_DRAWS`, `test_chapter = CheckPoint_MusicHulk`) mais aucune capture n'a tiré — aucune ligne de
-  dump de passes (Ctrl+F9) ni de frame (F9) dans le log ; `captures/` ne contient que deux flight dumps
-  automatiques de pics. Refaire : arriver face à la tache (plafond du vaisseau, vue gauche), Ctrl+F9 pour les
-  passes du fs et F9 pour la frame, une fois avec la tache et une fois propre.
+- Statut : **reproduit** (mesure A/B dans une même partie, 0.6.17, fenêtre 3840x2160, `ORBITALS_AB=30`,
+  `ORBITALS_SUBMIT_CATCHUP=ab`, `uv run tools/run/ab.py`). A = sans l'attente, B = avec (le défaut).
+- i7-4790K + RTX 2060 Super : A 55,3 ms par frame (médiane 51,6), B 78,3 ms (77,0), **+23,0 ms (+41 %)**.
+- i7-13700KF + RTX 4080 : A 37,6 ms (39,0), B 53,0 ms (58,7), **+15,5 ms (+41 %)**.
+- Le temps de replay (~22 ms) et le GPU (12-25 ms) changent peu : l'attente sérialise le jeu, le replay et le GPU.
+- Pourquoi l'attente est active (commentaire de `nvn_api_core.c`) : sans elle, blocs verts et rouges aux
+  chapitres 6 et 10 (09/12/2026), le replay copiant des uniform blocks déjà réécrits par le jeu.
+- Incertitude : artefacts visuels pendant les blocs A de ces deux runs non relevés. Prochain pas : garder l'attente
+  seulement pour les soumissions dont le jeu relit le résultat, puis A/B et vérification visuelle aux chapitres 6/10.
+
+#### Vérification des deux diagnostics v0.6.17 (13 h 17 et 13 h 27)
+
+- **Reproduit dans les logs.** Autour de la bascule B→A à f2702, sans nouveau pipeline dans les fenêtres
+  voisines, le temps moyen f2700→f2760 passe de 76,0 à 54,5 ms sur RTX 2060 Super et de 59,3 à 40,4 ms sur
+  RTX 4080. Sur RTX 4080, le passage A→B à f4502 remonte de 39,2 à 57,8 ms. Le mode
+  [`SUBMIT_CATCHUP=report`](../runtime/gfx/nvn/api/nvn_api_core.c) existe déjà pour tester l'attente des
+  soumissions qui rapportent des échantillons visibles. Sa sûreté pour les uniformes reste à vérifier.
+- **Pause de transition à isoler.** f1017 (2 502 ms, RTX 2060 Super) et f1510 (1 544 ms, RTX 4080) ont
+  les mêmes nombres de soumissions, draws et dispatches autour du pic. Le film d'entrée est encore ouvert
+  dans les deux cas, avec 41 nouvelles textures et 0 ms de construction de pipeline sur la frame du pic.
+  Les compteurs de rendu expliquent une petite partie de ces pauses. Le prochain diagnostic utile est
+  une trace CPU et des chargements autour de cette transition.
+- **Occlusion, saturation reproduite.** Jusqu'à 269 181 draws non comptés en 10,1 s sur RTX 2060 Super et
+  1 033 685 en 10 s sur RTX 4080, sans résultat indisponible après sa fence. Le
+  [fallback](../runtime/gfx/vk/exec/vk_exec_xfer.c) renvoie un compte positif si le segment a perdu un
+  draw et que le total serait nul. Mesurer l'effet de la capacité de l'anneau avant de lui attribuer la
+  baisse de FPS. Les deux sessions se terminent à la fermeture de la fenêtre.
+
+### 12 décembre 2026 — 0.6.17 : pipelines propres, anneau d'occlusion, capture de la tache manquée
+
+- Statut : **vérifié** pour les pipelines ; **hypothèse** pour l'occlusion ; **capture manquée** pour la tache. Deux
+  diagnostics du mainteneur (`orbitals-diagnostic-20261212-131701.zip`, i7-4790K + RTX 2060 Super ; `-132705.zip`,
+  i7-13700KF + RTX 4080), 0.6.17, runs A/B de `ORBITALS_SUBMIT_CATCHUP` (entrée « coût de l'attente » ci-dessus).
+- Pipelines : aucune attente en 0.6.17 (`pipe_waited 0`, `oneshot_waited 0`, préwarm 743 pipelines en 735 ms) ; la
+  famille #25/#67 ne se manifeste pas sur ces deux PC.
+- Occlusion : l'anneau (`OQ_N` 4096, `vk_exec_xfer.c`) sature dans les segments lourds (chiffres de l'entrée
+  précédente : jusqu'à 269 181 et 1 033 685 draws non comptés en 10 s). Exemple, `131701` ligne 2241 : environ
+  54 000 rapports par seconde, 97 % lus à zéro dans la vue gauche, 7 % dans la vue droite. Effet sur les FPS non
+  mesuré : il faut d'abord rendre `OQ_N` réglable, puis un A/B dans une même partie.
+- Les frames de 77 à 124 ms du 4790K sont celles des blocs **avec** l'attente ; le replay seul prend environ 22 ms
+  (`tools/run/ab.py`). Le 4080 n'est pas à 30 fps : 17,5 à 26,5 fps selon le bloc (37,6 / 53,0 ms).
+- Tache du chapitre 12 (`132705`) : le réglage était bon (`capture_fs = f20a4a9373658c9c`,
+  `ORBITALS_DUMP_DRAWS=f20a4a9373658c9c`) mais aucune capture n'a été déclenchée (aucune ligne `capture:` dans le
+  log). Refaire face à la tache (plafond du vaisseau, vue gauche) : F7 (ou Ctrl+F9) pour les passes du fs, une fois
+  avec la tache et une fois propre.
+- Les pics de 2,5 s (`131701`, f1017) et 1,5 s (`132705`, f1510) : cause non établie (voir l'entrée précédente).
 
 ### 10 décembre 2026 — chapitre 12, tache claire au plafond du vaisseau (vue gauche)
 
