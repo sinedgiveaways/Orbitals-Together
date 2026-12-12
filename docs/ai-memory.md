@@ -345,6 +345,24 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 - Prochain test : F7 avec `capture_fs = f20a4a9373658c9c` (ce hash seul : F7 ne garde que 2 passes) pendant la
   tache, et un F7 propre, pour comparer les deux cartes d'ombre (Maj+F9 ne copie pas les textures de profondeur).
 
+### 12–13 décembre 2026 — rectangles et triangles dans une vue du vaisseau
+
+- Statut : **reproduit**, première passe atteinte isolée dans le dump, cause racine à vérifier. 0.6.18, RTX 4080
+  pilote 616.92, i7-13700KF, fenêtre 3840×2160, attente `SUBMIT_CATCHUP` désactivée. Session `20261212-233543`
+  et diagnostic `20261213-000554`. Les cinq captures montrent un aplat ou des triangles dans l'une des deux vues,
+  qui change d'une capture à l'autre. Le HUD reste lisible sur la zone atteinte.
+- Dump 4, frame 45050 : le motif est déjà dans la profondeur de scène `D32FS8` (`tex699`) après la passe 0371,
+  première passe qui lie cette profondeur dans le dump. Elle ne contient que des draws de profondeur avec
+  le VS `e44ac00c9192def0`, sans FS. Le motif reste dans les passes 0385 et 0424 qui lisent cette profondeur.
+  Dumps 2 et 5, entrées 4 des passes 0658 et 0747 : le FS ciblé `f20a4a9373658c9c` reçoit déjà le défaut dans
+  `tex699`. La D16 d'ombre (entrée 6) est une autre texture. Les images F9 et les dumps ne sont pas la même frame.
+- Piste à trancher : dans le dump 4, les dispatches 0367–0368 écrivent les trois SSBO consommés par le VS en 0371,
+  et 0370 réécrit le premier. Vérifier leurs plages et la visibilité compute → vertex, puis les données de
+  géométrie lues par les draws de profondeur. Le dump établit la chaîne de dépendance sans isoler le draw fautif.
+- Performance : fin de session normale, dernière fenêtre 30 fps (1 % bas 27,2). Les pics de 8,88 / 21,17 / 9,41 s
+  coïncident avec l'écriture des trois dumps Vulkan, sans worker de pipelines occupé aux avertissements de fence.
+  Deux pics hors dump, f4983 à 1,30 s et f46068 à 1,16 s, restent sans cause établie.
+
 ### Repères de méthode (décembre 2026)
 
 - Maj+F9 à 3840x2160 écrit environ 1,9 Go de PNG et gèle le jeu une trentaine de secondes : ce n'est pas un bug.
