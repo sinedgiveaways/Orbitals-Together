@@ -154,6 +154,25 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   draw et que le total serait nul. Mesurer l'effet de la capacité de l'anneau avant de lui attribuer la
   baisse de FPS. Les deux sessions se terminent à la fermeture de la fenêtre.
 
+### 12 décembre 2026 — 0.6.17 : pipelines propres, anneau d'occlusion, capture de la tache manquée
+
+- Statut : **vérifié** pour les pipelines ; **hypothèse** pour l'occlusion ; **capture manquée** pour la tache. Deux
+  diagnostics du mainteneur (`orbitals-diagnostic-20261212-131701.zip`, i7-4790K + RTX 2060 Super ; `-132705.zip`,
+  i7-13700KF + RTX 4080), 0.6.17, runs A/B de `ORBITALS_SUBMIT_CATCHUP` (entrée « coût de l'attente » ci-dessus).
+- Pipelines : aucune attente en 0.6.17 (`pipe_waited 0`, `oneshot_waited 0`, préwarm 743 pipelines en 735 ms) ; la
+  famille #25/#67 ne se manifeste pas sur ces deux PC.
+- Occlusion : l'anneau (`OQ_N` 4096, `vk_exec_xfer.c`) sature dans les segments lourds (chiffres de l'entrée
+  précédente : jusqu'à 269 181 et 1 033 685 draws non comptés en 10 s). Exemple, `131701` ligne 2241 : environ
+  54 000 rapports par seconde, 97 % lus à zéro dans la vue gauche, 7 % dans la vue droite. Effet sur les FPS non
+  mesuré : il faut d'abord rendre `OQ_N` réglable, puis un A/B dans une même partie.
+- Les frames de 77 à 124 ms du 4790K sont celles des blocs **avec** l'attente ; le replay seul prend environ 22 ms
+  (`tools/run/ab.py`). Le 4080 n'est pas à 30 fps : 17,5 à 26,5 fps selon le bloc (37,6 / 53,0 ms).
+- Tache du chapitre 12 (`132705`) : le réglage était bon (`capture_fs = f20a4a9373658c9c`,
+  `ORBITALS_DUMP_DRAWS=f20a4a9373658c9c`) mais aucune capture n'a été déclenchée (aucune ligne `capture:` dans le
+  log). Refaire face à la tache (plafond du vaisseau, vue gauche) : F7 (ou Ctrl+F9) pour les passes du fs, une fois
+  avec la tache et une fois propre.
+- Les pics de 2,5 s (`131701`, f1017) et 1,5 s (`132705`, f1510) : cause non établie (voir l'entrée précédente).
+
 ### 10 décembre 2026 — chapitre 12, tache claire au plafond du vaisseau (vue gauche)
 
 - Statut : **hypothèse**. RTX 4080, 0.6.15, dumps Maj+F9 d'une frame boguée et d'une frame propre.
