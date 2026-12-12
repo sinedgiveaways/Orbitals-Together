@@ -10,7 +10,7 @@ Orbitals Together est une recompilation statique d'Orbitals Deluxe Edition (Nint
 du jeu est recompilé pour PC à partir de **votre propre copie du jeu**, et le rendu passe par Vulkan. Il n'y a ni
 émulateur, ni fichier du jeu dans ce dépôt.
 
-- Version actuelle : **0.6.16**
+- Version actuelle : **0.6.17**
 - Jeu pris en charge : **Orbitals Deluxe Edition 1.0.5**
 - Système : Windows 10 ou 11, 64 bits
 
@@ -52,7 +52,7 @@ peut le forker pour l'améliorer (voir la partie 8). Le développement quotidien
 ## 2. Télécharger le build
 
 1. Ouvrez la page des versions : **[Releases](https://github.com/sinedgiveaways/Orbitals-Together/releases/latest)**.
-2. Téléchargez le fichier **`orbitals-together-0.6.16-windows-x64.zip`**.
+2. Téléchargez le fichier **`orbitals-together-0.6.17-windows-x64.zip`**.
 3. Décompressez-le, par exemple dans `C:\Users\<vous>\Downloads\`. Le zip crée un dossier
    **`orbitals-together`**, qui sera le dossier du jeu. Évitez `C:\Program Files` : le programme écrit ses fichiers
    dans son propre dossier.
@@ -196,7 +196,7 @@ version, dans le respect de la licence GPL-3.0.
   workflow compile `orbitals-together.exe` (compilation croisée depuis Linux avec llvm-mingw) et fournit le paquet
   complet en artefact. En local, sous Linux : `uv run tools/build/windeps.py`, puis
   `uv run tools/build/build.py --target windows --dist --runtime-only`, `uv run tools/build/dist.py --target windows`
-  et `uv run tools/build/release.py --target windows --version 0.6.16`.
+  et `uv run tools/build/release.py --target windows --version 0.6.17`.
 - **Avant de modifier**, lisez [AGENTS.md](AGENTS.md) et [CONTRIBUTING.md](CONTRIBUTING.md) : pas d'émulation (ni
   interpréteur CPU ni émulation GPU), **aucun fichier du jeu dans git**, licences compatibles GPL-3.0 uniquement,
   comportement de la console par défaut. [DEVELOPMENT.md](DEVELOPMENT.md) décrit l'organisation du code et
@@ -206,11 +206,19 @@ version, dans le respect de la licence GPL-3.0.
 - **Proposer une amélioration ici** : ouvrez une pull request depuis votre fork. Les améliorations retenues sont
   testées sur le dépôt de développement avant d'être publiées dans une version définitive.
 
+- Les assistants IA partagent [AGENTS.md](AGENTS.md) + [docs/ai-memory.md](docs/ai-memory.md) (Codex, Kiro, ChatGPT).
+  Claude Code → [CLAUDE.md](CLAUDE.md) · Gemini CLI → [GEMINI.md](GEMINI.md) · Copilot → [.github/copilot-instructions.md](.github/copilot-instructions.md).
+
+---
+
 ## 9. Notes de version
 
 Ce que chaque version a ajouté ou corrigé, de la plus récente à la plus ancienne. Les notes complètes, avec ce qui a
 été testé et les problèmes connus, sont dans [CHANGELOG.md](CHANGELOG.md) (en anglais).
 
+- **0.6.17** (12/12/2026) : corrections pour les **cartes graphiques AMD** : le premier niveau ne reste plus bloqué
+  sur un écran noir pendant son chargement, et le jeu ne s'arrête plus au bout de deux minutes en passant en écran
+  partagé.
 - **0.6.16** (10/12/2026) : prise en charge de l'**ultrawide**. Avec **Ultrawide FOV** activé (F1 > Écran), une fenêtre
   21:9 ou plus large montre plus du niveau sur les côtés au lieu de bandes noires, écran partagé compris. La liste des
   tailles de fenêtre propose 2560x1080, 3440x1440 et 3840x1600.

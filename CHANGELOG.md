@@ -5,6 +5,47 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.17] - 2026-12-12
+
+Fixes for **AMD graphics cards** (#25, #67): the first level no longer hangs on a black screen while it loads, and the
+game no longer aborts after two minutes when it enters split screen. **The first setup after this update translates
+and compiles all the shaders again** (about 15 minutes to over an hour): the shader translator changed. The game code
+does not build again.
+
+### Changes
+
+- A shader whose jumps go through a table in its own constants by way of a uniform register (`BRXU`) is translated
+  with only the table's targets as entry points, as `BRX` jumps already were. Before, every instruction became one:
+  `cs 160a3a59…` had 368 and AMD's driver took over 2 minutes to build its pipeline at the split-screen entry, so the
+  game's watchdog aborted (#67). It has 33 now and builds in about 0.6 s. 24 other shaders had the same shape.
+- A `CALL` in a shader that fits no subroutine shape stays the jump it always was, and the subroutines that do fit
+  are still copied into their calls: 503 shaders leave the `switch` form, among them `cs d5a7447d…`, which made the
+  first level hang on AMD (#25).
+- The largest shaders' flags are kept in one array, and the setup compiles the largest programs in a separate process
+  and again without optimization when the optimizer fails, instead of stopping the setup.
+- For bug reports: the log names a compute shader while its pipeline is being built, and the thread holding the
+  submissions in every fence-wait line, so a freeze names what it waits for. Those lines are limited per freeze, not
+  per run.
+
+### Tested
+
+- Windows, AMD (Samro2364, i5-10400, issue #25): the first level loads, and with the #70 build the game enters split
+  screen; `cs 160a3a59…` builds in 634.9 ms instead of over 120 s.
+- Windows, i7-4790K and RTX 2060 Super (owner, 12/12/2026): a full setup (23 394 of 23 432 shaders, the same 38 left
+  as in 0.6.16) and 15 minutes of play from Continue without a crash or a freeze.
+- The Windows build passes in CI.
+- Not run: Linux.
+
+### Known issues
+
+- Loading chapters one after another from the F1 menu's **Level** tab can freeze the game (once, after six loads in
+  a row); chapter 8 loaded from it starts without its cutscene, with no scenery in the left view.
+- Frame rates stay low on CPUs and GPUs well above the console (about 12 to 25 fps on an i7-4790K with an RTX 2060
+  Super, 6 to 8 fps in split screen on an i5-10400); the next work.
+- As in 0.6.16: chapters 6, 10 and 12 now and then show wrong textures (in chapter 12, a bright patch on the ship's
+  ceiling in the left view), the sky turning orange and some wrong floors (`occlusion = visible` works around it), 38
+  shaders not translated.
+
 ## [0.6.16] - 2026-12-10
 
 **Ultrawide** support (#38): with the new **Ultrawide FOV** switch (F1 > Screen), a 21:9 or wider window shows more of
