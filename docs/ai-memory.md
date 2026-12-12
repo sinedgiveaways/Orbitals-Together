@@ -253,6 +253,24 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   entrées ratant), `bind_range` 6,8 % (`vk_mem_use` 5,0 %), `bind_vertex_buffers` 6,7 %, `vk_usnap_peek` 4,6 %,
   `ubo_info` 4,2 % (`vk_usnap_find`). Pas de point chaud unique : des coûts de 3 à 8 % chacun.
 
+### 12 décembre 2026 — références Recompia (`2a82421`) pour le replay et les saccades
+
+- **Vérifié dans le code.** `resolve_once` mémorise la résolution de l'identifiant de texture et du
+  sampler, avec invalidation quand la génération ou les pools changent. Leur journal de la 0.4.0
+  rapporte 4,2 → 1,0 résolutions par draw sur PC. La lecture du mot uniforme précède toujours leur mémo.
+  Chez nous, partager aussi cette lecture entre choix de la variante fragment et descripteur du même
+  draw. Mesurer les lectures et le temps de préparation, puis comparer le rendu sur capture.
+  [Résolution Recompia](https://github.com/Dittobyte/Recompia/blob/2a824216f36a09c0e7562a38e7f30883f37a192d/runtime/src/gfx/nvn/nvn_replay_textures.cpp#L43-L67)
+- **Vérifié dans le code.** `compute_prewarm` enregistre le shader compute avec son layout et le place
+  en tête de file au démarrage. C'est une référence pour préchauffer nos compute déjà rencontrés.
+  Mesurer les pics de première utilisation et le coût au démarrage.
+  [Préchauffage Recompia](https://github.com/Dittobyte/Recompia/blob/2a824216f36a09c0e7562a38e7f30883f37a192d/runtime/src/gfx/nvn/nvn_prewarm.cpp#L364-L385)
+- **Hypothèse à vérifier.** Recompia documente une attente de `vkQueueSubmit2` pendant un gros import
+  de mémoire hôte et importe les gros pools par fenêtres. Orbitals diffère déjà la création de certains
+  pools jusqu'au premier usage. Horodater imports et soumissions au même endroit dans le log avant de
+  rattacher cette piste aux pauses d'entrée ou à la fence de f1414.
+  [Imports Recompia](https://github.com/Dittobyte/Recompia/blob/2a824216f36a09c0e7562a38e7f30883f37a192d/runtime/src/gfx/nvn/nvn_gpu_pool.cpp#L68-L80)
+
 ### 12 décembre 2026 — 0.6.17 : pipelines propres, anneau d'occlusion, capture de la tache manquée
 
 - Statut : **vérifié** pour les pipelines ; **hypothèse** pour l'occlusion ; **capture manquée** pour la tache. Deux
