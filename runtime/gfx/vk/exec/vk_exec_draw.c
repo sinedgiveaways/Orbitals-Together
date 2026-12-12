@@ -590,7 +590,17 @@ _Thread_local uint64_t pd_tsc[PD_N], pd_n, pd_oq_tsc[PD_N], pd_oq_n;
 _Thread_local int pd_oq;
 #define PD_MARK(i) do { if (pd_on) { uint64_t t_ = plat_cycles(); pd_tsc[i] += t_ - pd_t; if (pd_oq) pd_oq_tsc[i] += t_ - pd_t; pd_t = t_; } } while (0)
 
+static int prepare_draw_in(VkExec *ex, int prim, int32_t count, int restart, int mesh);
+
+// One draw: the uniform handle words it reads are read once (ORBITALS_HANDLE_MEMO, vk_exec_ubuf.c).
 int prepare_draw_ex(VkExec *ex, int prim, int32_t count, int restart, int mesh) {
+    ubo_word_draw_begin();
+    int r = prepare_draw_in(ex, prim, count, restart, mesh);
+    ubo_word_draw_end();
+    return r;
+}
+
+static int prepare_draw_in(VkExec *ex, int prim, int32_t count, int restart, int mesh) {
     pd_on = (rt_trace & RT_TRACE_DRAW) != 0;
     pd_oq = pd_on && (vk_exec_oq_state() & 1);
     if (pd_on) pd_t = plat_cycles(), pd_n++, pd_oq_n += (uint64_t)pd_oq;

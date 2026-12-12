@@ -118,7 +118,57 @@ static void ubo_ptr_log(void) {
 // submission: its inline updates, the uniform snapshot, else live memory. Texture and image handles that the shader reads
 // from such a block (Orbitals' Unreal programs: c[3][texture word] | c[3][sampler word], gfx.h handle2); 0 when the slot
 // is unbound or too short.
+// ORBITALS_HANDLE_MEMO (default 1; "ab"; check: read again and stop on a difference): inside one draw the words of a
+// uniform block cannot change (no op runs between fragment_sampled_variant and bind_resources), so the second read of a
+// texture handle word takes the first one's value. The owner's chapter 6 profile (12/12/2026, i7-4790K, 0.6.18):
+// ubo_word under fragment_sampled_variant 2,601 and under bind_resources 2,144 of 71,243 busy replay samples
+// (docs/ai-memory.md); Recompia (resolve_once) and LAS Recomp keep resolved texture inputs for the rest of the draw too.
+#define UW_N 64
+static _Thread_local struct { uint64_t addr; uint32_t word, epoch, v; } uw[UW_N];
+static _Thread_local uint32_t uw_epoch, uw_in_draw;
+_Thread_local uint64_t uw_stat[2];
+
+static int uw_mode(void) {
+    static int m = -1;
+    if (m < 0) {
+        const char *e = cfg_get("ORBITALS_HANDLE_MEMO");
+        m = e && !strcmp(e, "check") ? 3 : rt_knob("HANDLE_MEMO", "1");
+        if (m != 1) rt_log("vk_exec: uniform handle words read once a draw %s (ORBITALS_HANDLE_MEMO)",
+                           m == 3 ? "and checked against a second read" : m == 2 ? "in the B blocks" : "off");
+    }
+    return m;
+}
+
+void ubo_word_draw_begin(void) { uw_in_draw = 1, uw_epoch++; }
+void ubo_word_draw_end(void) { uw_in_draw = 0; }
+
+static uint32_t ubo_word_read(const VkExec *ex, int st, int cbuf_slot, uint32_t word);
+
 uint32_t ubo_word(const VkExec *ex, int st, int cbuf_slot, uint32_t word) {
+    if (!uw_in_draw || cbuf_slot < 3 || cbuf_slot - 3 >= 18) return ubo_word_read(ex, st, cbuf_slot, word);
+    int m = uw_mode();
+    if (!RT_KNOB_ON(m)) return ubo_word_read(ex, st, cbuf_slot, word);
+    const p_bind_buf *u = &ex->ubo[st][cbuf_slot - 3];
+    uint64_t a = u->addr + (uint64_t)word * 4;
+    uint32_t k = (uint32_t)((a >> 2) * 0x9E3779B1u >> 26) & (UW_N - 1);
+    uw_stat[0]++;
+    // keyed by the word's address and the block's size (a shorter rebinding reads 0 past its end)
+    if (u->addr && uw[k].epoch == uw_epoch && uw[k].addr == a && uw[k].word == (uint32_t)u->size) {
+        uw_stat[1]++;
+        if (m == 3) {
+            uint32_t v = ubo_word_read(ex, st, cbuf_slot, word);
+            if (v != uw[k].v)
+                rt_fatal("vk_exec: ORBITALS_HANDLE_MEMO=check: word %u of uniform slot %d reads %#x, the draw's first read %#x",
+                         word, cbuf_slot, v, uw[k].v);
+        }
+        return uw[k].v;
+    }
+    uint32_t v = ubo_word_read(ex, st, cbuf_slot, word);
+    if (u->addr) uw[k].addr = a, uw[k].word = (uint32_t)u->size, uw[k].epoch = uw_epoch, uw[k].v = v;
+    return v;
+}
+
+static uint32_t ubo_word_read(const VkExec *ex, int st, int cbuf_slot, uint32_t word) {
     if (cbuf_slot < 3 || cbuf_slot - 3 >= 18) return 0;
     const p_bind_buf *u = &ex->ubo[st][cbuf_slot - 3];
     uint64_t off = (uint64_t)word * 4;

@@ -158,6 +158,10 @@ int vk_exec_draw_timing(char *buf, int size, double us_per_tick) {
         if (pd_oq_n && k < size) k += snprintf(buf + k, (size_t)(size - k), ")");
     }
     if (pd_n && k < size)
+        k += snprintf(buf + k, (size_t)(size - k), "; uniform handle words per draw %.2f, %.2f from the draw's memo",
+                      (double)uw_stat[0] / (double)pd_n, (double)uw_stat[1] / (double)pd_n);
+    uw_stat[0] = uw_stat[1] = 0;
+    if (pd_n && k < size)
         k += snprintf(buf + k, (size_t)(size - k), "; textures per draw: memo hits %.2f (first in the submission %.2f), "
                       "misses %.2f (%.2f us each), not memoised %.2f; hit %.3f us, lock %.3f us per draw", td_stat[0] / (double)pd_n, td_stat[1] / (double)pd_n,
                       td_stat[2] / (double)pd_n, td_stat[2] ? (double)td_stat[4] / (double)td_stat[2] * us_per_tick : 0.0,
