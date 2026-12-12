@@ -3,14 +3,30 @@
 Read this before changing orbitals-together with an AI agent. The rules are those of [CONTRIBUTING.md](CONTRIBUTING.md);
 this file says how to work by them without wasting runs.
 
+## Shared workflow for all assistants
+
+1. Start by reading [the handoff](docs/ai-memory.md) and CONTRIBUTING.md. Check the actual branch, commit,
+   working tree and relevant folder README. Compare old notes with current code. Preserve other people's edits.
+   If a file or Git access is missing, say which one and work from the available evidence.
+2. Reply to the maintainer in French unless asked otherwise. State important assumptions and what would
+   prove success. Ask only when an unresolved choice materially changes the outcome. For complex work,
+   give a short plan with a check for each step.
+3. Search existing evidence, compare sources, then decide. A single assistant can do all three.
+   If collaboration is requested, separate evidence collection, independent review and integration.
+   Keep the smallest change that solves the task. Avoid unrelated cleanup and new dependencies.
+4. For bugs, capture the failing case first when feasible. Run the relevant checks below and compare
+   against the baseline. Record failed approaches too. A successful build alone cannot prove a gameplay fix.
+5. For lasting findings, update docs/ai-memory.md in the same change. Skip routine chats and duplicates.
+   With read-only access, return a ready-to-apply entry. Report changed files, checks run, what remains
+   unverified and the next useful test. Respect the user's publication scope for commits, pushes and releases.
+
 ## What this is
 
 A static recompilation of Orbitals (Switch 2) to x86-64, `orbitals-together`: the game's AArch64 code becomes C
 ([recomp/](recomp/README.md)), the runtime ([runtime/](runtime/README.md)) replaces the console (kernel, SDK by
 function name, NVN2 over Vulkan), and the game's SM86 shaders become SPIR-V offline ([sm86/](sm86/README.md)). Every
 folder has a README that names each file: read it before opening the code. The open work is in
-[docs/roadmap.md](docs/roadmap.md); the task in progress and the owner's way of working in
-[.github/copilot-instructions.md](.github/copilot-instructions.md); Orbitals' shaders in [docs/shaders.md](docs/shaders.md).
+[docs/roadmap.md](docs/roadmap.md); the shared handoff in [docs/ai-memory.md](docs/ai-memory.md); Orbitals' shaders in [docs/shaders.md](docs/shaders.md).
 
 ## Hard rules
 

@@ -199,6 +199,9 @@ own version, under the terms of the GPL-3.0.
 - **Suggest an improvement here**: open a pull request from your fork. Accepted improvements are tested on the
   development repository before they ship in a final version.
 
+- AI assistants share [AGENTS.md](AGENTS.md) + [docs/ai-memory.md](docs/ai-memory.md) (Codex, Kiro, ChatGPT).
+  Claude Code → [CLAUDE.md](CLAUDE.md) · Gemini CLI → [GEMINI.md](GEMINI.md) · Copilot → [.github/copilot-instructions.md](.github/copilot-instructions.md).
+
 ---
 
 ## License
