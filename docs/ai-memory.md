@@ -266,6 +266,19 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   entrées ratant), `bind_range` 6,8 % (`vk_mem_use` 5,0 %), `bind_vertex_buffers` 6,7 %, `vk_usnap_peek` 4,6 %,
   `ubo_info` 4,2 % (`vk_usnap_find`). Pas de point chaud unique : des coûts de 3 à 8 % chacun.
 
+### 12 décembre 2026 — `ORBITALS_SYNC_LATE` (attente une frame plus tôt) : écarté
+
+- Statut : **écarté** (une mesure). PR #97 (fermée), build `0.6.18-19-gab2c6a7`, i7-4790K + RTX 2060 Super,
+  chapitre 6 puis chapitre 10, `ORBITALS_AB=30`, `ORBITALS_SYNC_LATE=ab` (idée du GPU overlap de LAS Recomp).
+- Aucun gain : -0,4 à +2,2 ms sur les 3 fenêtres de part et d'autre de chaque bascule. Les attentes raccourcies
+  (18 000, presque toutes avant la fin de leur frame) ne changent rien : le débit du replay et du GPU limite déjà, une
+  frame d'avance de plus ne fait que remplir la file. `frame bound` n'a jamais attendu.
+- Artefact : le texte de quête perd des lettres pendant tout le run (« FOUILLER LA ZONE » affiché « OUILLER LA ONE »,
+  capture F9 au chapitre 10), sans doute le cache de glyphes réécrit par le jeu pendant que le GPU le lisait encore,
+  puis gardé tel quel.
+- Ne pas reprendre sans une copie à la soumission des données que le jeu réécrit (storage, uploads de texture), et
+  seulement si le replay cesse d'être la limite.
+
 ### 12 décembre 2026 — références Recompia (`2a82421`) pour le replay et les saccades
 
 - **Vérifié dans le code.** `resolve_once` mémorise la résolution de l'identifiant de texture et du
