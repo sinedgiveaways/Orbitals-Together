@@ -1110,9 +1110,9 @@ static void write_set(const VkPipeInfo *info, uint32_t s, VkDescriptorSet set, c
 // template reads directly (VkPipeInfo.tpl); write structs are filled only when a set has no template.
 // ORBITALS_TRACE=draw: bind_resources by stage (TSC ticks), printed with prepare_draw's stages.
 static _Thread_local uint64_t br_t;
-_Thread_local uint64_t br_tsc[BR_N];
+_Thread_local uint64_t br_tsc[BR_N], br_oq_tsc[BR_N];
 static _Thread_local int br_on;
-#define BR_MARK(i) do { if (br_on) { uint64_t t_ = plat_cycles(); br_tsc[i] += t_ - br_t; br_t = t_; } } while (0)
+#define BR_MARK(i) do { if (br_on) { uint64_t t_ = plat_cycles(); br_tsc[i] += t_ - br_t; if (pd_oq) br_oq_tsc[i] += t_ - br_t; br_t = t_; } } while (0)
 
 typedef struct { VkWriteDescriptorSet w[MAX_BINDINGS]; VkDescSlot d[MAX_DESC]; VkBufferView bv[MAX_DESC]; } DrawBRA;
 static _Thread_local DrawBRA *dtl_bra;

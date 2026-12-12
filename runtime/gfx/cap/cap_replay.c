@@ -286,7 +286,7 @@ int cap_replay_main(int argc, char **argv) {
             if (rt_trace & RT_TRACE_DRAW) {
                 static uint64_t tsc0, ns0;
                 uint64_t tsc = plat_cycles(), ns = plat_now_ns();
-                char tb[900];
+                char tb[1800];
                 if (tsc0 && vk_exec_draw_timing(tb, sizeof tb, (double)(ns - ns0) / 1e3 / (double)(tsc - tsc0)))
                     rt_log("cap: frame %llu: prepare_draw per draw, us:%s", (unsigned long long)(m.first_frame + presents), tb);
                 tsc0 = tsc, ns0 = ns;

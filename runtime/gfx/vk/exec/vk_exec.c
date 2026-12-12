@@ -413,7 +413,7 @@ void vk_exec_op_timing_log(void) {
     for (int i = 0; i < OPX_N; i++) ord[i] = i, all += op_tsc[i];
     for (int i = 1; i < OPX_N; i++)   // by time, a few dozen entries
         for (int j = i; j > 0 && op_tsc[ord[j]] > op_tsc[ord[j - 1]]; j--) { int x = ord[j]; ord[j] = ord[j - 1], ord[j - 1] = x; }
-    char buf[900];
+    char buf[1800];
     int k = 0;
     for (int i = 0; i < 10 && op_tsc[ord[i]] && span; i++)
         k += snprintf(buf + k, sizeof buf - (size_t)k, "%s %s %.1f%% (%.2f us x %llu)", i ? ";" : "", opx_name(ord[i]),

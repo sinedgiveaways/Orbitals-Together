@@ -95,6 +95,10 @@ static inline int bind_stats_on(void) {
 enum { PD_HEAD, PD_SHADER, PD_FEEDBACK, PD_PIPE, PD_STATE, PD_RES, PD_VB, PD_N };
 enum { BR_SIG, BR_C0, BR_UBO, BR_SSBO, BR_TEX, BR_CHECK, BR_SETS, BR_N };   // BR_C0: c0, compiler constants, support
 extern _Thread_local uint64_t pd_tsc[PD_N] DRAW_SHARED, pd_n DRAW_SHARED, br_tsc[BR_N] DRAW_SHARED;
+// The same for the draws recorded while samples-passed counting is on (the occlusion tests' boxes, vk_exec_xfer.c):
+// pd_oq is set by prepare_draw_ex for the draw being prepared.
+extern _Thread_local uint64_t pd_oq_tsc[PD_N] DRAW_SHARED, pd_oq_n DRAW_SHARED, br_oq_tsc[BR_N] DRAW_SHARED;
+extern _Thread_local int pd_oq DRAW_SHARED;
 extern _Thread_local uint64_t td_stat[7] DRAW_SHARED;   // ORBITALS_TRACE=perf: memo hits, of them first in the submission, misses, not memoised; miss TSC, hit TSC, texture lock TSC
 
 // The inline uniform updates of the submission being replayed, newest last (a ring of UPD_N). op_update_ub writes them
