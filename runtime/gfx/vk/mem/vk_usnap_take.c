@@ -1,4 +1,4 @@
-// ORBITALS_USNAP_AT_SUBMIT (default 0; "ab"): the uniform snapshot's bytes taken at the submit, on the game's thread, instead
+// ORBITALS_USNAP_AT_SUBMIT (default 1, 0 on Linux where ORBITALS_EARLY_READ waits; "ab"): the uniform snapshot's bytes taken at the submit, on the game's thread, instead
 // of where the replay starts recording the submission (vk_usnap.c). With the replay ~3 submits behind the game, the
 // game is already writing the next frame's per-object blocks when the snapshot reads them: an object drawn with
 // another's matrix for one frame, the flickering cacti and bushes (16 in 2 400 race frames
@@ -37,7 +37,9 @@ static int cmp_on = -1;
 static int mode(void) {
     static int m = -1;
     if (m < 0) {
-        m = rt_knob("USNAP_AT_SUBMIT", "0");
+        // On by default where submits no longer wait for their replay (Windows, ORBITALS_SUBMIT_CATCHUP, nvn_api_core.c):
+        // 12/12/2026, i7-4790K, chapters 6 and 10, no artefact without the wait with it on, about 20 ms a frame saved.
+        m = rt_knob("USNAP_AT_SUBMIT", mem_early_waits() ? "0" : "1");
         cmp_on = !m && cfg_get("ORBITALS_USNAP_CMP") && atoi(cfg_get("ORBITALS_USNAP_CMP")) > 0;
         if (cmp_on) m = 1, rt_log("vk_usnap: uniform ranges the game rewrites between its submit and the recording "
                                   "counted per frame (ORBITALS_USNAP_CMP)");
