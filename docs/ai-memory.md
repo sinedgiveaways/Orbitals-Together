@@ -283,6 +283,25 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   La valeur attendue n'avait pas encore été envoyée et le verrou de soumission était tenu dans
   `split: queue submit`. La partie a repris et s'est terminée par la fermeture de la fenêtre.
   Cette trace localise l'étape à examiner lors d'une nouvelle occurrence.
+### 12 décembre 2026 — LASRecomp v0.6.3 : résolution des textures et tests à froid
+
+- Statut : **vérifié dans le code**, gain Orbitals à mesurer. LASRecomp v0.6.3 `36af228`, Orbitals `d237b71`.
+  LASRecomp (NVN1) fournit déjà à Orbitals le modèle du thread d'enregistrement Vulkan et plusieurs briques
+  (swapchain, formats, ASTC, WriteWatch). Les chemins de traduction NVN1 et SM86/NVN2 diffèrent.
+- [LAS conserve les descripteurs fragment déjà résolus](https://github.com/peiikai/LASRecomp/blob/36af2283e85cbe3d91d4569f0691882db5460fc8/runtime/nvn/vulkan/exec.c#L5862-L5902)
+  pour la suite du draw. Dans Orbitals, commencer par partager le handle lu par `fragment_sampled_variant` et
+  `bind_resources` pour la même ressource fragment pendant le même draw. Garder la résolution de la vue finale
+  et les barrières là où elles sont, puis vérifier les handles dans un replay du chapitre 6 et comparer les images
+  et le temps actif du replay. Le cache de sets de LAS utilise des offsets UBO dynamiques, déjà essayés chez nous
+  avec `ORBITALS_DRAW_CACHE` (régression dans cette scène).
+- [LAS #993](https://github.com/peiikai/LASRecomp/pull/993) distingue cache pilote froid/chaud et préwarm applicatif
+  actif/inactif. Sur leur RTX 3080 Ti, liste préparée, la bibliothèque de pipelines n'a rien gagné (2 misses,
+  200 contre 205 ms à froid). Leur test change une constante de spécialisation inutilisée pour forcer un miss
+  pilote, à vérifier par pilote. Pour un futur test du préwarm compute Orbitals, utiliser des caches de test isolés
+  et relever par pipeline la durée de construction et l'attente du premier dispatch. Les temps de LAS ne sont
+  pas des mesures d'Orbitals.
+- La v0.6.3 de LAS corrige un crash lié à une vue de texture de secours évincée de son cache. Le chemin équivalent
+  dans `vk_exec_view.c` crée ses vues de secours dédiées. Ce correctif LAS ne s'applique pas à ce chemin.
 
 ### 12 décembre 2026 — 0.6.17 : pipelines propres, anneau d'occlusion, capture de la tache manquée
 
