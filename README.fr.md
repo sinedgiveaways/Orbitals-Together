@@ -30,6 +30,7 @@ peut le forker pour l'améliorer (voir la partie 8). Le développement quotidien
 6. [Partie en ligne dans un navigateur](#6-partie-en-ligne-dans-un-navigateur)
 7. [En cas de problème](#7-en-cas-de-problème)
 8. [Forker et améliorer le projet](#8-forker-et-améliorer-le-projet)
+9. [Notes de version](#9-notes-de-version)
 
 ---
 
@@ -207,6 +208,54 @@ version, dans le respect de la licence GPL-3.0.
 
 - Les assistants IA partagent [AGENTS.md](AGENTS.md) + [docs/ai-memory.md](docs/ai-memory.md) (Codex, Kiro, ChatGPT).
   Claude Code → [CLAUDE.md](CLAUDE.md) · Gemini CLI → [GEMINI.md](GEMINI.md) · Copilot → [.github/copilot-instructions.md](.github/copilot-instructions.md).
+
+---
+
+## 9. Notes de version
+
+Ce que chaque version a ajouté ou corrigé, de la plus récente à la plus ancienne. Les notes complètes, avec ce qui a
+été testé et les problèmes connus, sont dans [CHANGELOG.md](CHANGELOG.md) (en anglais).
+
+- **0.6.17** (12/12/2026) : corrections pour les **cartes graphiques AMD** : le premier niveau ne reste plus bloqué
+  sur un écran noir pendant son chargement, et le jeu ne s'arrête plus au bout de deux minutes en passant en écran
+  partagé.
+- **0.6.16** (10/12/2026) : prise en charge de l'**ultrawide**. Avec **Ultrawide FOV** activé (F1 > Écran), une fenêtre
+  21:9 ou plus large montre plus du niveau sur les côtés au lieu de bandes noires, écran partagé compris. La liste des
+  tailles de fenêtre propose 2560x1080, 3440x1440 et 3840x1600.
+- **0.6.15** (09/12/2026) : corrections de textures fausses aux chapitres 6 et 10. Chaque draw est rejoué plus vite.
+  Nouveau **mode diagnostic** (F1 > Avancé > Diagnostic) avec les captures F9, Maj+F9 et F7 pour les rapports de bug.
+- **0.6.14** (08/12/2026) : l'installation écrit la liste des chapitres de l'onglet **Niveau** du menu F1.
+- **0.6.13** (08/12/2026) : 2 791 shaders deviennent du code structuré et 4 de plus sont traduits. Nouvel onglet
+  **Niveau** dans le menu F1, pour charger le début de n'importe quel chapitre.
+- **0.6.12** (08/12/2026) : 17 shaders de plus traduits.
+- **0.6.11** (07/12/2026) : 35 shaders de plus traduits. La pause de chargement de la première minute est plus courte
+  (d'environ 1,6 s à 1,35 s).
+- **0.6.10** (07/12/2026) : 155 shaders de plus traduits. L'écran de démarrage indique combien il en reste.
+- **0.6.9** (06/12/2026) : quand la manette du joueur 1 est débranchée, celle du joueur 2 devient celle du joueur 1. Les
+  adresses qui permettent de rejoindre une partie dans le navigateur ne sont plus écrites dans le log ni dans le zip de
+  diagnostic.
+- **0.6.8** (06/12/2026) : une partie locale avec moins de manettes que de joueurs peut continuer dans le navigateur d'un
+  ami. Nouveau bouton **Fichiers du jeu > Créer un zip de diagnostic** sur l'écran de démarrage.
+- **0.6.7** (05/12/2026) : un dossier dont l'installation s'est arrêtée n'est plus pris pour un dossier prêt, et un
+  fichier vide du cache de shaders est reconstruit.
+- **0.6.6** (05/12/2026) : installation facile dans [RecompLauncher](https://recomplauncher.com) : le launcher installe
+  le jeu et le lance.
+- **0.6.5** (05/12/2026) : prise en charge de RecompLauncher.
+- **0.6.4** (04/12/2026) : plus de plantage quand le jeu est fermé juste après son démarrage.
+- **0.6.3** (04/12/2026) : le test de profondeur bornée demandé par le jeu est appliqué, et les données des particules
+  sont lues correctement.
+- **0.6.2** (04/12/2026) : l'installation n'annonce plus le jeu prêt quand des shaders manquent.
+- **0.6.1** (04/12/2026) : corrections du miroir VRAM et de l'étape des shaders de l'installation.
+- **0.6.0** (04/12/2026) : plus de taches sur les astéroïdes, plus de défauts de chargement sur les autres textures, et
+  plus de triangles qui sortent des personnages pendant une image.
+- **0.5.0** (29/11/2026) : corrections pour la mission « Fouiller le vaisseau abandonné » et un plantage. La vue du
+  tireur ne devient plus jaune, et le champ d'astéroïdes n'a plus de traînées multicolores. Nouvelle option pour passer
+  les logos de démarrage (F1 > Menu).
+- **0.4.0** (28/11/2026) : **partie en ligne dans un navigateur** : un ami joue le joueur 2 depuis son navigateur, avec
+  une manette, un clavier ou l'écran tactile.
+- **0.3.0** (27/11/2026) : première version publique. Orbitals Deluxe Edition 1.0.5 tourne du démarrage jusqu'à ses
+  niveaux en écran partagé à 30 fps, avec deux manettes locales ou un ami par Steam Remote Play Together. Les 20 langues
+  du menu.
 
 ---
 

@@ -30,6 +30,7 @@ make it better (see part 8). Day-to-day development and test builds happen on
 6. [Online play in a browser](#6-online-play-in-a-browser)
 7. [If something goes wrong](#7-if-something-goes-wrong)
 8. [Fork and improve the project](#8-fork-and-improve-the-project)
+9. [Patch notes](#9-patch-notes)
 
 ---
 
@@ -201,6 +202,50 @@ own version, under the terms of the GPL-3.0.
 
 - AI assistants share [AGENTS.md](AGENTS.md) + [docs/ai-memory.md](docs/ai-memory.md) (Codex, Kiro, ChatGPT).
   Claude Code → [CLAUDE.md](CLAUDE.md) · Gemini CLI → [GEMINI.md](GEMINI.md) · Copilot → [.github/copilot-instructions.md](.github/copilot-instructions.md).
+
+---
+
+## 9. Patch notes
+
+What each version added or fixed, newest first. The full notes, with what was tested and the known issues, are in
+[CHANGELOG.md](CHANGELOG.md).
+
+- **0.6.17** (12/12/2026): fixes for **AMD graphics cards**: the first level no longer hangs on a black screen while
+  it loads, and the game no longer stops after two minutes when it enters split screen.
+- **0.6.16** (10/12/2026): **Ultrawide** support. With **Ultrawide FOV** on (F1 > Screen), a 21:9 or wider window shows
+  more of the level on the sides instead of black bars, split screen included. The window size list offers 2560x1080,
+  3440x1440 and 3840x1600.
+- **0.6.15** (09/12/2026): fixes for wrong textures in chapters 6 and 10. Each draw is replayed faster. New
+  **diagnostic mode** (F1 > Advanced > Diagnostics) with F9, Shift+F9 and F7 captures for bug reports.
+- **0.6.14** (08/12/2026): the setup writes the chapter list of the F1 menu's **Level** tab.
+- **0.6.13** (08/12/2026): 2 791 shaders become structured code and 4 more are translated. New **Level** tab in the F1
+  menu, to load the start of any chapter.
+- **0.6.12** (08/12/2026): 17 more shaders translated.
+- **0.6.11** (07/12/2026): 35 more shaders translated. The load pause of the first minute is shorter (about 1.6 s down
+  to 1.35 s).
+- **0.6.10** (07/12/2026): 155 more shaders translated. The start screen shows how many are left.
+- **0.6.9** (06/12/2026): when player 1's controller is unplugged, player 2's becomes player 1's. The addresses that let
+  someone join a browser game are no longer written to the log or the diagnostic zip.
+- **0.6.8** (06/12/2026): Local Play with fewer controllers than players can continue in a friend's browser. New
+  **Game files > Make a diagnostic zip** on the start screen.
+- **0.6.7** (05/12/2026): a folder whose setup stopped is no longer taken for a ready one, and an empty shader cache file
+  is rebuilt.
+- **0.6.6** (05/12/2026): Easy Setup in [RecompLauncher](https://recomplauncher.com): the launcher sets the game up and
+  starts it.
+- **0.6.5** (05/12/2026): RecompLauncher support.
+- **0.6.4** (04/12/2026): no more crash when the game is closed right after it starts.
+- **0.6.3** (04/12/2026): the depth-bounds test the game asks for is applied, and particle data is read correctly.
+- **0.6.2** (04/12/2026): the setup no longer reports the game ready when shaders are missing.
+- **0.6.1** (04/12/2026): fixes to the VRAM mirror and to the setup's shader step.
+- **0.6.0** (04/12/2026): no more stains on the asteroids, no more streaming glitches on other textures, and no more
+  triangles sticking out of the characters for one frame.
+- **0.5.0** (29/11/2026): fixes for the mission "Fouiller le vaisseau abandonné" and a crash. The gunner's view no longer
+  turns yellow, and the asteroid field no longer shows multicolour streaks. New option to skip the startup logos (F1 >
+  Menu).
+- **0.4.0** (28/11/2026): **Online Play in a browser**: a friend plays player 2 from their browser, with a gamepad, a
+  keyboard or touch controls.
+- **0.3.0** (27/11/2026): first public build. Orbitals Deluxe Edition 1.0.5 runs from boot to its levels in split screen
+  at 30 fps, with two local controllers or a friend over Steam Remote Play Together. All 20 menu languages.
 
 ---
 
