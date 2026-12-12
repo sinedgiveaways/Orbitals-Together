@@ -595,6 +595,30 @@ static int fence_early(const GfxBackend *b) {
     return on;
 }
 
+// ORBITALS_SYNC_LATE (a measurement, default 0; "ab"): a blocking wait for a fence of the frame presented last returns
+// once the frame before it is done, as LAS Recomp's GPU overlap does (runtime/nvn/vulkan/exec.c, LARECOMP_GPU_OVERLAP;
+// MIT, Copyright (c) 2026 Peiikai; the idea only, the code is ours): the game builds frame N+1 while the replay records
+// and the GPU draws frame N. The owner's chapter 6 runs (12/12/2026, i7-4790K, 0.6.18): 445 of 600 blocking waits were
+// on the frame presented last, and its recording (~60 ms) and GPU work (~38 ms) came one after the other. What the game
+// then reads or rewrites before that frame is done is the risk: GPU results a frame late, and buffers the GPU still
+// reads (the uniform blocks are copied at the submit, ORBITALS_USNAP_AT_SUBMIT; storage buffers are not).
+static uint64_t sl_waits, sl_early;
+
+static uint64_t sync_late_target(uint64_t fence) {
+    static int mode = -1;
+    if (mode < 0) {
+        mode = rt_knob("SYNC_LATE", "0");
+        if (mode) rt_log("nvn: waits for the frame presented last end with the frame before it%s (ORBITALS_SYNC_LATE, a measurement)",
+                         mode == 2 ? " in the B blocks" : "");
+    }
+    if (!RT_KNOB_ON(mode)) return 0;
+    uint32_t at = __atomic_load_n(&present_at, __ATOMIC_RELAXED);
+    if (at < 3) return 0;
+    uint64_t last = __atomic_load_n(&present_fence[(at - 1) % 4], __ATOMIC_RELAXED),
+             before = __atomic_load_n(&present_fence[(at - 2) % 4], __ATOMIC_RELAXED);
+    return fence <= last && fence > before ? before : 0;   // only a fence of the frame presented last
+}
+
 NVN_API(nvnSyncWait) {
     const sync_t *s = arg_p(c, 0);
     uint64_t timeout = arg_x(c, 1);
@@ -619,6 +643,24 @@ NVN_API(nvnSyncWait) {
     if (poll) poll_note();
     if (b->fence_done() >= s->fence) { b->cpu_synced(s->fence); ret_x(c, NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED); return; }
     if (poll && poll_wait(s->fence)) { b->cpu_synced(s->fence); ret_x(c, NVN_SYNC_WAIT_RESULT_CONDITION_SATISFIED); return; }
+    uint64_t late = poll ? 0 : sync_late_target(s->fence);
+    if (late) {
+        int done_late;
+        {
+            NVN_BLOCKING();
+            done_late = b->fence_wait(late, timeout);
+        }
+        uint64_t n = __atomic_add_fetch(&sl_waits, 1, __ATOMIC_RELAXED);
+        if (done_late && b->fence_done() < s->fence) __atomic_fetch_add(&sl_early, 1, __ATOMIC_RELAXED);
+        if (n % 1800 == 0)
+            rt_log("nvn: ORBITALS_SYNC_LATE: %llu waits for the frame presented last, %llu of them returned before it was done",
+                   (unsigned long long)n, (unsigned long long)__atomic_load_n(&sl_early, __ATOMIC_RELAXED));
+        if (done_late) {
+            b->cpu_synced(late);
+            ret_x(c, NVN_SYNC_WAIT_RESULT_CONDITION_SATISFIED);
+            return;
+        }
+    }
     int ok;
     uint64_t t0 = (rt_trace & RT_TRACE_PERF) ? kern_now_ns() : 0, iss0 = t0 ? b->fence_queued() : 0;
     {
