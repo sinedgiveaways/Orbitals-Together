@@ -142,6 +142,21 @@ int vk_exec_draw_timing(char *buf, int size, double us_per_tick) {
         k += snprintf(buf + k, (size_t)(size - k), "%s %s %.2f", i ? "," : "", name[i], (double)pd_tsc[i] / (double)pd_n * us_per_tick);
     for (int i = 0; i < BR_N && pd_n && k < size; i++)
         k += snprintf(buf + k, (size_t)(size - k), "%s %s %.2f", i ? "," : "; resources:", brn[i], (double)br_tsc[i] / (double)pd_n * us_per_tick);
+    // the occlusion tests' draws apart: how many, and what each costs by stage (#25 follow-up, 12/12/2026: in chapter 6
+    // about 7,700 samples-passed reports a frame on the i7-4790K, the replay's recording the frame's critical path)
+    if (pd_n && k < size) {
+        uint64_t all = 0, oq = 0;
+        for (int i = 0; i < PD_N; i++) all += pd_tsc[i], oq += pd_oq_tsc[i];
+        k += snprintf(buf + k, (size_t)(size - k), "; occlusion-test draws %.1f %% of the draws, %.1f %% of the time",
+                      100.0 * (double)pd_oq_n / (double)pd_n, all ? 100.0 * (double)oq / (double)all : 0.0);
+        for (int i = 0; i < PD_N && pd_oq_n && k < size; i++)
+            k += snprintf(buf + k, (size_t)(size - k), "%s %s %.2f", i ? "," : " (each:", name[i],
+                          (double)pd_oq_tsc[i] / (double)pd_oq_n * us_per_tick);
+        for (int i = 0; i < BR_N && pd_oq_n && k < size; i++)
+            k += snprintf(buf + k, (size_t)(size - k), "%s %s %.2f", i ? "," : "; resources:", brn[i],
+                          (double)br_oq_tsc[i] / (double)pd_oq_n * us_per_tick);
+        if (pd_oq_n && k < size) k += snprintf(buf + k, (size_t)(size - k), ")");
+    }
     if (pd_n && k < size)
         k += snprintf(buf + k, (size_t)(size - k), "; textures per draw: memo hits %.2f (first in the submission %.2f), "
                       "misses %.2f (%.2f us each), not memoised %.2f; hit %.3f us, lock %.3f us per draw", td_stat[0] / (double)pd_n, td_stat[1] / (double)pd_n,
@@ -150,5 +165,6 @@ int vk_exec_draw_timing(char *buf, int size, double us_per_tick) {
                       (double)td_stat[6] / (double)pd_n * us_per_tick);
     memset(td_stat, 0, sizeof td_stat);
     memset(pd_tsc, 0, sizeof pd_tsc), memset(br_tsc, 0, sizeof br_tsc), pd_n = 0;
+    memset(pd_oq_tsc, 0, sizeof pd_oq_tsc), memset(br_oq_tsc, 0, sizeof br_oq_tsc), pd_oq_n = 0;
     return k;
 }
