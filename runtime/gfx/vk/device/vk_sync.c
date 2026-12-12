@@ -720,9 +720,15 @@ int vk_sync_fence_wait(uint64_t value, uint64_t timeout_ns) {
 // reached by the GPU, released to waiters) and what the submission side was doing, to tell a GPU that has not finished
 // from a submission held up (by the driver, a callback or the replay). The first 20, then one in 50.
 static void stall_log(uint64_t value, uint64_t waited_ns, uint64_t res, uint64_t iss, uint64_t dn) {
-    static unsigned n;
-    unsigned k = __atomic_add_fetch(&n, 1, __ATOMIC_RELAXED);
-    if (k > 20 && k % 50) return;
+    // The limit counts per stall: a wait that ends 5 s or more after the previous one starts a new stall, which gets
+    // its first 20 lines again. One run-wide count let a Shift+F9 dump's 33 s wait use all 20, and the 2-minute freeze
+    // after it logged nothing (12/12/2026, owner's i7-4790K run).
+    static unsigned n, in_stall;
+    static int64_t last_ns;
+    int64_t t = (int64_t)kern_now_ns(), prev = __atomic_exchange_n(&last_ns, t, __ATOMIC_RELAXED);
+    if (!prev || t - prev - (int64_t)waited_ns >= 5000000000ll) __atomic_store_n(&in_stall, 0, __ATOMIC_RELAXED);
+    unsigned k = __atomic_add_fetch(&n, 1, __ATOMIC_RELAXED), j = __atomic_add_fetch(&in_stall, 1, __ATOMIC_RELAXED);
+    if (j > 20 && j % 50) return;
     VkCtx *c = vk_ctx();
     uint64_t gpu = 0;
     vkGetSemaphoreCounterValue(c->device, c->timeline, &gpu);
