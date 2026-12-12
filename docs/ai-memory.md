@@ -35,6 +35,36 @@ La [roadmap](roadmap.md), §6.9.1–2, écarte les onze premières candidates et
 ainsi que le patch proposé. Avant de reprendre cette recherche, vérifier le patch réellement appliqué
 et comparer le cadrage de la même scène en 16:9 et au format cible.
 
+### 10 décembre 2026 — audit du corpus de shaders v0.6.15 (`2c42757`)
+
+- **Reproduit hors jeu.** Les 23 395 modules du cache passent `spirv-val --target-env vulkan1.3`. La
+  retraduction de 110 programmes confirme 38 anciens refus désormais compilables, 38 refus inchangés
+  (36 identifiants de texture et 2 accès globaux sans buffer résolu), et 34 compute déjà compilés.
+  Ce bilan décrit le cache v0.6.15 et doit être recalculé après les changements de traduction.
+- Les 34 compute ont une clé différente dans le dump brut. [L'extracteur IoStore](../tools/shaders/iostore.py)
+  prend une instruction de type apparent 14 pour un en-tête après un NOP, alors que le
+  [runtime](../runtime/gfx/nvn/procs/nvn2.c) accepte les types 1 à 5. Les 34 modules sont présents sous
+  la clé du runtime. Pour un futur correctif de l'extracteur, vérifier l'égalité des clés sur le corpus
+  et l'absence de nouvelles collisions.
+- Les paires `.ctl` et `.code` contiennent les 354 blocs `c[1]` complets. Le
+  [traducteur](../tools/shaders/translate.py) lit le bloc dans le `.code` quand aucun fichier `.c1`
+  séparé n'est fourni. C'est suffisant pour rejouer hors jeu les cas de tables de saut de ce corpus.
+
+### 11 décembre 2026 — comparaison de Starfall v0.1.4 et Orbitals Together v0.6.16
+
+- **Correspondances vérifiées hors jeu.** Sur les 447 entrées graphiques et 102 entrées compute ajoutées
+  au catalogue de Starfall, tous les shaders correspondent à des SPIR-V de notre cache v0.6.15 pour
+  431 entrées graphiques et 102 compute. L'état Vulkan reste à convertir et à vérifier. Notre
+  préchauffage au démarrage couvre les pipelines graphiques. Mesurer le temps de démarrage et les pics
+  de temps d'image à la première visite avant de conclure à un gain.
+  [Catalogue Starfall](https://github.com/asomimlrxd/Starfall/tree/v0.1.4/tools/nxshader/pipeline_seeds)
+  · [Préchauffage Orbitals](../runtime/gfx/vk/pipe/vk_pipe_keys.c)
+- **Piste pour les artefacts AMD Windows.** Le cache v0.6.15 contient 3 886 shaders fragment qui utilisent
+  `OpGroupNonUniformShuffle`. Starfall reprend de Liftoff les opérations par quads 2×2 pour les lectures
+  dans le même quad. Le test Liftoff sur RX 6750 XT a fait disparaître les lignes claires et les points
+  parasites. L'effet sur notre rendu reste à vérifier par un A/B sur AMD avec le même cache SPIR-V.
+  [Test Liftoff](https://github.com/Dimi-Sama/OrbitalsPCRecomp/issues/49#issuecomment-7522478900)
+
 ### 11-12 décembre 2026 — AMD, abandon à l'entrée de l'écran partagé, issues #25 et #67
 
 - Statut : **vérifié** (Samro2364, i5-10400, pilote AMD 26.11.2, build `0.6.16-10-g902da2f`), publié en 0.6.17.
