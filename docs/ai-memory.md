@@ -240,6 +240,20 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   2,0 % : la gestion de l'occlusion elle-même est bon marché.
 - Prochain pas : l'étape « textures » de `bind_resources` et `fragment_sampled_variant` pour les draws ordinaires.
 
+#### Recoupement du profil et du dernier diagnostic v0.6.18
+
+- **Reproduit hors jeu** avec les symboles de l'exécutable Windows v0.6.18. Sur 71 243 échantillons de pile
+  actifs du replay, `ubo_word` apparaît dans 2 601 échantillons sous `fragment_sampled_variant` et 2 144 sous
+  `bind_resources`. Le code résout le handle de texture dans les deux étapes. Une piste à mesurer est de
+  réutiliser le handle résolu pendant le même draw, avec les vérifications de ressource actuelles. Éviter
+  un mémo par programme seul car les uniforms peuvent changer le handle entre deux draws.
+  [Sélection de la variante](../runtime/gfx/vk/exec/vk_exec_draw.c)
+  · [Écriture des descripteurs](../runtime/gfx/vk/exec/vk_exec_bind.c)
+- Le diagnostic de 18 h 00 (`0.6.18-3-gf419aaa`) relève une attente de fence de 1 001 ms à f1414.
+  La valeur attendue n'avait pas encore été envoyée et le verrou de soumission était tenu dans
+  `split: queue submit`. La partie a repris et s'est terminée par la fermeture de la fenêtre.
+  Cette trace localise l'étape à examiner lors d'une nouvelle occurrence.
+
 ### 12 décembre 2026 — 0.6.17 : pipelines propres, anneau d'occlusion, capture de la tache manquée
 
 - Statut : **vérifié** pour les pipelines ; **hypothèse** pour l'occlusion ; **capture manquée** pour la tache. Deux
