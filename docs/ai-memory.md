@@ -209,6 +209,23 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 - Aucune ligne `fence wait … gave up`, aucun plantage, aucune copie à la soumission rejetée.
 - Reste : l'enregistrement du replay (~22-30 ms) est la prochaine limite sur les petits CPU.
 
+### 12 décembre 2026 — profil du replay, chapitre 6 lourd, 0.6.18 (i7-4790K)
+
+- Statut : **reproduit** (un profil). 0.6.18, i7-4790K + RTX 2060 Super, 3840x2160, chapitre 6 presque immobile,
+  8-9 fps (114 ms par frame), GPU 38 ms. `ORBITALS_PROFILE` + `ORBITALS_PROFILE_REPLAY=1`, 152 833 échantillons ;
+  l'exécutable de la release garde ses symboles (`llvm-nm` sur `orbitals-together.exe`, base 0x140000000).
+- Le jeu attend la fin de la frame précédente (`blocking SyncWaits` : 445 sur 600 sur « last presented ») ; le
+  replay en enregistre environ 60 ms par frame (`recording 637 ms per s`), puis le GPU finit : le chemin critique est
+  l'enregistrement, puis la queue GPU.
+- Thread de replay : ~49 % du temps en attente de travail (`plat_cond_wait_ns` dans `replay_main`). Du temps actif :
+  `prepare_draw_ex` 68 %, dont `bind_resources` 44 % (lui-même 10,5 %, `bind_range` 6,8 %, `ubo_info`/`ubo_ptr`/
+  `ubo_word` ~11 %, `alloc_set` 2,6 %, pilote 2,7 %), `fragment_sampled_variant` 7,7 %, `bind_vertex_buffers` 6,7 %.
+- Environ 68 000 rapports d'occlusion par seconde (~7 700 par frame à 8,8 fps) : les boîtes de test d'occlusion sont
+  sans doute une grosse part des draws. `ORBITALS_REPLAY_PAR` garde en série les soumissions avec compteurs
+  samples-passed (`vk_exec_par.c`), donc il ne s'applique pas à ces scènes.
+- Écarté : `ORBITALS_SPLIT_US` 2000 contre 500 (une mesure, peu de soumissions dépassent 64 draws, effet non mesurable).
+- Prochain pas : réduire le coût par draw de `bind_resources`, en premier pour les draws de test d'occlusion.
+
 ### 12 décembre 2026 — 0.6.17 : pipelines propres, anneau d'occlusion, capture de la tache manquée
 
 - Statut : **vérifié** pour les pipelines ; **hypothèse** pour l'occlusion ; **capture manquée** pour la tache. Deux
