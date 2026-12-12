@@ -122,6 +122,25 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   en construction au lieu de construire en ligne, sans skip) retirerait même cette frame du chemin de soumission.
   Sans urgence ; mesurer le coût au boot si fait.
 
+### 12 décembre 2026 — 0.6.17 : anneau d'occlusion saturé mesuré ; tache du chapitre 12, capture non déclenchée
+
+- Statut : **hypothèse renforcée** pour l'occlusion ; **capture manquée** pour la tache. Deux diagnostics du
+  mainteneur (`orbitals-diagnostic-20261212-131701.zip`, i7-4790K ; `-132705.zip`, i7-13700KF), tous deux 0.6.17.
+- 4790K (moyenne 11,0 fps sur les 600 dernières frames) : aucun stall pipeline (`pipe_waited 0`,
+  `oneshot_waited 0` partout, préwarm 743 pipelines en 735 ms) — la famille #25/#67 est propre sur 0.6.17.
+  L'anneau d'occlusion (`OQ_N 4096`, `vk_exec_xfer.c:161`) sature dans le segment lourd : environ 26 000 rapports/s
+  dont 97 % lus à zéro, jusqu'à **256 554 draws non comptés en 10 s** (`orbitals.log:2241`), pendant les frames à
+  160 ms (13 600-16 200 draws, 338-649 passes). La moyenne reste aussi tirée par le replay (77-124 ms par frame
+  sur ce CPU). Le pic de 2502 ms (frame 1017) est un stream-in côté jeu (41 textures nouvelles, ~97 ms imputés
+  seulement), comme le pic de 1298 ms du 8/12.
+- Prochain test FPS : A/B (`ORBITALS_AB`) avec l'anneau élargi — `OQ_N` est une constante, il faut un build dédié
+  ou en faire un réglage ; mesurer la même portion (frames ~3900-4600) et le taux de « draws uncounted ».
+- 13700KF (2160p, 30 fps, sain) : le setup de la tache était le bon (`capture_fs = f20a4a9373658c9c`,
+  `ORBITALS_DUMP_DRAWS`, `test_chapter = CheckPoint_MusicHulk`) mais aucune capture n'a tiré — aucune ligne de
+  dump de passes (Ctrl+F9) ni de frame (F9) dans le log ; `captures/` ne contient que deux flight dumps
+  automatiques de pics. Refaire : arriver face à la tache (plafond du vaisseau, vue gauche), Ctrl+F9 pour les
+  passes du fs et F9 pour la frame, une fois avec la tache et une fois propre.
+
 ### 10 décembre 2026 — chapitre 12, tache claire au plafond du vaisseau (vue gauche)
 
 - Statut : **hypothèse**. RTX 4080, 0.6.15, dumps Maj+F9 d'une frame boguée et d'une frame propre.
