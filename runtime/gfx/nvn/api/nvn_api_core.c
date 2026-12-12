@@ -819,7 +819,7 @@ NVN_API(nvnQueueSubmitCommands) {
         nvn_sub_sync[i]->fence = f;
         __atomic_store_n(&nvn_sub_sync[i]->fenced, 1, __ATOMIC_RELEASE);
     }
-    // ORBITALS_SUBMIT_CATCHUP (default rec, 0 when ORBITALS_EARLY_READ waits: Linux; 1 the full wait; "ab", "report"): with 1 the submit returns once its replay and GPU work are done, as on the console,
+    // ORBITALS_SUBMIT_CATCHUP (default 0 with ORBITALS_USNAP_AT_SUBMIT, rec without it; 0 on Linux; 1 the full wait; "ab", "report"): with 1 the submit returns once its replay and GPU work are done, as on the console,
     // where the GPU runs a submit right after it and what it writes (timestamps the game decides what to draw with,
     // among others) is there when the CPU reads it. With the replay ~3 submits behind, trees and cacti flickered dark for
     // one frame (lf9: 1 such frame with it, ~32 without in the same stretch). It costs ~6 ms a frame (37 against 31 in
@@ -854,13 +854,18 @@ NVN_API(nvnQueueSubmitCommands) {
     }
     if (catchup < 0) {
         const char *e = cfg_get("ORBITALS_SUBMIT_CATCHUP");
-        // rec is the default where the full wait is (12/12/2026, i7-4790K, chapters 6 and 10: 77.7 against 83.0 ms a
-        // frame, median 71.8 against 82.0, and no artefact the owner saw); =1 is the full wait.
-        if ((!e || !*e) && !mem_early_waits()) e = "rec";
+        // Default where the full wait was (Windows): no wait, the uniform blocks being copied at the submit
+        // (ORBITALS_USNAP_AT_SUBMIT, on by default there, vk_usnap_take.c). 12/12/2026, i7-4790K + RTX 2060 Super,
+        // chapters 6 and 10, the 3 windows on each side of each A/B switch: about 20 ms a frame less than the full wait
+        // (rec: 10-12 ms), no artefact seen. With USNAP_AT_SUBMIT turned off, rec instead: without either, the coloured
+        // blocks of 09/12 came back. =1 is the full wait.
+        const char *ua = cfg_get("ORBITALS_USNAP_AT_SUBMIT");
+        int at_submit = !ua || !*ua ? 1 : strcmp(ua, "0") && strcmp(ua, "ab");
+        if ((!e || !*e) && !mem_early_waits()) e = at_submit ? "0" : "rec";
         only_reports = !e ? 0 : !strcmp(e, "report") ? 1 : !strcmp(e, "report-ab") ? 2 : !strcmp(e, "rec") ? 3
                      : !strcmp(e, "rec-ab") ? 4 : 0;
         if (only_reports >= 3 && !gfx_backend()->fence_wait_issued) only_reports = 0;
-        catchup = only_reports ? 1 : rt_knob("SUBMIT_CATCHUP", mem_early_waits() ? "0" : "1");
+        catchup = only_reports ? 1 : e && !strcmp(e, "0") ? 0 : rt_knob("SUBMIT_CATCHUP", mem_early_waits() ? "0" : "1");
         rt_log("nvn: submits wait for their replay and GPU work%s (ORBITALS_SUBMIT_CATCHUP)",
                !catchup ? ": off" : catchup == 2 ? " in the B blocks" : only_reports == 1 ? " when they report samples passed"
                : only_reports == 2 ? " in the B blocks, only when they report samples passed in the A blocks"
