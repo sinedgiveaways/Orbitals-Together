@@ -314,6 +314,13 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 - 0.6.19 (#103) remet `rec` par défaut et publie #101 (shuffles quad des fragment shaders, pour les points blancs
   AMD). Run de contrôle RTX 4080 : 30 fps, rien de vu.
 - Prochain pas : copier à la soumission les storage buffers écrits par le CPU, puis repasser `SUBMIT_CATCHUP=0`.
+- Correction du 13/12 (lecture du code, Kiro) : le replay ne lit pas les storage buffers sur le CPU. Un SSBO aligné est
+  lié directement au pool ; seul un SSBO non aligné passe par une copie (`bind_range`, scratch). En mode `import`
+  (Samro2364), le GPU lit la mémoire du jeu à l'exécution. En mode `mirror` (défaut auto sur GPU dédié, le vieux PC
+  du mainteneur), `mirror_sync` choisit à l'enregistrement les pages écrites par le CPU, puis une copie GPU les lit
+  dans la mémoire du jeu quand le prologue s'exécute. Dans les deux cas la fenêtre de course va jusqu'à l'exécution
+  GPU, aussi avec `rec` ; sans attente, elle s'allonge. La copie « à la soumission » viserait donc les pages des
+  miroirs, pas les bindings SSBO. Mesure : `ORBITALS_MIRROR_RACE=1` (#108).
 
 ### 12 décembre 2026 — `ORBITALS_SYNC_LATE` (attente une frame plus tôt) : écarté
 
