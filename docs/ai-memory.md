@@ -392,6 +392,13 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   de la vue du canonnier vers le centre, et un trait cyan horizontal à droite du centre, à mi-hauteur. Bug de rendu
   à part, présent sans `REPLAY_PAR`. Prochain pas : Maj+F9 (dump Vulkan de la frame suivante) sans aucune option,
   pendant que la traînée est visible, pour trouver la passe et le draw qui la dessinent.
+- Revue de toutes les captures existantes (own7, o8 à o12, o15) : la traînée bleue en éclair est aussi dans **o10
+  cap-2** (f3723, `THREADS=0`, run jugé propre), et dans o12 cap-3/4 et o15 cap-1 à 5. Elle est absente de o8 et o9,
+  mais leurs captures ne tombent pas au même moment de la scène. o11 montre une traînée horizontale rose/blanche
+  (cap-1, cap-2). Donc les runs « propres » ne l'étaient pas : la traînée dépend du moment, pas des options. Les dumps
+  Vulkan existants (o8 3/5, o9 3/4, o10 3/4, own7 2) sont des listes de passes (`passes.txt`, `images.txt`…) prises
+  à des frames sans traînée visible : aucun ne couvre une frame où elle est à l'écran. Reste possible que l'éclair soit
+  un effet normal du jeu (arc électrique vers le boîtier d'alimentation) : à comparer à la console au même endroit.
 - Le « gros flare rouge » au canonnier sur le 4790K sans `REPLAY_PAR` (capture 1, f1901) : halo orangé autour de
   la source lumineuse en haut de la vue droite ; pas vu sur le 13700KF, mais les captures n'y regardent pas dans la
   même direction. Pas tranché : peut être le flare normal du jeu. À revoir avec une capture du même cadrage sur les deux PC.
