@@ -301,6 +301,15 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   ni dump, caméra fixe au chapitre 6. Relever `perf: replay in chunks`, temps CPU, GPU et temps de frame. Garder
   les contrôles d'occlusion. Si le GPU ralentit, examiner les coupures à l'intérieur des passes.
 
+- Premier A/B (ZIP `orbitals-diagnostic-20261213-123747`, `0.6.19-16-ga6f7188`, `REPLAY_PAR=ab`, `AB=30`,
+  `REPLAY_PAR_THREADS=1`, `TRACE=perf`, chapitre 6 immobile, 136 s). Les gros envois passent bien en morceaux :
+  17 soumissions de ~5 850 draws en 14 morceaux par ligne de log, ~28 ms d'enregistrement par frame en morceaux ;
+  ~206 restent en série (moins de deux morceaux) et 17 pour un reset d'occlusion. Une seule bascule dans la scène
+  stable (B → A à 92 s), 6 fenêtres de chaque côté : frame 111,7 contre 114,8 ms (**-3 ms**), replay 50,8 contre
+  57,1 ms (-6 ms), GPU 37,5 contre 38,0 ms. Aucun artefact signalé pour l'instant ; aucune ligne de validation.
+  Une seule bascule : ne pas conclure. Prochain pas : un run plus long (≥ 6 min, plusieurs bascules), puis le même
+  avec les threads par défaut (3 sur 8 threads logiques).
+
 ### 13 décembre 2026 — AMD RX 6650 XT sur 0.6.19 : points blancs corrigés, blocage GPU après une mort
 
 - Statut : points blancs **vérifiés corrigés** (#101) ; blocage **ouvert**. Samro2364 (#25, i5-10400, RX 6650 XT,
