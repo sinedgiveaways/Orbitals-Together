@@ -352,6 +352,18 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
     `import`, AMD).
   - Suite : `ORBITALS_MIRROR_RACE` relit maintenant dans le prologue les octets que la copie GPU a pris (#108) ; une
     page « copied by the GPU with newer bytes » est une vraie course, « rewritten only after the copy » est sans effet.
+  - Résultat (ZIP `orbitals-diagnostic-20261213-120206`, `0.6.19-16-ga6f7188`, même PC, `rec`) : **course réelle mais
+    rare**. Pages copiées par le GPU avec des octets plus récents qu'à l'enregistrement : 0 à 5 toutes les 60 frames
+    en régime établi, 41 à 62 lors des changements de scène, sur 2 000 à 100 000 pages vérifiées. Soit au plus
+    quelques pages de 4 Kio par seconde, réparties sur 1 à 32 parts.
+  - Pages réécrites après la copie seulement : 0 à 500 par 60 frames dans ce run, contre 19 000-24 000 au run
+    précédent dans la même scène. Ce chiffre dépend fortement de la partie : ne pas s'en servir.
+  - Incertitude : une page « en retard » peut aussi venir d'un write-back GPU d'une soumission précédente arrivé
+    entre la synchronisation et la copie (octets alors corrects). Le compteur ne les distingue pas.
+  - Lecture : compatible avec un artefact rare comme les polygones noirs (une occurrence). Correctif possible :
+    copier ces pages sur le CPU au moment de la synchronisation (staging), puis staging → miroir. Coût estimé :
+    toutes les pages écrites par le CPU, environ 1 400 par frame au chapitre 6 (5,6 Mio), sur le thread du replay.
+    Ne couvre pas le mode `import` (Samro2364).
 - Enregistrement en série (même run, `ORBITALS_TRACE=perf`, ~8,2 fps) : environ 360 ms par seconde. Les soumissions
   avec occlusion en font 34 % (~2 par frame, 2 790 draws chacune, ~15 ms par frame), les autres 66 % (~27 par frame,
   105 draws en moyenne, ~29 ms par frame). Aucune ne change de file. Mettre les soumissions avec occlusion en
