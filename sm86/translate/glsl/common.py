@@ -38,6 +38,26 @@ SHFL_FN = """uint shfl(uint v, uint src, uint c, uint mode, out bool ok) {
     return ok ? r : v;
 }"""
 
+# The same in a fragment stage: a source lane in the thread's own 2x2 quad is read with the quad operations, the others
+# with subgroupShuffle as above. A generic shuffle in a fragment shader may read a helper invocation, which AMD's
+# Windows driver keeps active only for quad operations: white lines and speckles on surfaces in Liftoff (Dimi-Sama/
+# OrbitalsPCRecomp #49, #57, fixed there the same way), and on Samro2364's RX 6650 XT in 0.6.18 (issue #25,
+# 12/12/2026). The three swaps run before any branch, in the quad's uniform control flow.
+SHFL_FS_FN = """uint shfl(uint v, uint src, uint c, uint mode, out bool ok) {
+    uint lane = gl_SubgroupInvocationID, seg = (c >> 8) & 31u, lo = lane & seg, hi = (c & 31u & ~seg) | lo;
+    uint s;
+    if (mode == 0u) { s = (src & ~seg) | lo; ok = s <= hi; }
+    else if (mode == 1u) { s = lane - src; ok = int(s) >= int(lo); }
+    else if (mode == 2u) { s = lane + src; ok = s <= hi; }
+    else { s = lane ^ src; ok = s <= hi; }
+    uint qh = subgroupQuadSwapHorizontal(v), qv = subgroupQuadSwapVertical(v), qd = subgroupQuadSwapDiagonal(v);
+    s &= 31u;
+    uint r, d = (s ^ lane) & 3u;
+    if ((s >> 2) == (lane >> 2)) r = d == 0u ? v : d == 1u ? qh : d == 2u ? qv : qd;
+    else r = subgroupShuffle(v, s);
+    return ok ? r : v;
+}"""
+
 # LDSM.16.M88 / MT88 as PTX ldmatrix.sync.aligned.m8n8.shared.b16 lays it out (PTX ISA, "Warp-level matrix load
 # instruction: ldmatrix"): lanes 8i..8i+7 hold the row addresses of matrix i; lane t receives row t/4, columns
 # 2(t%4) and 2(t%4)+1 as one register, or with .trans (MT88) those of the transposed matrix.

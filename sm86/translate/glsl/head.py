@@ -1,7 +1,7 @@
 """SM86 -> GLSL: the declarations before main() (version, extensions, helper functions, inputs and outputs,
 resource bindings and their reflection) and the task/mesh wrappers around the translated body."""
 
-from glsl.common import (HMMA_FN, LDSM_FN, LOP3_FN, MOVM_FN, NMINMAX_FN, PRMT_FN, SHFL_FN, SMEM_PORTABLE_WORDS,
+from glsl.common import (HMMA_FN, LDSM_FN, LOP3_FN, MOVM_FN, NMINMAX_FN, PRMT_FN, SHFL_FN, SHFL_FS_FN, SMEM_PORTABLE_WORDS,
                          SMEM_WRAP_SENTINEL)  # fmt: skip
 from glsl.thread import ThreadOps
 
@@ -45,6 +45,8 @@ def declarations(b, stage: str, shape: tuple[int, int, int, int] | None) -> list
             "#extension GL_KHR_shader_subgroup_vote : require",
             "#extension GL_KHR_shader_subgroup_shuffle : require",
         ]
+        if stage == "ps" and b.uses_shfl:
+            head.append("#extension GL_KHR_shader_subgroup_quad : require")
         if b.uses_arith:
             head.append("#extension GL_KHR_shader_subgroup_arithmetic : require")  # fmt: skip
     if stage == "cs":
@@ -75,7 +77,7 @@ def declarations(b, stage: str, shape: tuple[int, int, int, int] | None) -> list
     if b.uses_lop3:
         head.append(LOP3_FN)
     if b.uses_shfl:
-        head.append(SHFL_FN)
+        head.append(SHFL_FS_FN if stage == "ps" else SHFL_FN)
     if b.uses_prmt:
         head.append(PRMT_FN)
     if getattr(b, "uses_fmz", False):
