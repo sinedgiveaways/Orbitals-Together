@@ -266,6 +266,19 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   entrées ratant), `bind_range` 6,8 % (`vk_mem_use` 5,0 %), `bind_vertex_buffers` 6,7 %, `vk_usnap_peek` 4,6 %,
   `ubo_info` 4,2 % (`vk_usnap_find`). Pas de point chaud unique : des coûts de 3 à 8 % chacun.
 
+### 12-13 décembre 2026 — polygones noirs en coop avec 0.6.18 ; 0.6.19 revient à `rec`
+
+- Statut : **corrigé à vérifier**. Une occurrence avec 0.6.18 (attente coupée par défaut), RTX 4080, coop avec un
+  invité navigateur en joueur 2, siège du canonnier dans les astéroïdes : grands polygones noirs étirés, dans une vue
+  puis l'autre. Dump Maj+F9 : déjà présents dans la passe de profondeur 371 (286 draws instanciés, vs
+  `e44ac00c9192def0`, sans fs), dont les données d'instance viennent de storage buffers écrits par les compute des
+  passes 364-370. Hypothèse : le jeu réécrit les storage buffers qu'il remplit sur le CPU pendant que le replay et le
+  GPU ne les ont pas encore lus ; la copie à la soumission ne couvre que les uniforms.
+- Deux runs `rec-ab` au même endroit (environ 6 et 3 min, le second avec l'invité) : rien. Pas une preuve.
+- 0.6.19 (#103) remet `rec` par défaut et publie #101 (shuffles quad des fragment shaders, pour les points blancs
+  AMD). Run de contrôle RTX 4080 : 30 fps, rien de vu.
+- Prochain pas : copier à la soumission les storage buffers écrits par le CPU, puis repasser `SUBMIT_CATCHUP=0`.
+
 ### 12 décembre 2026 — `ORBITALS_SYNC_LATE` (attente une frame plus tôt) : écarté
 
 - Statut : **écarté** (une mesure). PR #97 (fermée), build `0.6.18-19-gab2c6a7`, i7-4790K + RTX 2060 Super,
