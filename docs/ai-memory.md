@@ -327,6 +327,16 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   traînées des sprites Niagara de novembre (roadmap, `fd6c046`, données de particules écrites par le GPU abîmées),
   mais pas prouvé que ce n'est pas l'effet normal de la scène. Test qui tranche : même endroit sans `REPLAY_PAR`.
   Ne pas en faire le défaut avant.
+- **Même endroit sans `REPLAY_PAR` (13/12/2026) : l'artefact vient de `REPLAY_PAR`.** 4790K (captures
+  `20261213-132749`, log sans ligne `replay in chunks`, mode `mirror`) et 13700KF + RTX 4080 (`20261213-133440`,
+  jugé propre par le mainteneur) : la vue du canonnier (droite) a des colonnes verticales fines multicolores sur les
+  deux PC ; c'est l'effet normal de la scène. Avec `REPLAY_PAR=1` (`131320`), des colonnes bien plus larges couvrent
+  aussi la vue du pilote (gauche), absentes des deux essais sans, plus un faisceau en diagonale à droite. Hypothèse à
+  vérifier : l'état d'écran partagé (viewport/scissor) ou des données de particules perdus à une coupe de chunk.
+  Test qui sépare coupe et course entre threads : `REPLAY_PAR=1` + `REPLAY_PAR_THREADS=0` au même endroit.
+- Le « gros flare rouge » au canonnier sur le 4790K sans `REPLAY_PAR` (capture 1, f1901) : halo orangé autour de
+  la source lumineuse en haut de la vue droite ; pas vu sur le 13700KF, mais les captures n'y regardent pas dans la
+  même direction. Pas tranché : peut être le flare normal du jeu. À revoir avec une capture du même cadrage sur les deux PC.
 
 ### 13 décembre 2026 — AMD RX 6650 XT sur 0.6.19 : points blancs corrigés, blocage GPU après une mort
 
