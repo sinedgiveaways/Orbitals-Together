@@ -341,6 +341,19 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   dans la mémoire du jeu quand le prologue s'exécute. Dans les deux cas la fenêtre de course va jusqu'à l'exécution
   GPU, aussi avec `rec` ; sans attente, elle s'allonge. La copie « à la soumission » viserait donc les pages des
   miroirs, pas les bindings SSBO. Mesure : `ORBITALS_MIRROR_RACE=1` (#108).
+- Mesure du 13/12 (#108, i7-4790K + RTX 2060 Super, mode `mirror`, `rec`, ZIP `orbitals-diagnostic-20261213-114309`) :
+  - **La course existe avec `rec`.** Scène légère : 120-170 pages sur environ 3 000 synchronisées toutes les
+    60 frames, réécrites par le CPU entre la synchronisation et la fence. Chapitre 6 lourd : 19 000-24 600 pages sur
+    80 000-90 000 (environ 25 %, 75-96 Mio par 60 frames, soit 1,3-1,6 Mio par frame), dans presque toutes les
+    soumissions.
+  - Borne haute : un changement n'importe où dans la page de 4 Kio compte, et l'écriture peut venir après la copie
+    GPU. La mesure ne dit pas encore si la copie a pris les nouveaux octets.
+  - Deux morts d'un personnage sur ce PC : pas de blocage GPU (le blocage de Samro2364 est en mode `import`, AMD).
+- Enregistrement en série (même run, `ORBITALS_TRACE=perf`, ~8,2 fps) : environ 360 ms par seconde. Les soumissions
+  avec occlusion en font 34 % (~2 par frame, 2 790 draws chacune, ~15 ms par frame), les autres 66 % (~27 par frame,
+  105 draws en moyenne, ~29 ms par frame). Aucune ne change de file. Mettre les soumissions avec occlusion en
+  parallèle gagnerait au plus ~7 ms par frame avec deux threads. Les autres pourraient déjà passer par
+  `ORBITALS_REPLAY_PAR`, mais elles sont petites.
 
 ### 12 décembre 2026 — `ORBITALS_SYNC_LATE` (attente une frame plus tôt) : écarté
 
