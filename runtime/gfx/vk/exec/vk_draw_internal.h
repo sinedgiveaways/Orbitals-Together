@@ -227,6 +227,11 @@ int prepare_draw_ex(VkExec *ex, int prim, int32_t count, int restart, int mesh);
 // vk_exec_ubuf.c
 uint64_t ubo_ptr(const VkExec *ex, int st, const GfxShaderRes *r);
 uint32_t ubo_word(const VkExec *ex, int st, int cbuf_slot, uint32_t word);   // a user uniform block's word (handles)
+// ORBITALS_HANDLE_MEMO (vk_exec_ubuf.c): while one draw is prepared (prepare_draw_ex), ubo_word keeps the words it read,
+// so fragment_sampled_variant and bind_resources read each texture handle once. ubo_word_draw_begin/end bracket a draw.
+void ubo_word_draw_begin(void);
+void ubo_word_draw_end(void);
+extern _Thread_local uint64_t uw_stat[2] DRAW_SHARED;   // ORBITALS_TRACE=draw: words read in draws, of them from the memo
 
 static inline uint64_t image_res_handle(const VkExec *ex, int st, const GfxShaderRes *r, uint32_t k, int storage) {
     if (r->cbuf_slot >= 3)
