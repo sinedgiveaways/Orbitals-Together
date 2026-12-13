@@ -360,6 +360,12 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   `ORBITALS_MIRROR_RACE=1` avec `THREADS=0` et `SEND_LATE=ab` (`ORBITALS_AB`) : le côté retardé doit compter bien plus
   de pages `copied by the GPU with newer bytes`. Si oui, le correctif est la copie de staging CPU au moment du sync,
   déjà proposée (~5,6 MiB/frame, mode `mirror` seulement).
+- **Ce test, fait (13/12/2026, diag `20261213-151951`, sans captures) : la course grandit avec le retard d'envoi.**
+  Par ligne de census (~3 envois) au chapitre 8 : envois à ~14-16 ms, 60-122 pages prises par le GPU avec des octets
+  plus récents qu'au sync ; à ~1,1 ms, 0-2 ; à 3-4 ms, 0-77. Le mainteneur voit toujours l'artefact, sans dire s'il
+  va et vient toutes les 20 s. Reste à prouver que ces pages font les faisceaux : le mode série envoie aussi après tout
+  l'enregistrement et il est propre ; son compte au même endroit manque. `SUBMIT_CATCHUP=rec` (défaut) ne bloque que
+  le thread qui soumet : les autres threads du jeu écrivent pendant la fenêtre sync → copie GPU.
 - Le « gros flare rouge » au canonnier sur le 4790K sans `REPLAY_PAR` (capture 1, f1901) : halo orangé autour de
   la source lumineuse en haut de la vue droite ; pas vu sur le 13700KF, mais les captures n'y regardent pas dans la
   même direction. Pas tranché : peut être le flare normal du jeu. À revoir avec une capture du même cadrage sur les deux PC.
