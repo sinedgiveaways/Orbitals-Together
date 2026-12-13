@@ -320,6 +320,13 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   validation ni de blocage dans le log. Artefacts visuels : à confirmer par le mainteneur.
 - Prochain pas avant d'en faire le défaut : `REPLAY_PAR=1` en jeu normal (chapitres 4, 8, 12, écran partagé, coop),
   recherche d'artefacts ; puis sur AMD (Samro2364).
+- `REPLAY_PAR=1` en jeu normal (ZIP `orbitals-diagnostic-20261213-131850` + `20261213-131320.7z`, chapitres 4
+  puis 8, écran partagé) : le mainteneur signale des problèmes au chapitre 8. Captures F9 (f5651) et Maj+F9
+  (f5866), siège du canonnier, objectif « Trouver le boîtier d'alimentation » : grandes colonnes de lumière
+  verticales orange, blanches et cyan sur les deux vues, de couleur différente entre les deux captures. Ressemble aux
+  traînées des sprites Niagara de novembre (roadmap, `fd6c046`, données de particules écrites par le GPU abîmées),
+  mais pas prouvé que ce n'est pas l'effet normal de la scène. Test qui tranche : même endroit sans `REPLAY_PAR`.
+  Ne pas en faire le défaut avant.
 
 ### 13 décembre 2026 — AMD RX 6650 XT sur 0.6.19 : points blancs corrigés, blocage GPU après une mort
 
