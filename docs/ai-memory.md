@@ -313,6 +313,13 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   (56 contre 62 ms) et le GPU ne bouge pas (39,7). Le -3 ms du premier run venait de la scène. Lecture : avec un
   thread de plus, l'enregistrement plus court ne raccourcit pas la frame ; autre chose (le jeu ou l'attente `rec`
   ailleurs) la limite dans cette scène. Reste à essayer une fois avec les 3 threads par défaut avant d'écarter.
+- **3 threads (défaut sur 8 threads logiques) : gain net.** ZIP `orbitals-diagnostic-20261213-130847`, `REPLAY_PAR=ab`,
+  `AB=30`, `TRACE=perf`, chapitre 6 immobile, 3 bascules dans la scène stable. Moyennes : B 116,7 ms par frame
+  (49 fenêtres), A 123,1 ms (42) : **-6,4 ms** (~5 %). Replay 49,2 contre 63,8 ms (-14,6), GPU 38,2 contre 39,7.
+  Les trois bascules vont dans le même sens : -7,4, -4,9, -6,3 ms (3 fenêtres de chaque côté). Aucune ligne de
+  validation ni de blocage dans le log. Artefacts visuels : à confirmer par le mainteneur.
+- Prochain pas avant d'en faire le défaut : `REPLAY_PAR=1` en jeu normal (chapitres 4, 8, 12, écran partagé, coop),
+  recherche d'artefacts ; puis sur AMD (Samro2364).
 
 ### 13 décembre 2026 — AMD RX 6650 XT sur 0.6.19 : points blancs corrigés, blocage GPU après une mort
 
