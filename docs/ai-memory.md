@@ -288,6 +288,19 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   0,2 µs par construction, environ 0,5 ms par frame, avant le coût d'un troisième jeu de descripteurs (layouts et
   pipelines refaits, un bind de plus). Ne pas implémenter.
 
+### 13 décembre 2026 — 4790K : mesurer le parallélisme du replay avant de toucher à l'occlusion
+
+- Statut : **mesuré** pour la répartition, **hypothèse** pour le gain. i7-4790K + RTX 2060 Super, Windows,
+  diagnostic `20261213-120206`, `0.6.19-16-ga6f7188` ([build](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49100227664)),
+  mode docked, sortie 3840×2160, `SUBMIT_CATCHUP=rec`, sonde `MIRROR_RACE` active. Fenêtres lourdes : ~119 ms
+  par image, replay ~60 ms, GPU ~39 ms. Sur les fenêtres stables du recensement #108, environ 335 ms/s sur 460
+  (~73 %, ~40 ms par image) sont dans des soumissions sans opération samples-passed ni changement de file.
+- Ce groupe n'est pas forcément éligible. `vk_exec_par.c` laisse aussi en série une soumission si un compteur est
+  encore ouvert, si le découpage donne moins de deux morceaux ou si un diagnostic par draw/passe est actif.
+  Premier essai : un A/B `REPLAY_PAR=ab`, `AB=30`, `REPLAY_PAR_THREADS=1`, `TRACE=perf` sans `MIRROR_RACE`
+  ni dump, caméra fixe au chapitre 6. Relever `perf: replay in chunks`, temps CPU, GPU et temps de frame. Garder
+  les contrôles d'occlusion. Si le GPU ralentit, examiner les coupures à l'intérieur des passes.
+
 ### 13 décembre 2026 — AMD RX 6650 XT sur 0.6.19 : points blancs corrigés, blocage GPU après une mort
 
 - Statut : points blancs **vérifiés corrigés** (#101) ; blocage **ouvert**. Samro2364 (#25, i5-10400, RX 6650 XT,
