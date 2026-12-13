@@ -424,7 +424,7 @@ static VkCommandBuffer prologue(VkCtx *c, uint64_t fence) {
     vkBeginCommandBuffer(cb, &bi);
     if (vk_guard_on()) vk_guard_cb_begin(cb);
     int pair = vk_ts_open(cb);
-    vk_mem_mirror_prologue(cb);
+    vk_mem_mirror_prologue(cb, fence);
     vk_ts_close(cb, pair, fence);
     vkEndCommandBuffer(cb);
     return cb;

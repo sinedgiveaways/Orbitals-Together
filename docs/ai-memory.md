@@ -348,7 +348,10 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
     soumissions.
   - Borne haute : un changement n'importe où dans la page de 4 Kio compte, et l'écriture peut venir après la copie
     GPU. La mesure ne dit pas encore si la copie a pris les nouveaux octets.
-  - Deux morts d'un personnage sur ce PC : pas de blocage GPU (le blocage de Samro2364 est en mode `import`, AMD).
+  - Deux morts d'un personnage en écran partagé sur ce PC : pas de blocage GPU (le blocage de Samro2364 est en mode
+    `import`, AMD).
+  - Suite : `ORBITALS_MIRROR_RACE` relit maintenant dans le prologue les octets que la copie GPU a pris (#108) ; une
+    page « copied by the GPU with newer bytes » est une vraie course, « rewritten only after the copy » est sans effet.
 - Enregistrement en série (même run, `ORBITALS_TRACE=perf`, ~8,2 fps) : environ 360 ms par seconde. Les soumissions
   avec occlusion en font 34 % (~2 par frame, 2 790 draws chacune, ~15 ms par frame), les autres 66 % (~27 par frame,
   105 draws en moyenne, ~29 ms par frame). Aucune ne change de file. Mettre les soumissions avec occlusion en
