@@ -301,6 +301,26 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   personnage.
 - Prochain pas : le reproduire avec `ORBITALS_GPU_CRUMBS_DRAW=1` (une marque par draw, avec les clés des programmes
   et les adresses des arguments indirects) pour nommer le draw qui bloque.
+- Reproduit avec `ORBITALS_GPU_CRUMBS_DRAW=1` (ZIP `orbitals-diagnostic-20261212-213636`, écran partagé, mort du
+  personnage, f8427-8447 puis perte du périphérique). Pas une boucle infinie : plusieurs frames de suite prennent
+  chacune plus d'1 s de GPU (« device fault: No fault detected »). Les deux premiers rapports s'arrêtent au même
+  endroit : la passe de profondeur 1920x1080 (format 130), 14 draws commencés et non finis, puis la barrière. Ces
+  draws : vs `5f630d6b8de695b9`, `6bed727c3d90bf31`, `9412dde05518ccc6` sans fs, et un seul avec fs :
+  vs `ba3783ca0ec2ed5a` + fs `aaa791c20624800c` (alpha test probable). Le 3e rapport, pris pendant la perte du
+  périphérique, tombe ailleurs (draws indirects, vs `b0bfec4affd163d9` + fs `f082618a76628db3`).
+- Suspect principal : fs `aaa791c20624800c`. C'est le seul fragment shader de cette passe, et #101 (shuffles quad,
+  nouveaux en 0.6.19) ne touche que les fragment shaders. Non prouvé. Test : `ORBITALS_SKIP_PROGRAMS=aaa791c20624800c`
+  puis mourir au même endroit ; si plus de blocage, lire sa traduction GLSL.
+- **Écarté** (ZIP `orbitals-diagnostic-20261213-034142`) : avec `aaa791c20624800c` sauté (confirmé f2442), le blocage
+  revient à la mort (f4242, perte du périphérique). #101 n'est donc pas mis en cause par ce test.
+- Constante des trois rapports pris dans la passe de profondeur : le premier draw non fini est le premier de la passe,
+  vs `5f630d6b8de695b9` sans fs (jusqu'à 61 623 sommets). Samro2364 est en `memory = import` : le GPU lit les sommets
+  et les storage buffers dans la mémoire du jeu au moment où il exécute, après que `rec` a laissé repartir le jeu.
+  Hypothèse : à la mort, le jeu réécrit des données de géométrie (ou des matrices lues en storage buffer) pendant que
+  le GPU dessine ; des sommets aberrants donnent des triangles géants, plus d'1 s par frame de profondeur, puis la
+  perte du périphérique. Même famille que les polygones noirs de la coop (passe de profondeur, données d'instance).
+- Tests proposés, un par run : `ORBITALS_SUBMIT_CATCHUP=1` (attente complète, comme 0.6.17) ; si plus de blocage,
+  c'est une course de timing. Sinon `ORBITALS_SKIP_PROGRAMS=5f630d6b8de695b9` pour savoir si ce draw seul suffit.
 
 ### 12-13 décembre 2026 — polygones noirs en coop avec 0.6.18 ; 0.6.19 revient à `rec`
 
@@ -314,6 +334,41 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 - 0.6.19 (#103) remet `rec` par défaut et publie #101 (shuffles quad des fragment shaders, pour les points blancs
   AMD). Run de contrôle RTX 4080 : 30 fps, rien de vu.
 - Prochain pas : copier à la soumission les storage buffers écrits par le CPU, puis repasser `SUBMIT_CATCHUP=0`.
+- Correction du 13/12 (lecture du code, Kiro) : le replay ne lit pas les storage buffers sur le CPU. Un SSBO aligné est
+  lié directement au pool ; seul un SSBO non aligné passe par une copie (`bind_range`, scratch). En mode `import`
+  (Samro2364), le GPU lit la mémoire du jeu à l'exécution. En mode `mirror` (défaut auto sur GPU dédié, le vieux PC
+  du mainteneur), `mirror_sync` choisit à l'enregistrement les pages écrites par le CPU, puis une copie GPU les lit
+  dans la mémoire du jeu quand le prologue s'exécute. Dans les deux cas la fenêtre de course va jusqu'à l'exécution
+  GPU, aussi avec `rec` ; sans attente, elle s'allonge. La copie « à la soumission » viserait donc les pages des
+  miroirs, pas les bindings SSBO. Mesure : `ORBITALS_MIRROR_RACE=1` (#108).
+- Mesure du 13/12 (#108, i7-4790K + RTX 2060 Super, mode `mirror`, `rec`, ZIP `orbitals-diagnostic-20261213-114309`) :
+  - **La course existe avec `rec`.** Scène légère : 120-170 pages sur environ 3 000 synchronisées toutes les
+    60 frames, réécrites par le CPU entre la synchronisation et la fence. Chapitre 6 lourd : 19 000-24 600 pages sur
+    80 000-90 000 (environ 25 %, 75-96 Mio par 60 frames, soit 1,3-1,6 Mio par frame), dans presque toutes les
+    soumissions.
+  - Borne haute : un changement n'importe où dans la page de 4 Kio compte, et l'écriture peut venir après la copie
+    GPU. La mesure ne dit pas encore si la copie a pris les nouveaux octets.
+  - Deux morts d'un personnage en écran partagé sur ce PC : pas de blocage GPU (le blocage de Samro2364 est en mode
+    `import`, AMD).
+  - Suite : `ORBITALS_MIRROR_RACE` relit maintenant dans le prologue les octets que la copie GPU a pris (#108) ; une
+    page « copied by the GPU with newer bytes » est une vraie course, « rewritten only after the copy » est sans effet.
+  - Résultat (ZIP `orbitals-diagnostic-20261213-120206`, `0.6.19-16-ga6f7188`, même PC, `rec`) : **course réelle mais
+    rare**. Pages copiées par le GPU avec des octets plus récents qu'à l'enregistrement : 0 à 5 toutes les 60 frames
+    en régime établi, 41 à 62 lors des changements de scène, sur 2 000 à 100 000 pages vérifiées. Soit au plus
+    quelques pages de 4 Kio par seconde, réparties sur 1 à 32 parts.
+  - Pages réécrites après la copie seulement : 0 à 500 par 60 frames dans ce run, contre 19 000-24 000 au run
+    précédent dans la même scène. Ce chiffre dépend fortement de la partie : ne pas s'en servir.
+  - Incertitude : une page « en retard » peut aussi venir d'un write-back GPU d'une soumission précédente arrivé
+    entre la synchronisation et la copie (octets alors corrects). Le compteur ne les distingue pas.
+  - Lecture : compatible avec un artefact rare comme les polygones noirs (une occurrence). Correctif possible :
+    copier ces pages sur le CPU au moment de la synchronisation (staging), puis staging → miroir. Coût estimé :
+    toutes les pages écrites par le CPU, environ 1 400 par frame au chapitre 6 (5,6 Mio), sur le thread du replay.
+    Ne couvre pas le mode `import` (Samro2364).
+- Enregistrement en série (même run, `ORBITALS_TRACE=perf`, ~8,2 fps) : environ 360 ms par seconde. Les soumissions
+  avec occlusion en font 34 % (~2 par frame, 2 790 draws chacune, ~15 ms par frame), les autres 66 % (~27 par frame,
+  105 draws en moyenne, ~29 ms par frame). Aucune ne change de file. Mettre les soumissions avec occlusion en
+  parallèle gagnerait au plus ~7 ms par frame avec deux threads. Les autres pourraient déjà passer par
+  `ORBITALS_REPLAY_PAR`, mais elles sont petites.
 
 ### 12 décembre 2026 — `ORBITALS_SYNC_LATE` (attente une frame plus tôt) : écarté
 

@@ -600,6 +600,41 @@ int vk_exec_op(VkExec *ex, const op_hdr *h) {
 static FILE *op_dump;
 static uint64_t op_sub;   // submissions recorded
 
+// ORBITALS_TRACE=perf: the serial recording time by what keeps a submission out of ORBITALS_REPLAY_PAR's chunks
+// (vk_exec_par.c WHY_*): samples-passed reports or resets (SK_OQ), a queue switch without them (SK_QUEUE), neither
+// (SK_FREE). Whether recording the occlusion submissions in chunks would pay: Orbitals has ~7 700 occlusion reports a
+// frame at 8.8 fps (4790K, chapter 6), and the replay thread is the frame's critical path. Measurement only.
+enum { SK_FREE, SK_OQ, SK_QUEUE, SK_N };
+static int sk_flags;   // the submission being walked: 1 samples-passed op, 2 queue switch
+static struct { uint64_t subs[SK_N], ns[SK_N], draws[SK_N], t0, n; } SK;
+
+static void sk_note_op(const op_hdr *h, const void *a) {
+    if (h->op == OP_REPORT_COUNTER && ((const p_report_counter *)a)->type == NVN_COUNTER_TYPE_SAMPLES_PASSED) sk_flags |= 1;
+    else if (h->op == OP_RESET_COUNTER && ((const p_reset_counter *)a)->type == NVN_COUNTER_TYPE_SAMPLES_PASSED) sk_flags |= 1;
+    else if (h->op == OP_QUEUE) sk_flags |= 2;
+}
+
+static void sk_note_sub(uint64_t t0, uint64_t draws) {
+    uint64_t t = kern_now_ns();
+    if (!SK.t0) SK.t0 = t0;
+    int k = sk_flags & 1 ? SK_OQ : sk_flags & 2 ? SK_QUEUE : SK_FREE;
+    SK.subs[k]++, SK.ns[k] += t - t0, SK.draws[k] += draws, sk_flags = 0;
+    if (++SK.n < 2400) return;
+    double wall = (double)(t - SK.t0) / 1e9, all = 0;
+    for (int i = 0; i < SK_N; i++) all += (double)SK.ns[i];
+    if (wall > 0 && all > 0)
+        rt_log("perf: serial recording by submission kind over %.1f s (%.0f ms per s in all): with samples-passed ops "
+               "%.0f ms per s (%.3f of it; %llu submissions, %.0f draws each), queue switch only %.0f ms per s (%.3f; %llu, "
+               "%.0f), neither %.0f ms per s (%.3f; %llu, %.0f)",
+               wall, all / 1e6 / wall, (double)SK.ns[SK_OQ] / 1e6 / wall, (double)SK.ns[SK_OQ] / all,
+               (unsigned long long)SK.subs[SK_OQ], SK.subs[SK_OQ] ? (double)SK.draws[SK_OQ] / (double)SK.subs[SK_OQ] : 0,
+               (double)SK.ns[SK_QUEUE] / 1e6 / wall, (double)SK.ns[SK_QUEUE] / all, (unsigned long long)SK.subs[SK_QUEUE],
+               SK.subs[SK_QUEUE] ? (double)SK.draws[SK_QUEUE] / (double)SK.subs[SK_QUEUE] : 0,
+               (double)SK.ns[SK_FREE] / 1e6 / wall, (double)SK.ns[SK_FREE] / all, (unsigned long long)SK.subs[SK_FREE],
+               SK.subs[SK_FREE] ? (double)SK.draws[SK_FREE] / (double)SK.subs[SK_FREE] : 0);
+    memset(&SK, 0, sizeof SK);
+}
+
 static void walk(VkExec *ex, const op_hdr *h, int depth) {
     if (op_timing < 0) {
         op_timing = (rt_trace & RT_TRACE_DRAW) != 0;
@@ -612,6 +647,7 @@ static void walk(VkExec *ex, const op_hdr *h, int depth) {
         const void *a = nvn_op_payload(h);
         uint64_t c0 = op_timing ? plat_cycles() : 0;
         int drew = 0;
+        if (rt_trace & RT_TRACE_PERF) sk_note_op(h, a);
         switch (h->op) {
         case OP_END: return;
         case OP_BEGIN: break;
@@ -722,8 +758,12 @@ int vk_exec_record(VkCommandBuffer cb, const uint64_t *handles, int n, uint64_t 
     for (int i = 0; i < n; i++)
         if (!handles[i]) rt_fatal("vk: command handle %d of a submission is null", i);
     if (n && vk_exec_par(ex, handles, n, op_timing > 0 || pt_on > 0)) part_start = ex->recorded;   // chunks submitted
-    else
+    else {
+        uint64_t sk0 = n && (rt_trace & RT_TRACE_PERF) ? kern_now_ns() : 0, skd = vk_exec_frame.draws_seen;
+        sk_flags = 0;
         for (int i = 0; i < n; i++) walk(ex, nvn_op_first(handles[i]), 0);
+        if (sk0) sk_note_sub(sk0, vk_exec_frame.draws_seen - skd);
+    }
     b0 = op_timing > 0 ? plat_cycles() : 0;
     vk_exec_pass_end(ex);
     x_cur = x_here_ex = NULL;
