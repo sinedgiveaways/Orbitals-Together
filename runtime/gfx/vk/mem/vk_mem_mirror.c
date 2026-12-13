@@ -287,6 +287,60 @@ void mirror_reset(VkCtx *c) {
 }
 
 // Replay thread, the first access of this submission: queues the copies of the pages written since the last sync.
+// ORBITALS_MIRROR_RACE=1 (diagnosis, measurement only): whether the CPU rewrites a mirror page between the sync that
+// chose it (record time) and the submission's fence. The prologue's GPU copy reads the imported guest page when the GPU
+// runs it, after the game went on (ORBITALS_SUBMIT_CATCHUP=rec lets it go once recorded, 0 at once): a page the game
+// rewrote for the next frame meanwhile reaches the mirror with the next frame's bytes. Suspected for the black
+// polygons of a co-op depth prepass with 0.6.18 (instance data from storage buffers, 12-13/12/2026). Each CPU-written
+// page a sync queues is hashed; at the fence (completion thread) a page whose hash differs and that the CPU wrote since
+// (page_dirty) counts as raced. Upper bound: the copy may have run before the write.
+typedef struct { uint64_t a, h; uint32_t mgen; } RacePage;
+typedef struct { int n; RacePage p[]; } RaceJob;
+static int race_diag = -1;
+static RacePage *rpg;
+static int nrpg, crpg;
+static volatile int64_t race_pages, race_hit, race_bytes_gpu, race_subs_hit;
+static int page_dirty(uint64_t a, uint32_t mgen);
+
+static int mrace_on(void) {
+    if (race_diag < 0) {
+        const char *e = cfg_get("ORBITALS_MIRROR_RACE");
+        race_diag = e && *e && strcmp(e, "0") != 0;
+        if (race_diag) rt_log("mem: mirror race census on: CPU writes between a page's sync and the fence (ORBITALS_MIRROR_RACE)");
+    }
+    return race_diag;
+}
+
+static uint64_t race_hash(uint64_t a) {
+    const volatile uint64_t *w = (const volatile uint64_t *)(uintptr_t)a;
+    uint64_t h = 0x9E3779B97F4A7C15ull;
+    for (int i = 0; i < (1 << GEN_PAGE_SHIFT) / 8; i++) h = (h ^ w[i]) * 0x100000001B3ull;
+    return h;
+}
+
+static void race_cb(void *arg) {   // completion thread
+    RaceJob *j = arg;
+    int64_t hit = 0, gpu = 0;
+    for (int i = 0; i < j->n; i++) {
+        if (race_hash(j->p[i].a) == j->p[i].h) continue;
+        if (page_dirty(j->p[i].a, j->p[i].mgen)) hit++;
+        else gpu++;   // changed with no CPU write: a GPU write-back
+    }
+    plat_add64(&race_pages, j->n), plat_add64(&race_hit, hit), plat_add64(&race_bytes_gpu, gpu);
+    if (hit) plat_add64(&race_subs_hit, 1);
+    free(j);
+}
+
+static void race_end(uint64_t fence) {
+    if (!nrpg) return;
+    RaceJob *j = malloc(sizeof *j + sizeof *rpg * (size_t)nrpg);
+    if (!j) rt_fatal("vk: out of memory (mirror race census)");
+    j->n = nrpg;
+    memcpy(j->p, rpg, sizeof *rpg * (size_t)nrpg);
+    nrpg = 0;
+    vk_completion_add(fence, race_cb, j);
+}
+
 static void mirror_sync(PoolRec *r) {
     uint64_t t0 = qpc();
     r->acc_sub = msub;
@@ -348,6 +402,10 @@ static void mirror_sync(PoolRec *r) {
                     continue;
                 }
                 range_add(&pend, &npend, &cpend, r, x - lo, 1ull << GEN_PAGE_SHIFT);
+                if (mrace_on()) {
+                    if (nrpg == crpg) vk_mem_grow((void **)&rpg, &crpg, sizeof *rpg);
+                    rpg[nrpg++] = (RacePage){x, race_hash(x), gen_now};
+                }
                 if (wait) vk_mem_wb_mirror_upload(x, 1ull << GEN_PAGE_SHIFT, fence);   // the part waits for it
                 if (reup_diag > 0)
                     for (int i = 0; i < nwbprev; i++)
@@ -870,6 +928,7 @@ int vk_mem_mirror_end(VkCommandBuffer cb, uint64_t fence) {
     }
     if (nwbm) rec += merge_record(cb, fence);
     if (mirror_verify) rec += verify_record(cb, fence);
+    race_end(fence);
     plat_mutex_lock(&mirror_stat_lock);
     uint64_t *d = (uint64_t *)&macc, *s = (uint64_t *)&mrep;
     for (size_t i = 0; i < sizeof macc / sizeof(uint64_t); i++) d[i] += s[i];
@@ -907,6 +966,13 @@ void mirror_log(uint64_t frame) {
            a.presnap_queries / f, a.presnap_bytes / f / M, a.sync_queries / f, a.prologues / f, qpc_ms(a.presnap_t + a.sync_t) / f,
            qpc_ms(a.presnap_t) / f, qpc_ms(a.sync_t) / f, ver, a.gpu_kept_bytes / f / M, reup_diag > 0 ? "; " : "",
            a.reup_bytes / f / M);
+    if (race_diag > 0) {
+        int64_t rp = plat_xchg64(&race_pages, 0), rh = plat_xchg64(&race_hit, 0), rg = plat_xchg64(&race_bytes_gpu, 0);
+        int64_t rs = plat_xchg64(&race_subs_hit, 0);
+        rt_log("mem: mirror race since the last line: %lld CPU-written pages synced, %lld rewritten by the CPU before the "
+               "fence (%.3f MiB, in %lld submissions), %lld changed by GPU write-backs only (ORBITALS_MIRROR_RACE)",
+               (long long)rp, (long long)rh, (double)rh * (1 << GEN_PAGE_SHIFT) / M, (long long)rs, (long long)rg);
+    }
     plat_mutex_lock(&mdef_lock);
     int64_t dh = mdef_held, ds = mdef_sent;
     int dn = nmdef;
