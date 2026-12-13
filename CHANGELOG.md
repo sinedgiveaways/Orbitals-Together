@@ -5,6 +5,43 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.19] - 2026-12-13
+
+Fixes for **white dots and lines on surfaces with AMD graphics cards** and for **huge black polygons** seen once at the
+gunner's seat in co-op with 0.6.18. **The first setup after this update translates and compiles all the shaders again**
+(about 5 to 15 minutes on the PCs it was tried on, longer on slower ones): the shader translator changed. The game
+code does not build again.
+
+### Changes
+
+- Fragment shaders that read a neighbouring pixel of the same 2x2 quad now do it with the quad operations instead of a
+  generic subgroup shuffle (3,886 of the game's fragment shaders). AMD's Windows driver keeps the helper pixels that a
+  generic shuffle may read active only for quad operations: white dots and thin white lines covered most surfaces on
+  an RX 6650 XT in 0.6.18 (#25). The same was found and fixed in Liftoff (Dimi-Sama/OrbitalsPCRecomp #49, #57).
+- Submits wait again until the replay has recorded them (`ORBITALS_SUBMIT_CATCHUP=rec`, the default), not for the
+  GPU. 0.6.18 waited for nothing, and in a co-op session the gunner's seat drew huge black polygons in one view: the
+  game rewrote storage buffers the replay had not read yet, which the copy at the submit does not cover. This keeps
+  about half of 0.6.18's gain on slower CPUs (about 10 ms a frame on an i7-4790K); faster PCs still hold 30 fps.
+  `ORBITALS_SUBMIT_CATCHUP=0` is the 0.6.18 behaviour.
+
+### Tested
+
+- Windows, RTX 4080 (owner, 13/12/2026), the CI build of these changes: setup (23 394 of 23 432 shaders, the same
+  38 left), then about 14 minutes of play at 30 fps (1 % low 27.6 to 28.8 fps), no wrong texture or artefact seen, no
+  stall.
+- The black polygons: seen once with 0.6.18 in co-op with a browser guest; not seen in two runs at the same place with
+  `rec` (about 9 minutes in all). Not a proof, the cause being intermittent.
+- Not run: an AMD GPU with this build (the white dots), Linux.
+- The Windows build passes in CI.
+
+### Known issues
+
+- Not yet confirmed on an AMD card that the white dots are gone.
+- As in 0.6.18: on CPUs with 4 cores the replay's recording is the limit; loading chapters one after another from
+  the F1 menu's **Level** tab can freeze the game; chapter 8 loaded from it starts without its cutscene; chapters 6,
+  10 and 12 now and then show wrong textures; the sky turning orange in one view (`occlusion = visible` works around
+  it); 38 shaders not translated.
+
 ## [0.6.18] - 2026-12-12
 
 **Faster on Windows**: the game no longer waits for each submit's replay and GPU work before it goes on. On the PCs it
