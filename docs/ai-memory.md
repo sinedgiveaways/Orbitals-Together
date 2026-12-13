@@ -387,6 +387,11 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   cadrage de la scène, jugés à l'œil (les faisceaux en diagonale de o12 peuvent être les mêmes colonnes vues sous un
   autre angle). Les conclusions « course entre threads », « ordre », « minutage des envois » plus haut sont à oublier.
   Reste à savoir si ces colonnes existent sur console (effet normal de la scène ou bug de rendu hors `REPLAY_PAR`).
+- Le mainteneur, comparé à la console : les **colonnes verticales sont normales** ; ce qui ne devrait pas être là, ce
+  sont des **colonnes horizontales**. Dans cap-1 (série) et cap-3 : une traînée bleue en éclair venant du bord gauche
+  de la vue du canonnier vers le centre, et un trait cyan horizontal à droite du centre, à mi-hauteur. Bug de rendu
+  à part, présent sans `REPLAY_PAR`. Prochain pas : Maj+F9 (dump Vulkan de la frame suivante) sans aucune option,
+  pendant que la traînée est visible, pour trouver la passe et le draw qui la dessinent.
 - Le « gros flare rouge » au canonnier sur le 4790K sans `REPLAY_PAR` (capture 1, f1901) : halo orangé autour de
   la source lumineuse en haut de la vue droite ; pas vu sur le 13700KF, mais les captures n'y regardent pas dans la
   même direction. Pas tranché : peut être le flare normal du jeu. À revoir avec une capture du même cadrage sur les deux PC.
