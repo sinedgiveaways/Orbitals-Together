@@ -366,6 +366,13 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   va et vient toutes les 20 s. Reste à prouver que ces pages font les faisceaux : le mode série envoie aussi après tout
   l'enregistrement et il est propre ; son compte au même endroit manque. `SUBMIT_CATCHUP=rec` (défaut) ne bloque que
   le thread qui soumet : les autres threads du jeu écrivent pendant la fenêtre sync → copie GPU.
+- **`REPLAY_PAR=ab` + `THREADS=0` + `SEND_LATE=1` + `MIRROR_RACE=1`, `AB=20` (13/12/2026, diag `20261213-153715`) :
+  la course miroir n'est pas la cause.** Au même endroit, blocs série (A) : 5-21 pages en retard par ligne ; blocs
+  chunks à envoi tardif (B, premier envoi 12-14 ms) : 3-44. Même ordre de grandeur, alors que la série est propre.
+  Le mainteneur dit « toujours problème » sans dire si l'artefact suit les blocs (question posée). Piste suivante : ce
+  qu'un chunk plus tardif met en file pendant son enregistrement (uploads de `vk_upload_flush`, copies miroir du
+  prologue) part dans l'envoi des chunks précédents et s'exécute avant eux ; la série envoie une part toutes les
+  64 draws et l'envoi au fil de l'eau (o10) garde à peu près cet ordre, l'envoi tardif et `ORDER=reverse` non.
 - Le « gros flare rouge » au canonnier sur le 4790K sans `REPLAY_PAR` (capture 1, f1901) : halo orangé autour de
   la source lumineuse en haut de la vue droite ; pas vu sur le 13700KF, mais les captures n'y regardent pas dans la
   même direction. Pas tranché : peut être le flare normal du jeu. À revoir avec une capture du même cadrage sur les deux PC.
