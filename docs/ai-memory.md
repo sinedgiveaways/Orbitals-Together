@@ -341,6 +341,15 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   la coupe en chunks ne perd pas d'état ; l'artefact vient d'une course entre les threads qui enregistrent les chunks
   (état partagé lu ou écrit hors de l'ordre de la frame). Prochain pas : chercher cet état dans `vk_exec_par.c` et ce
   qu'il appelle, puis A/B au même endroit avec 3 threads.
+- **`THREADS=0` + `ORDER=reverse`, même endroit (13/12/2026, captures `20261213-142601`) : l'artefact revient** (faisceaux
+  colorés dans tous les sens, vue du pilote comprise). Sans aucune concurrence : ce n'est pas une course entre threads mais
+  l'ordre. Log : aucune goutte de snapshot uniforme dans les chunks, aucun chunk réenregistré (fix_order hors de cause) ;
+  copies GPU des texel buffers non alignés, aucune copie CPU ni vue nulle. Relu sans faute trouvée : memos par thread
+  (RS/B vidés par commande, TexMemo clé par générations, txm par cb), état c0 des dispatches, anneau des mises à jour
+  uniformes (réensemencé par chunk), conditions, compteurs. L'inverse change aussi les envois : rien n'est envoyé avant
+  la fin du chunk 0, donc un seul prologue (syncs miroir, uploads) avant tous les chunks et le GPU démarre plus tard.
+  `ORBITALS_REPLAY_PAR_SEND_LATE=1` (branche `vibe/replay-par-send-late`) garde l'ordre et retarde les envois : avec
+  `THREADS=0`, artefact = minutage des envois/prologue, propre = état laissé d'un chunk à l'autre.
 - Le « gros flare rouge » au canonnier sur le 4790K sans `REPLAY_PAR` (capture 1, f1901) : halo orangé autour de
   la source lumineuse en haut de la vue droite ; pas vu sur le 13700KF, mais les captures n'y regardent pas dans la
   même direction. Pas tranché : peut être le flare normal du jeu. À revoir avec une capture du même cadrage sur les deux PC.
