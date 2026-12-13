@@ -885,6 +885,39 @@ static void support_fill(uint8_t *b, float w, float h, float point_size) {
 // and reused, draws with the previous draw's program, bound state
 // and textures (shaders and pipeline would be the same) and those that also have its buffers and viewport (all
 // descriptors would be the same). BS and bind_stats_on are in vk_draw_internal.h.
+// ORBITALS_BIND_STATS: how many graphics builds could keep the texture descriptors of an earlier build, as Recompia's
+// texture-only set does (nvn_replay_bind.cpp set_reuse, GPL-3.0, idea only: about 45 % of its texture sets). A build's
+// texture key mixes the pipeline info, the program serial, the texture slot generation and epoch, the sampler
+// generation, the feedback images and every texture and image handle it reads (texel buffers also vk_mem_gen); the
+// key equal to the previous build's on this thread (prev) or to the last build of the same pipeline info (memo, 256
+// entries by info address) means tex_info and texel_view could be skipped. Equal keys whose descriptors differ (bad)
+// would make the key unsafe. Ticks: the texture lookups after the handle reads, the part a reuse would save.
+typedef struct {
+    uint64_t builds, desc, prev, prev_desc, memo, memo_desc, same_bytes, bad, ticks, prev_ticks, memo_ticks;
+} TexReuseStats;
+static _Thread_local TexReuseStats TR;
+typedef struct { const VkPipeInfo *info; uint64_t key, bytes; } TexReuseMemo;
+static _Thread_local TexReuseMemo TRM[256];
+static _Thread_local uint64_t tr_last_key, tr_last_bytes;
+
+static uint64_t tr_mix(uint64_t h, uint64_t w) { return h = (h ^ w) * 0xBF58476D1CE4E5B9ull, h ^ (h >> 31); }
+
+// One graphics build's texture key k, descriptor hash b, texture descriptor count n and lookup ticks t.
+static void tex_reuse_note(const VkPipeInfo *info, uint64_t k, uint64_t b, uint32_t n, uint64_t t) {
+    TR.builds++, TR.desc += n, TR.ticks += t;
+    int prev = k == tr_last_key, same = b == tr_last_bytes;
+    if (prev) TR.prev++, TR.prev_desc += n, TR.prev_ticks += t;
+    if (same) TR.same_bytes++;
+    if (prev && !same) TR.bad++;
+    TexReuseMemo *m = &TRM[((uintptr_t)info >> 6) & 255];
+    if (m->info == info && m->key == k) {
+        TR.memo++, TR.memo_desc += n, TR.memo_ticks += t;
+        if (m->bytes != b) TR.bad++;
+    }
+    m->info = info, m->key = k, m->bytes = b;
+    tr_last_key = k, tr_last_bytes = b;
+}
+
 static void bind_stats(const VkPipeInfo *info) {
     if (!bind_stats_on() || info->bind_point != VK_PIPELINE_BIND_POINT_GRAPHICS) return;
     for (uint32_t i = 0; i < info->n_bindings; i++) {
@@ -907,6 +940,13 @@ static void bind_stats(const VkPipeInfo *info) {
                "uniform blocks' bindings %.3f",
                BS.miss[0] / d, BS.miss[1] / d, BS.miss[2] / d, BS.miss[3] / d, BS.miss[4] / d, BS.miss[5] / d,
                BS.miss[6] / d, BS.miss[7] / d);
+        double tb = TR.builds ? (double)TR.builds : 1, td = TR.desc ? (double)TR.desc : 1;
+        double tt = TR.ticks ? (double)TR.ticks : 1;
+        rt_log("vk_exec: texture reuse over %llu builds with textures (%.2f texture descriptors each): texture key as "
+               "the previous build %.3f (%.3f of descriptors, %.3f of lookup ticks), as the same pipeline's last build "
+               "%.3f (%.3f, %.3f); texture descriptors as the previous build %.3f; equal keys with other descriptors %llu",
+               (unsigned long long)TR.builds, TR.desc / tb, TR.prev / tb, TR.prev_desc / td, TR.prev_ticks / tt,
+               TR.memo / tb, TR.memo_desc / td, TR.memo_ticks / tt, TR.same_bytes / tb, (unsigned long long)TR.bad);
     }
 }
 
@@ -1312,6 +1352,16 @@ void bind_resources(VkExec *ex, const VkPipeInfo *info) {
         lo[s] = i0, hi[s] = i1, i0 = i1;
         if (i1 > lo[s] && !info->tpl[s]) need_w = 1;
     }
+    // ORBITALS_BIND_STATS texture reuse census (tex_reuse_note): key, descriptor hash, count and lookup ticks.
+    int trs = gfx && !xuse && bind_stats_on(), tr_mem = 0;
+    uint64_t trk = 0, trb = 0, trt = 0;
+    uint32_t trn = 0;
+    if (trs) {
+        trk = tr_mix(tr_mix((uintptr_t)info, ex->prog->serial),
+                     (uint64_t)vk_texture_slots_gen() << 32 | vk_texture_epoch());
+        trk = tr_mix(trk, (uint64_t)vk_sampler_gen() << 32 | (uint32_t)ex->nfbl);
+        for (int i = 0; i < ex->nfbl && i < 9; i++) trk = tr_mix(trk, (uintptr_t)ex->fbl_img[i]);
+    }
     uint32_t nd = 0;
     for (uint32_t i = 0; i < info->n_bindings; i++) {
         const VkPipeBinding *b = &info->bindings[i];
@@ -1346,8 +1396,14 @@ void bind_resources(VkExec *ex, const VkPipeInfo *info) {
                     uint64_t h = image_res_handle(ex, st, r, k, img);
                     o[k].w[0] = 0, o[k].w[1] = 0, o[k].w[2] = 0;
                     texel_stage = st;
+                    uint64_t t0 = trs ? plat_cycles() : 0;
                     o[k].view = texel_view(ex, h, img, img && (r->format == 11 || (r->flags & 0x10)));
                     if (need_w) bv[nd + k] = o[k].view;
+                    if (trs) {
+                        if (!tr_mem) tr_mem = 1, trk = tr_mix(trk, vk_mem_gen());   // a view names a buffer span
+                        trt += plat_cycles() - t0, trn++;
+                        trk = tr_mix(trk, h), trb = tr_mix(trb, (uintptr_t)o[k].view);
+                    }
                 }
             } else if (xuse) {
                 kind = 1;
@@ -1360,9 +1416,16 @@ void bind_resources(VkExec *ex, const VkPipeInfo *info) {
                 for (uint32_t k = 0; k < cnt; k++) {
                     int slot = r->slot + (int)k;
                     uint64_t h = image_res_handle(ex, st, r, k, img);
+                    uint64_t t0 = trs ? plat_cycles() : 0;
                     tex_info(ex, r, h, img, r->separate, &o[k].image, &locked);
                     if (ru_cap && !img && slot >= 0 && slot < 128) ru_note_slot(0, st, slot);   // others read 0
                     o[k].w[2] = (uint32_t)o[k].image.imageLayout;   // zero the tail padding
+                    if (trs) {
+                        trt += plat_cycles() - t0, trn++;
+                        trk = tr_mix(trk, h);
+                        trb = tr_mix(tr_mix(tr_mix(trb, (uintptr_t)o[k].image.imageView), (uintptr_t)o[k].image.sampler),
+                                     o[k].w[2]);
+                    }
                 }
                 if (locked) vk_texture_unlock();
             }
@@ -1379,6 +1442,7 @@ void bind_resources(VkExec *ex, const VkPipeInfo *info) {
         }
         nd += cnt;
     }
+    if (trs && trn) tex_reuse_note(info, trk | 1, trb, trn, trt);   // | 1: the first build never matches key 0
     if (n_sets == 2 && lo[1] == info->n_bindings) d0[1] = nd;   // set 1 empty: set 0 runs to the end (run42: its size was 0)
     // A null handle where the descriptor type needs one makes the driver read through NULL (RADV 26.2 inside
     // vkCmdPushDescriptorSetWithTemplateKHR, run39/run40): stop with the binding instead.

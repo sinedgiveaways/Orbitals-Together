@@ -275,6 +275,33 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 - Leçon : l'estimation « 2-3 ms » comptait tout `ubo_word` du profil ; la recherche dans la copie des uniforms
   (`vk_usnap_peek`) reste nécessaire. Estimer un gain depuis le profil par la part propre de ce qui disparaît.
 
+### 13 décembre 2026 — réutiliser le jeu de textures (idée Recompia `set_reuse`) : écarté
+
+- Statut : **écarté** par la mesure. Compteur de #107 (`ORBITALS_BIND_STATS=1`, ligne `vk_exec: texture reuse`),
+  i7-4790K, `0.6.19-8-gcec31ef`, chapitre 6, 6,7 millions de constructions de descripteurs avec textures
+  (11,2 descripteurs de texture chacune). La moitié des draws ne reconstruit déjà rien (`descriptor builds skipped
+  0.498`).
+- Même clé de textures que la construction précédente : 33 % des constructions, mais **11 % du temps de recherche**
+  (`tex_info`/`texel_view`). Même clé que la dernière construction du même pipeline : 38 %, **14 %** du temps. Clés
+  égales avec d'autres descripteurs : 0 (la clé serait sûre).
+- Lecture : les draws qui répètent leurs textures sont ceux où le mémo de textures répond déjà vite. Gain plafonné vers
+  0,2 µs par construction, environ 0,5 ms par frame, avant le coût d'un troisième jeu de descripteurs (layouts et
+  pipelines refaits, un bind de plus). Ne pas implémenter.
+
+### 13 décembre 2026 — AMD RX 6650 XT sur 0.6.19 : points blancs corrigés, blocage GPU après une mort
+
+- Statut : points blancs **vérifiés corrigés** (#101) ; blocage **ouvert**. Samro2364 (#25, i5-10400, RX 6650 XT,
+  1080p docked) : plus de points ni de lignes blanches en écran partagé. 28-30 fps en vue seule (27-29 en 0.6.18),
+  20-25 fps en écran partagé (~22 en 0.6.18).
+- Blocage : `orbitals.log` du ZIP `orbitals-diagnostic-20261212-204441` (le joueur citait à tort `orbitals.2.log`,
+  qui finit normalement). Frames 31457-31474, cinq soumissions de plus d'1 s chacune, puis `FATAL: vk: upload submit
+  failed (-4)` (perte du périphérique). Les marques GPU tombent sur des passes différentes : passe de profondeur seule
+  1920x1080 (format 130), passe à 8 cibles couleur, barrières. Juste avant : le compute `5c2871db056f53ed` construit
+  pour la première fois (208 ms) et un pipeline graphique de 242 ms. Selon le joueur, juste après la mort de son
+  personnage.
+- Prochain pas : le reproduire avec `ORBITALS_GPU_CRUMBS_DRAW=1` (une marque par draw, avec les clés des programmes
+  et les adresses des arguments indirects) pour nommer le draw qui bloque.
+
 ### 12-13 décembre 2026 — polygones noirs en coop avec 0.6.18 ; 0.6.19 revient à `rec`
 
 - Statut : **corrigé à vérifier**. Une occurrence avec 0.6.18 (attente coupée par défaut), RTX 4080, coop avec un
