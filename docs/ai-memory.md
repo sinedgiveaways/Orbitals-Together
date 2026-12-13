@@ -307,8 +307,12 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   ~206 restent en série (moins de deux morceaux) et 17 pour un reset d'occlusion. Une seule bascule dans la scène
   stable (B → A à 92 s), 6 fenêtres de chaque côté : frame 111,7 contre 114,8 ms (**-3 ms**), replay 50,8 contre
   57,1 ms (-6 ms), GPU 37,5 contre 38,0 ms. Aucun artefact signalé pour l'instant ; aucune ligne de validation.
-  Une seule bascule : ne pas conclure. Prochain pas : un run plus long (≥ 6 min, plusieurs bascules), puis le même
-  avec les threads par défaut (3 sur 8 threads logiques).
+  Une seule bascule : ne pas conclure.
+- Run long (ZIP `orbitals-diagnostic-20261213-125237`, `orbitals.log`, mêmes réglages, ~3 min 30 de scène stable,
+  3 bascules) : **pas de gain sur la frame**. B (morceaux) 121,3 ms, A 121,0 ms ; le replay baisse bien
+  (56 contre 62 ms) et le GPU ne bouge pas (39,7). Le -3 ms du premier run venait de la scène. Lecture : avec un
+  thread de plus, l'enregistrement plus court ne raccourcit pas la frame ; autre chose (le jeu ou l'attente `rec`
+  ailleurs) la limite dans cette scène. Reste à essayer une fois avec les 3 threads par défaut avant d'écarter.
 
 ### 13 décembre 2026 — AMD RX 6650 XT sur 0.6.19 : points blancs corrigés, blocage GPU après une mort
 
