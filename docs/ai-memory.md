@@ -373,6 +373,12 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   qu'un chunk plus tardif met en file pendant son enregistrement (uploads de `vk_upload_flush`, copies miroir du
   prologue) part dans l'envoi des chunks précédents et s'exécute avant eux ; la série envoie une part toutes les
   64 draws et l'envoi au fil de l'eau (o10) garde à peu près cet ordre, l'envoi tardif et `ORDER=reverse` non.
+- Réponse du mainteneur : dans ce run, les faisceaux étaient là **tout le temps**, plus ou moins gros, blocs série
+  compris (blocs A B B A, `perf.c` `rt_ab`). Même code de rendu que o10/o9 (seul `SEND_LATE` ajouté depuis
+  `a6f7188`). Hypothèse : l'artefact est un **état qui persiste** (simulation GPU de particules ou de lumière nourrie
+  par sa frame précédente) ; une fois cassé dans un bloc B, il le reste dans les blocs A. Un A/B dans un seul run
+  ne sépare donc pas cet artefact à l'œil. Test : `AB=90`, A (série) jusqu'à 90 s, B jusqu'à 270 s, A ensuite,
+  F9 dans chaque bloc ; propre avant 90 s puis cassé après 270 s = état persistant.
 - Le « gros flare rouge » au canonnier sur le 4790K sans `REPLAY_PAR` (capture 1, f1901) : halo orangé autour de
   la source lumineuse en haut de la vue droite ; pas vu sur le 13700KF, mais les captures n'y regardent pas dans la
   même direction. Pas tranché : peut être le flare normal du jeu. À revoir avec une capture du même cadrage sur les deux PC.
