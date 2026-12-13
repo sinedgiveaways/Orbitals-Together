@@ -311,6 +311,16 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 - Suspect principal : fs `aaa791c20624800c`. C'est le seul fragment shader de cette passe, et #101 (shuffles quad,
   nouveaux en 0.6.19) ne touche que les fragment shaders. Non prouvé. Test : `ORBITALS_SKIP_PROGRAMS=aaa791c20624800c`
   puis mourir au même endroit ; si plus de blocage, lire sa traduction GLSL.
+- **Écarté** (ZIP `orbitals-diagnostic-20261213-034142`) : avec `aaa791c20624800c` sauté (confirmé f2442), le blocage
+  revient à la mort (f4242, perte du périphérique). #101 n'est donc pas mis en cause par ce test.
+- Constante des trois rapports pris dans la passe de profondeur : le premier draw non fini est le premier de la passe,
+  vs `5f630d6b8de695b9` sans fs (jusqu'à 61 623 sommets). Samro2364 est en `memory = import` : le GPU lit les sommets
+  et les storage buffers dans la mémoire du jeu au moment où il exécute, après que `rec` a laissé repartir le jeu.
+  Hypothèse : à la mort, le jeu réécrit des données de géométrie (ou des matrices lues en storage buffer) pendant que
+  le GPU dessine ; des sommets aberrants donnent des triangles géants, plus d'1 s par frame de profondeur, puis la
+  perte du périphérique. Même famille que les polygones noirs de la coop (passe de profondeur, données d'instance).
+- Tests proposés, un par run : `ORBITALS_SUBMIT_CATCHUP=1` (attente complète, comme 0.6.17) ; si plus de blocage,
+  c'est une course de timing. Sinon `ORBITALS_SKIP_PROGRAMS=5f630d6b8de695b9` pour savoir si ce draw seul suffit.
 
 ### 12-13 décembre 2026 — polygones noirs en coop avec 0.6.18 ; 0.6.19 revient à `rec`
 
