@@ -315,6 +315,17 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   AMD). Run de contrôle RTX 4080 : 30 fps, rien de vu.
 - Prochain pas : copier à la soumission les storage buffers écrits par le CPU, puis repasser `SUBMIT_CATCHUP=0`.
 
+#### 13 décembre 2026 — vérifier l'attribution du compteur `MIRROR_RACE`
+
+- Statut : **vérifié dans le code**, occurrence en jeu non mesurée. Build Windows `47bc1d3`,
+  [run 49056490742](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49056490742), PR #108.
+  `race_cb` classe une page modifiée comme réécrite par le CPU si `page_dirty` est vrai. `page_dirty` lit la génération
+  commune `gen_chunk`, que `vk_gpu_written_stamp` peut aussi avancer, puis traite un résultat WriteWatch indisponible
+  comme positif. Le compteur « CPU » peut donc inclure des pages modifiées par un retour GPU.
+- Pour attribuer les écritures, comparer la génération CPU (`cpu_gen_chunk`) et conserver un état inconnu pour les
+  pages sans mesure fiable. Même avec l'attribution exacte, un changement entre enregistrement et fence ne dit pas
+  quels octets la copie GPU a lus ni s'il concerne les SSBO de la passe 0371. Confirmer sur les plages du draw.
+
 ### 12 décembre 2026 — `ORBITALS_SYNC_LATE` (attente une frame plus tôt) : écarté
 
 - Statut : **écarté** (une mesure). PR #97 (fermée), build `0.6.18-19-gab2c6a7`, i7-4790K + RTX 2060 Super,
