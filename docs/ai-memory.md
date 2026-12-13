@@ -301,6 +301,16 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   personnage.
 - Prochain pas : le reproduire avec `ORBITALS_GPU_CRUMBS_DRAW=1` (une marque par draw, avec les clés des programmes
   et les adresses des arguments indirects) pour nommer le draw qui bloque.
+- Reproduit avec `ORBITALS_GPU_CRUMBS_DRAW=1` (ZIP `orbitals-diagnostic-20261212-213636`, écran partagé, mort du
+  personnage, f8427-8447 puis perte du périphérique). Pas une boucle infinie : plusieurs frames de suite prennent
+  chacune plus d'1 s de GPU (« device fault: No fault detected »). Les deux premiers rapports s'arrêtent au même
+  endroit : la passe de profondeur 1920x1080 (format 130), 14 draws commencés et non finis, puis la barrière. Ces
+  draws : vs `5f630d6b8de695b9`, `6bed727c3d90bf31`, `9412dde05518ccc6` sans fs, et un seul avec fs :
+  vs `ba3783ca0ec2ed5a` + fs `aaa791c20624800c` (alpha test probable). Le 3e rapport, pris pendant la perte du
+  périphérique, tombe ailleurs (draws indirects, vs `b0bfec4affd163d9` + fs `f082618a76628db3`).
+- Suspect principal : fs `aaa791c20624800c`. C'est le seul fragment shader de cette passe, et #101 (shuffles quad,
+  nouveaux en 0.6.19) ne touche que les fragment shaders. Non prouvé. Test : `ORBITALS_SKIP_PROGRAMS=aaa791c20624800c`
+  puis mourir au même endroit ; si plus de blocage, lire sa traduction GLSL.
 
 ### 12-13 décembre 2026 — polygones noirs en coop avec 0.6.18 ; 0.6.19 revient à `rec`
 
