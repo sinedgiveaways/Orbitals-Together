@@ -266,6 +266,15 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   entrées ratant), `bind_range` 6,8 % (`vk_mem_use` 5,0 %), `bind_vertex_buffers` 6,7 %, `vk_usnap_peek` 4,6 %,
   `ubo_info` 4,2 % (`vk_usnap_find`). Pas de point chaud unique : des coûts de 3 à 8 % chacun.
 
+### 13 décembre 2026 — identifiant de texture lu une fois par draw (#99) : correct, gain minime
+
+- Statut : **vérifié**, fusionné. i7-4790K, 0.6.19 + #99, chapitre 6 immobile, ~8,5 fps, `ORBITALS_TRACE=perf,draw`.
+- `ORBITALS_HANDLE_MEMO=check` : aucune différence entre la première lecture et la relecture.
+- `ab` : 12,1 mots lus par draw, 7,0 repris du mémo ; préparation d'un draw 2,67 → 2,59 µs (médianes), ressources
+  1,60 → 1,53 µs. Environ 1 ms par frame sur ~118 ms, invisible dans le temps de frame (bascule : 118,7 → 118,6).
+- Leçon : l'estimation « 2-3 ms » comptait tout `ubo_word` du profil ; la recherche dans la copie des uniforms
+  (`vk_usnap_peek`) reste nécessaire. Estimer un gain depuis le profil par la part propre de ce qui disparaît.
+
 ### 12-13 décembre 2026 — polygones noirs en coop avec 0.6.18 ; 0.6.19 revient à `rec`
 
 - Statut : **corrigé à vérifier**. Une occurrence avec 0.6.18 (attente coupée par défaut), RTX 4080, coop avec un
