@@ -379,6 +379,14 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   par sa frame précédente) ; une fois cassé dans un bloc B, il le reste dans les blocs A. Un A/B dans un seul run
   ne sépare donc pas cet artefact à l'œil. Test : `AB=90`, A (série) jusqu'à 90 s, B jusqu'à 270 s, A ensuite,
   F9 dans chaque bloc ; propre avant 90 s puis cassé après 270 s = état persistant.
+- **Fait (13/12/2026, diag `20261213-155942`, captures `20261213-154415`) : les colonnes larges sont là en série
+  avant tout chunk.** Blocs d'après le log : A (série) jusqu'à ~f2700, B ~f2700-8100, A ~f8100-13500. Cap-1 (f2070,
+  aucun chunk encore enregistré dans le run) : colonnes verticales larges au canonnier et une large colonne orange au
+  bord gauche du pilote, comme cap-3 (f6144, chunks). Le mainteneur : « cassé tout le long ». **`REPLAY_PAR` n'est
+  donc pas prouvé coupable** : les écarts propre/cassé de o9, o10, o11 et o12 tiennent sans doute au moment et au
+  cadrage de la scène, jugés à l'œil (les faisceaux en diagonale de o12 peuvent être les mêmes colonnes vues sous un
+  autre angle). Les conclusions « course entre threads », « ordre », « minutage des envois » plus haut sont à oublier.
+  Reste à savoir si ces colonnes existent sur console (effet normal de la scène ou bug de rendu hors `REPLAY_PAR`).
 - Le « gros flare rouge » au canonnier sur le 4790K sans `REPLAY_PAR` (capture 1, f1901) : halo orangé autour de
   la source lumineuse en haut de la vue droite ; pas vu sur le 13700KF, mais les captures n'y regardent pas dans la
   même direction. Pas tranché : peut être le flare normal du jeu. À revoir avec une capture du même cadrage sur les deux PC.
