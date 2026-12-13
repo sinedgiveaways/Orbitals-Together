@@ -14,6 +14,7 @@
 // The design follows totk-pc-recomp's vk_crumbs.c (MIT, 710b7f5) and Savage Wind Recomp's GPU checkpoints; the code
 // is ours.
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "host.h"
@@ -21,7 +22,11 @@
 #include "vk.h"
 #include "vk_rec.h"
 
-enum { RING = 4096 };   // records kept: a loss is noticed within a few frames of the hang
+// Records kept: a loss is noticed within a few frames of the hang. Passes and dispatches alone: 4096 (issue #25,
+// 13/12/2026, RX 6650 XT: the GPU was 1500 marks behind the CPU when the hang was reported). With draw marks
+// (ORBITALS_GPU_CRUMBS_DRAW) the same hang was 7600 marks behind and every record had been overwritten, so the ring
+// holds 65536 then (about 10 MiB, only while that diagnosis is on).
+enum { RING_PASSES = 4096, RING_DRAWS = 65536 };
 typedef struct {
     uint32_t id;
     uint8_t kind, ncolor;
@@ -39,7 +44,8 @@ static int active;                                // marks are recorded (either 
 static VkBuffer buf;
 static VmaAllocation alloc;
 static volatile uint32_t *words;
-static Mark ring[RING];
+static Mark *ring;      // RING_PASSES or RING_DRAWS records; never freed, a late report may still read it
+static uint32_t ring_n;
 static uint32_t seq;   // marks made; several replay threads (ORBITALS_REPLAY_PAR) take ids at once
 static int mode;       // rt_knob: 1 on, 2 "ab" (on in the B blocks, for its A/B)
 static int draws;      // ORBITALS_GPU_CRUMBS_DRAW
@@ -49,6 +55,14 @@ void vk_crumbs_init(void) {
     mode = rt_knob("GPU_CRUMBS", "1");
     draws = rt_knob("GPU_CRUMBS_DRAW", "0");
     if (!c || !mode) return;
+    if (!ring) {
+        ring_n = draws ? RING_DRAWS : RING_PASSES;
+        ring = calloc(ring_n, sizeof *ring);
+        if (!ring) {
+            rt_log("vk: GPU breadcrumbs unavailable (no memory for %u records)", ring_n);
+            return;
+        }
+    }
     if (c->has_nv_checkpoints) {
         set_checkpoint = (PFN_vkCmdSetCheckpointNV)vkGetDeviceProcAddr(c->device, "vkCmdSetCheckpointNV");
         active = set_checkpoint != NULL;
@@ -97,7 +111,7 @@ uint32_t vk_crumb_begin(VkCommandBuffer cb, int kind, uint32_t w, uint32_t h, ui
     if (!active || !cb || !RT_KNOB_ON(mode)) return 0;
     uint32_t id = __atomic_add_fetch(&seq, 1, __ATOMIC_RELAXED);
     if (!id) id = __atomic_add_fetch(&seq, 1, __ATOMIC_RELAXED);   // 0 means no mark
-    Mark *m = &ring[id % RING];
+    Mark *m = &ring[id % ring_n];
     *m = (Mark){.id = id, .kind = (uint8_t)kind, .ncolor = (uint8_t)(ncolor > 8 ? 8 : ncolor), .w = w, .h = h, .d = d,
                 .depth = depth, .frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED)};
     if (color) memcpy(m->color, color, sizeof *color * m->ncolor);
@@ -109,7 +123,7 @@ uint32_t vk_crumb_begin(VkCommandBuffer cb, int kind, uint32_t w, uint32_t h, ui
 // covered (clears, copies, blits, the present's scaling): four runs, four frames, the same place.
 uint32_t vk_crumb_op(VkCommandBuffer cb, const char *what, uint32_t w, uint32_t h) {
     uint32_t id = vk_crumb_begin(cb, VK_CRUMB_OP, w, h, 0, 0, NULL, 0);
-    if (id) ring[id % RING].what = what;
+    if (id) ring[id % ring_n].what = what;
     return id;
 }
 
@@ -123,7 +137,7 @@ static _Thread_local uint32_t prev;   // this thread's last draw mark
 // given, which for an indirect draw only the argument buffer says.
 void vk_crumb_draw_ind(uint64_t ind, uint64_t count, uint32_t max) {
     if (!draws || !prev) return;
-    Mark *m = &ring[prev % RING];
+    Mark *m = &ring[prev % ring_n];
     if (m->id == prev) m->ind = ind, m->ind_count = count, m->h = max;
 }
 
@@ -133,7 +147,7 @@ void vk_crumb_draw(VkCommandBuffer cb, const uint8_t *vs, const uint8_t *fs, uin
     if (prev && prev_cb == cb) vk_crumb_end(cb, VK_CRUMB_DRAW, prev);
     uint32_t id = vk_crumb_begin(cb, VK_CRUMB_DRAW, 0, 0, 0, 0, NULL, 0);
     if (id) {
-        Mark *m = &ring[id % RING];
+        Mark *m = &ring[id % ring_n];
         memcpy(m->key[0], vs, 32);
         if ((m->has_fs = fs != NULL)) memcpy(m->key[1], fs, 32);
         m->w = count;   // vertices; 0x7fffffff: indirect
@@ -143,7 +157,7 @@ void vk_crumb_draw(VkCommandBuffer cb, const uint8_t *vs, const uint8_t *fs, uin
 
 // The compute program of a dispatch mark: a hang inside a dispatch names its shader as a draw's does.
 void vk_crumb_cs(uint32_t id, const uint8_t *cs) {
-    if (id && cs) memcpy(ring[id % RING].key[0], cs, 32), ring[id % RING].has_fs = 1;
+    if (id && cs) memcpy(ring[id % ring_n].key[0], cs, 32), ring[id % ring_n].has_fs = 1;
 }
 
 void vk_crumb_end(VkCommandBuffer cb, int kind, uint32_t id) {
@@ -151,7 +165,7 @@ void vk_crumb_end(VkCommandBuffer cb, int kind, uint32_t id) {
 }
 
 static void describe(uint32_t id, char *o, size_t size) {
-    const Mark *m = &ring[id % RING];
+    const Mark *m = &ring[id % ring_n];
     if (!id) {
         snprintf(o, size, "nothing yet");
         return;

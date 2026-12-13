@@ -334,6 +334,18 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   perte du périphérique. Même famille que les polygones noirs de la coop (passe de profondeur, données d'instance).
 - Tests proposés, un par run : `ORBITALS_SUBMIT_CATCHUP=1` (attente complète, comme 0.6.17) ; si plus de blocage,
   c'est une course de timing. Sinon `ORBITALS_SKIP_PROGRAMS=5f630d6b8de695b9` pour savoir si ce draw seul suffit.
+- Résultats (ZIP `orbitals-diagnostic-20261213-134214`, commentaire #25 du 13/12 18:44). Le commentaire mélange les
+  fichiers ; d'après les logs eux-mêmes :
+  - `orbitals.1.log`, `SUBMIT_CATCHUP=1` confirmé : blocage quand même (8 rapports de 1 s, f3776-3877, perte du
+    périphérique). **Pas une course de timing entre le CPU et le GPU** : l'hypothèse « le jeu réécrit les sommets
+    pendant que le GPU dessine » tombe, l'attente complète l'empêche. Les marques (sans draws) tombent toutes dans la
+    passe de profondeur 1920×1080 (format 130) ou la passe couleur `97,64,44,50,44,44,44,44` qui suit.
+  - `orbitals.log`, `SKIP_PROGRAMS=5f630d6b8de695b9` confirmé (f411) + `GPU_CRUMBS_DRAW=1` : blocage quand même
+    (rapports de 1 s, perte du périphérique). Ce draw seul n'est pas la cause. Les marques de draw sont inutilisables :
+    le GPU avait ~7 600 marques de retard et l'anneau n'en gardait que 4 096 (« no record: a later mark took its
+    slot » partout). Les f13176-16838 du commentaire viennent d'`orbitals.4.log`, un run plus ancien sans saut.
+  - Correction : l'anneau passe à 65 536 entrées quand `GPU_CRUMBS_DRAW` est actif (`vk_crumbs.c`). Prochain test :
+    `GPU_CRUMBS_DRAW=1` seul, avec cette version, pour nommer le draw non fini.
 
 ### 12-13 décembre 2026 — polygones noirs en coop avec 0.6.18 ; 0.6.19 revient à `rec`
 
