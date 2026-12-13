@@ -334,6 +334,13 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   aussi la vue du pilote (gauche), absentes des deux essais sans, plus un faisceau en diagonale à droite. Hypothèse à
   vérifier : l'état d'écran partagé (viewport/scissor) ou des données de particules perdus à une coupe de chunk.
   Test qui sépare coupe et course entre threads : `REPLAY_PAR=1` + `REPLAY_PAR_THREADS=0` au même endroit.
+- **`REPLAY_PAR=1` + `REPLAY_PAR_THREADS=0`, 4790K, même endroit (13/12/2026, captures `20261213-135452`) : propre.**
+  Log : `replay in chunks of 384 draws on 0 threads besides the replay thread` ; en jeu 18-20 envois par fenêtre
+  découpés en 3 à 6 chunks, donc les coupes ont bien lieu. Captures 1-2 (f3579, f3723) : vue du pilote sans colonnes
+  larges, colonnes fines au canonnier comme sans `REPLAY_PAR` ; jugé sans problème par le mainteneur. Conclusion :
+  la coupe en chunks ne perd pas d'état ; l'artefact vient d'une course entre les threads qui enregistrent les chunks
+  (état partagé lu ou écrit hors de l'ordre de la frame). Prochain pas : chercher cet état dans `vk_exec_par.c` et ce
+  qu'il appelle, puis A/B au même endroit avec 3 threads.
 - Le « gros flare rouge » au canonnier sur le 4790K sans `REPLAY_PAR` (capture 1, f1901) : halo orangé autour de
   la source lumineuse en haut de la vue droite ; pas vu sur le 13700KF, mais les captures n'y regardent pas dans la
   même direction. Pas tranché : peut être le flare normal du jeu. À revoir avec une capture du même cadrage sur les deux PC.
