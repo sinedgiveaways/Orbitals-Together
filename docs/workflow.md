@@ -59,11 +59,15 @@ A run that meets new programs dumps them; translating them and running again is 
 
 ## Exchanging data
 
-The player uploads `.7z` archives to the `analysis-data` release of `sinedgiveaways/tool`; the assets are listed with
-`gh api repos/sinedgiveaways/tool/releases/tags/analysis-data --jq '.assets[]|"\(.id) \(.name)"'`, each one downloaded
-with `gh api -H "Accept: application/octet-stream" repos/sinedgiveaways/tool/releases/assets/<id>` (`gh release
-download` fails in some environments) and deleted right after (`gh api -X DELETE repos/sinedgiveaways/tool/releases/assets/<id>`).
-Use the repository's current name: after the rename, deletes through `Lichii-tool` answered 401.
+The player uploads `.7z` archives and diagnostic ZIPs to the `analysis-data` release of the **private** repository
+`sinedgiveaways/orbitals-analysis`; the assets are listed with
+`gh api repos/sinedgiveaways/orbitals-analysis/releases/tags/analysis-data --jq '.assets[]|"\(.id) \(.name)"'`, each one
+downloaded with `gh api -H "Accept: application/octet-stream" repos/sinedgiveaways/orbitals-analysis/releases/assets/<id>`
+(`gh release download` fails in some environments) and deleted once no open investigation needs it
+(`gh api -X DELETE repos/sinedgiveaways/orbitals-analysis/releases/assets/<id>`). An assistant needs that repository in
+its GitHub connection's allowed list. Until 14/12/2026 the release was on `sinedgiveaways/tool`, a fork of a public
+repository that GitHub does not let be made private; its assets were moved and deleted there. Never upload game data to
+a public repository.
 
 Nothing derived from the game goes into a repository or stays on a release:
 

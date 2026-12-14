@@ -19,6 +19,10 @@ sur la branche voulue et lui donner cette consigne :
   la réception des entrées tactiles ou manette et leur attribution au joueur sur l’hôte.
 - **Build et régressions** — [développement](../DEVELOPMENT.md). Comparer le dernier succès et le premier
   échec avec le même scénario. Associer chaque résultat à un commit ou tag et à la plateforme testée.
+- **Diagnostics et captures du mainteneur** — release `analysis-data` du dépôt **privé**
+  `sinedgiveaways/orbitals-analysis` (depuis le 14/12/2026 ; avant, `sinedgiveaways/tool`, fork public qui ne peut
+  pas devenir privé, vidé). Commandes dans [workflow](workflow.md#exchanging-data). L'IA doit avoir ce dépôt dans les
+  dépôts autorisés de sa connexion GitHub.
 
 ## Repères historiques vérifiables
 
