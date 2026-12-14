@@ -35,7 +35,8 @@ sur la branche voulue et lui donner cette consigne :
     cause. Test demandé : `ORBITALS_MEMORY=auto` + `TRACE=perf` + `GPU_CRUMBS_DRAW=1`, build de #112. Voir l'entrée
     « AMD RX 6650 XT sur 0.6.19 ».
   - Chapitre 8, traînées horizontales (éclair bleu, barre orange) dans la vue du canonnier : reproduites aussi sur le
-    RTX 4080, au début de la séquence du canonnier seulement ; dans le tampon d'effets translucides. Test demandé :
+    RTX 4080, intermittentes (certaines parties seulement), au début de la séquence du canonnier ; dans le tampon
+    d'effets translucides. Test demandé :
     Maj+F9 avec `ORBITALS_DUMP_DRAWS=b50455be21b1ac53`. Voir l'entrée « 4790K : mesurer le parallélisme du replay ».
 - **Ensuite** : `REPLAY_PAR` à 3 threads par défaut (-6 ms par frame sur le 4790K) : le chapitre 8 n'est pas en cause ;
   A/B à faire au chapitre 12, en coop, sur la RTX 4080 et sur l'AMD, avec un réglage pour revenir en arrière.
@@ -476,6 +477,11 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   `ORBITALS_DUMP_DRAWS=b50455be21b1ac53` et `ORBITALS_DUMP_DRAWS_RECT=960,380,960,320` : une image après chaque draw
   du tampon d'effets sur la zone de la traînée, avec les buffer textures de chaque draw. Il nommera le draw et dira si
   son vertex shader reçoit des données aberrantes. En parallèle : une vidéo console du même moment.
+- **Intermittent d'une partie à l'autre** (14/12, même PC, session `20261214-150233`) : au même début de séquence du
+  canonnier, aucune traînée de toute la partie. Ce n'est donc pas seulement l'endroit. Le Maj+F9 de cette partie
+  (f2316, avec `DUMP_DRAWS`) sert de référence propre : 61 images après chaque draw du tampon d'effets, les colonnes
+  verticales normales sont les draws 37 à 59. Le mainteneur garde les deux variables `DUMP_DRAWS` et appuie sur Maj+F9
+  la prochaine fois que la traînée apparaît ; comparer alors draw par draw avec ce dump.
 - Le « gros flare rouge » au canonnier sur le 4790K sans `REPLAY_PAR` (capture 1, f1901) : halo orangé autour de
   la source lumineuse en haut de la vue droite ; pas vu sur le 13700KF, mais les captures n'y regardent pas dans la
   même direction. Pas tranché : peut être le flare normal du jeu. À revoir avec une capture du même cadrage sur les deux PC.
