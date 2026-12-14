@@ -46,10 +46,11 @@ sur la branche voulue et lui donner cette consigne :
     « 0.6.17 : pipelines propres, anneau d'occlusion ».
 - **Ensuite** : `REPLAY_PAR` à 3 threads par défaut (-6 ms par frame sur le 4790K) : le chapitre 8 n'est pas en cause ;
   A/B à faire au chapitre 12, en coop, sur la RTX 4080 et sur l'AMD, avec un réglage pour revenir en arrière.
-- **Autres bugs ouverts** : ultrawide (#38, branche `feat/ultrawide-experiment`), polygones noirs en coop (corrigé
-  à vérifier). Le ciel orange et la tache du chapitre 12 font partie du bug visuel ci-dessus ; les branches
+- **Autres bugs ouverts** : polygones noirs en coop (corrigé à vérifier). Ultrawide (#38) clos le 14/12 : en place
+  depuis 0.6.16 (`ultrawide = 1`), confirmé en 21:9 ; la branche `feat/ultrawide-experiment` (première tentative,
+  dépassée) est supprimée. Le ciel orange et la tache du chapitre 12 font partie du bug visuel ci-dessus ; les branches
   `diag/occlusion-flicker` et `diag/full-capture` servent à ce bug. Le gel après F1 > Niveau est clos (14/12).
-- **Branches gardées hors de `main`** : celles citées ci-dessus, `feat/native-oodle` (code cité par la roadmap) et
+- **Branches gardées hors de `main`** : `diag/occlusion-flicker`, `diag/full-capture`, `feat/native-oodle` (code cité par la roadmap) et
   `feat/skip-programs-dispatches` (`SKIP_PROGRAMS` pour les dispatches, jamais proposé). Les autres ont été
   supprimées le 14/12 : fusionnées, fermées sans fusion, ou écartées dans cette mémoire.
 - **Données** : diagnostics et captures sur la release `analysis-data` du dépôt privé
@@ -67,6 +68,8 @@ ne démontrent pas la résolution. Si la signature revient, vérifier la révisi
 shaders utilisés avant d’attribuer le crash au TLS. Aucune validation nouvelle sur la branche courante.
 
 ### 10 décembre 2026 — ultrawide, issue #38
+
+- Statut : **vérifié**, issue close le 14/12/2026 : livré en 0.6.16 (bascule F1, `ultrawide = 1`), confirmé en 21:9.
 
 La [roadmap](roadmap.md), §6.9.1–2, écarte les onze premières candidates et décrit la famille de projection
 ainsi que le patch proposé. Avant de reprendre cette recherche, vérifier le patch réellement appliqué
