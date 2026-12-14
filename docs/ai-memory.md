@@ -24,6 +24,33 @@ sur la branche voulue et lui donner cette consigne :
   pas devenir privé, vidé). Commandes dans [workflow](workflow.md#exchanging-data). L'IA doit avoir ce dépôt dans les
   dépôts autorisés de sa connexion GitHub.
 
+## Où on en est (14/12/2026, `main` après #116)
+
+À relire en premier par l'IA qui prend le relais ; mettre à jour quand un point change.
+
+- **Version publiée** : 0.6.19. Depuis, sur `main` : anneau de marques GPU agrandi (#112), liens et bouton « signaler
+  un bug » du lanceur vers Orbitals-Together (#116), mémoire et docs. Rien de cela n'est publié.
+- **En attente d'un test, ne rien changer avant le résultat :**
+  - Issue #25 (Samro2364, RX 6650 XT) : blocage GPU à la mort en écran partagé. VRAM non saturée, aucun draw seul en
+    cause. Test demandé : `ORBITALS_MEMORY=auto` + `TRACE=perf` + `GPU_CRUMBS_DRAW=1`, build de #112. Voir l'entrée
+    « AMD RX 6650 XT sur 0.6.19 ».
+  - Chapitre 8, traînées horizontales (éclair bleu, trait cyan) dans la vue du canonnier : présentes aussi sans
+    `REPLAY_PAR` et dans le run `THREADS=0` jugé propre. Le mainteneur doit envoyer des captures du même passage
+    prises sur le PC principal (13700KF + RTX 4080) pour savoir si c'est propre au 4790K. Voir l'entrée « 4790K :
+    mesurer le parallélisme du replay ».
+- **Ensuite** : `REPLAY_PAR` à 3 threads par défaut (-6 ms par frame sur le 4790K), une fois le chapitre 8 tranché ;
+  A/B à faire au chapitre 12, en coop, sur la RTX 4080 et sur l'AMD, avec un réglage pour revenir en arrière.
+- **Autres bugs ouverts** : ciel orange (branches de diagnostic `diag/occlusion-flicker`, `diag/full-capture`),
+  tache au plafond du chapitre 12, gel après F1 > Niveau, ultrawide (#38, branche `feat/ultrawide-experiment`),
+  polygones noirs en coop (corrigé à vérifier). Chacun a son entrée plus bas.
+- **Branches gardées hors de `main`** : celles citées ci-dessus, `feat/native-oodle` (code cité par la roadmap) et
+  `feat/skip-programs-dispatches` (`SKIP_PROGRAMS` pour les dispatches, jamais proposé). Les autres ont été
+  supprimées le 14/12 : fusionnées, fermées sans fusion, ou écartées dans cette mémoire.
+- **Données** : diagnostics et captures sur la release `analysis-data` du dépôt privé
+  `sinedgiveaways/orbitals-analysis` ([workflow](workflow.md#exchanging-data)). `pmocer-latibro` est retiré.
+- **Vérifications** : `uv run tools/docs/check.py` passe de nouveau (14/12). Le hook de commit
+  (`tools/git/pre-commit`) n'a donc plus de raison d'être contourné.
+
 ## Repères historiques vérifiables
 
 ### 25 novembre 2026 — crashs aléatoires, correction documentée
@@ -83,6 +110,22 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   compute pipeline se construit en ligne. Le dump des threads (`host: submissions: … in "<étape>"`) tranche,
   et depuis #69 l'étape nomme le `cs` en cours.
 - Reste : FPS bas chez lui (11-12 fps en niveau, 6-8 en écran partagé, GPU ~40 ms par frame).
+
+#### Confirmation sur v0.6.18 (RX 6650 XT)
+
+- Statut : **vérifié** sur le [diagnostic de l'issue #25](https://github.com/sinedgiveaways/Orbitals-Together/issues/25#issuecomment-7659420262).
+  Windows 11, i5-10400, Radeon RX 6650 XT, Adrenalin 26.11.2, 1920×1080 docked. Le log confirme
+  `SUBMIT_CATCHUP` désactivé et des copies d'uniforms à la soumission. Le jeu passe en écran partagé et se termine
+  par `window closed; exiting` à la frame 6446.
+- Vue unique f2460–3300 : 26–30 fps selon les fenêtres de 60 images. Écran partagé f3360–6420 : médiane 22,1 fps,
+  fenêtres 18,9–25,3, environ 23,1 ms de replay et 32,7 ms de GPU en médiane. Les 429 dernières images donnent
+  20,0 fps, 1 % bas 15,4, contre 7,8 fps dans la fenêtre finale du run précédent (`0.6.16-10-g902da2f`). Deux
+  sessions de durée différente. Jusqu'à 6,2 Gio de mémoire résidente du jeu pendant l'écran partagé.
+- Saccades distinctes : f417 à 1,46 s, dont 1,31 s pour construire un pipeline **graphique** one-shot (4 sommets,
+  cible 32×32, attente de fence de 1 s récupérée). f2154 à 2,10 s, cause non établie. Les deux pics précèdent
+  la transition vers l'écran partagé.
+- Particules pixélisées et contour sombre à droite signalés par le joueur. La capture montre deux vues différentes
+  et ne permet pas de localiser la passe fautive. Une capture Maj+F9 dans la scène suffit pour commencer l'analyse.
 
 ### 12 décembre 2026 — gel après des chargements de chapitre par F1 > Niveau
 
@@ -169,6 +212,20 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   attente par frame suffit à sérialiser.
 - Prochain pas : servir les résultats d'occlusion sans attendre toute la file (attente de la seule requête, ou
   résultats de la frame précédente comme sur console). Artefacts visuels des blocs A non relevés.
+
+#### Vérification du diagnostic de 14 h 24
+
+- À la bascule f9902 dans la scène lourde, les dernières et premières fenêtres à 100 % dans un mode
+  (f9900 et f10020) affichent 59,0 et 56,2 ms. En excluant les fenêtres mixtes et la transition,
+  de f8280 à f10320, la moyenne est de 56,0 ms en B sur 28 fenêtres et 55,4 ms en A sur 6 fenêtres.
+- La pause pendant le film d'entrée se reproduit pour la troisième fois, à f1300 (1 333 ms). Les trois
+  diagnostics ont la même séquence de soumissions, draws et dispatches autour du pic, 41 nouvelles
+  textures et 0 ms de construction de pipeline. Plus tard, f8075 prend 1 160 ms avec 0 ms d'attente de
+  fence dans le flight recorder et 0 ms de pipeline. Les causes des pauses restent à isoler côté CPU
+  et chargement.
+- [PR #81](https://github.com/sinedgiveaways/Orbitals-Together/pull/81) propose `rec-ab` pour séparer
+  l'attente de la mise en file GPU de l'attente de la fin de son exécution. Mesurer sur un passage lourd
+  stable et vérifier les chapitres 6 et 10 ainsi que les résultats d'occlusion avant de retenir ce mode.
 
 ### 12 décembre 2026 — `SUBMIT_CATCHUP=rec` : gain partiel
 
@@ -305,6 +362,108 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   ni dump, caméra fixe au chapitre 6. Relever `perf: replay in chunks`, temps CPU, GPU et temps de frame. Garder
   les contrôles d'occlusion. Si le GPU ralentit, examiner les coupures à l'intérieur des passes.
 
+- Premier A/B (ZIP `orbitals-diagnostic-20261213-123747`, `0.6.19-16-ga6f7188`, `REPLAY_PAR=ab`, `AB=30`,
+  `REPLAY_PAR_THREADS=1`, `TRACE=perf`, chapitre 6 immobile, 136 s). Les gros envois passent bien en morceaux :
+  17 soumissions de ~5 850 draws en 14 morceaux par ligne de log, ~28 ms d'enregistrement par frame en morceaux ;
+  ~206 restent en série (moins de deux morceaux) et 17 pour un reset d'occlusion. Une seule bascule dans la scène
+  stable (B → A à 92 s), 6 fenêtres de chaque côté : frame 111,7 contre 114,8 ms (**-3 ms**), replay 50,8 contre
+  57,1 ms (-6 ms), GPU 37,5 contre 38,0 ms. Aucun artefact signalé pour l'instant ; aucune ligne de validation.
+  Une seule bascule : ne pas conclure.
+- Run long (ZIP `orbitals-diagnostic-20261213-125237`, `orbitals.log`, mêmes réglages, ~3 min 30 de scène stable,
+  3 bascules) : **pas de gain sur la frame**. B (morceaux) 121,3 ms, A 121,0 ms ; le replay baisse bien
+  (56 contre 62 ms) et le GPU ne bouge pas (39,7). Le -3 ms du premier run venait de la scène. Lecture : avec un
+  thread de plus, l'enregistrement plus court ne raccourcit pas la frame ; autre chose (le jeu ou l'attente `rec`
+  ailleurs) la limite dans cette scène. Reste à essayer une fois avec les 3 threads par défaut avant d'écarter.
+- **3 threads (défaut sur 8 threads logiques) : gain net.** ZIP `orbitals-diagnostic-20261213-130847`, `REPLAY_PAR=ab`,
+  `AB=30`, `TRACE=perf`, chapitre 6 immobile, 3 bascules dans la scène stable. Moyennes : B 116,7 ms par frame
+  (49 fenêtres), A 123,1 ms (42) : **-6,4 ms** (~5 %). Replay 49,2 contre 63,8 ms (-14,6), GPU 38,2 contre 39,7.
+  Les trois bascules vont dans le même sens : -7,4, -4,9, -6,3 ms (3 fenêtres de chaque côté). Aucune ligne de
+  validation ni de blocage dans le log. Artefacts visuels : à confirmer par le mainteneur.
+- Prochain pas avant d'en faire le défaut : `REPLAY_PAR=1` en jeu normal (chapitres 4, 8, 12, écran partagé, coop),
+  recherche d'artefacts ; puis sur AMD (Samro2364).
+- `REPLAY_PAR=1` en jeu normal (ZIP `orbitals-diagnostic-20261213-131850` + `20261213-131320.7z`, chapitres 4
+  puis 8, écran partagé) : le mainteneur signale des problèmes au chapitre 8. Captures F9 (f5651) et Maj+F9
+  (f5866), siège du canonnier, objectif « Trouver le boîtier d'alimentation » : grandes colonnes de lumière
+  verticales orange, blanches et cyan sur les deux vues, de couleur différente entre les deux captures. Ressemble aux
+  traînées des sprites Niagara de novembre (roadmap, `fd6c046`, données de particules écrites par le GPU abîmées),
+  mais pas prouvé que ce n'est pas l'effet normal de la scène. Test qui tranche : même endroit sans `REPLAY_PAR`.
+  Ne pas en faire le défaut avant.
+- **Même endroit sans `REPLAY_PAR` (13/12/2026) : l'artefact vient de `REPLAY_PAR`.** 4790K (captures
+  `20261213-132749`, log sans ligne `replay in chunks`, mode `mirror`) et 13700KF + RTX 4080 (`20261213-133440`,
+  jugé propre par le mainteneur) : la vue du canonnier (droite) a des colonnes verticales fines multicolores sur les
+  deux PC ; c'est l'effet normal de la scène. Avec `REPLAY_PAR=1` (`131320`), des colonnes bien plus larges couvrent
+  aussi la vue du pilote (gauche), absentes des deux essais sans, plus un faisceau en diagonale à droite. Hypothèse à
+  vérifier : l'état d'écran partagé (viewport/scissor) ou des données de particules perdus à une coupe de chunk.
+  Test qui sépare coupe et course entre threads : `REPLAY_PAR=1` + `REPLAY_PAR_THREADS=0` au même endroit.
+- **`REPLAY_PAR=1` + `REPLAY_PAR_THREADS=0`, 4790K, même endroit (13/12/2026, captures `20261213-135452`) : propre.**
+  Log : `replay in chunks of 384 draws on 0 threads besides the replay thread` ; en jeu 18-20 envois par fenêtre
+  découpés en 3 à 6 chunks, donc les coupes ont bien lieu. Captures 1-2 (f3579, f3723) : vue du pilote sans colonnes
+  larges, colonnes fines au canonnier comme sans `REPLAY_PAR` ; jugé sans problème par le mainteneur. Conclusion :
+  la coupe en chunks ne perd pas d'état ; l'artefact vient d'une course entre les threads qui enregistrent les chunks
+  (état partagé lu ou écrit hors de l'ordre de la frame). Prochain pas : chercher cet état dans `vk_exec_par.c` et ce
+  qu'il appelle, puis A/B au même endroit avec 3 threads.
+- **`THREADS=0` + `ORDER=reverse`, même endroit (13/12/2026, captures `20261213-142601`) : l'artefact revient** (faisceaux
+  colorés dans tous les sens, vue du pilote comprise). Sans aucune concurrence : ce n'est pas une course entre threads
+  (l'essai suivant montre que l'ordre lui-même n'y est pour rien non plus). Log : aucune goutte de snapshot uniforme dans les chunks, aucun chunk réenregistré (fix_order hors de cause) ;
+  copies GPU des texel buffers non alignés, aucune copie CPU ni vue nulle. Relu sans faute trouvée : memos par thread
+  (RS/B vidés par commande, TexMemo clé par générations, txm par cb), état c0 des dispatches, anneau des mises à jour
+  uniformes (réensemencé par chunk), conditions, compteurs. L'inverse change aussi les envois : rien n'est envoyé avant
+  la fin du chunk 0, donc un seul prologue (syncs miroir, uploads) avant tous les chunks et le GPU démarre plus tard.
+  `ORBITALS_REPLAY_PAR_SEND_LATE=1` (branche `vibe/replay-par-send-late`) garde l'ordre et retarde les envois : avec
+  `THREADS=0`, artefact = minutage des envois/prologue, propre = état laissé d'un chunk à l'autre.
+- **`THREADS=0` + `SEND_LATE=1`, ordre normal, même endroit (13/12/2026, captures `20261213-150827`) : l'artefact
+  revient** (cap-2 f1801 : larges faisceaux orange et bleus des deux côtés). Log : `replay chunks taken in order, sent
+  once all are recorded`, 18-20 envois en 5 chunks par fenêtre. Seul changement mesuré : `first send` ~12 ms après le
+  début des chunks, contre ~1,1 ms dans l'essai propre (o10) ; `ORDER=reverse` le retardait aussi (2,7-5 ms). Cause :
+  **le minutage des envois**, pas l'ordre ni l'état d'un chunk à l'autre. Mécanisme le plus probable : la course miroir
+  connue. `mirror_sync` choisit les pages CPU pendant l'enregistrement, mais la copie du prologue lit la page invitée
+  quand le GPU l'exécute ; plus l'envoi est tardif, plus le jeu a pu y écrire la frame suivante. Test qui le prouve :
+  `ORBITALS_MIRROR_RACE=1` avec `THREADS=0` et `SEND_LATE=ab` (`ORBITALS_AB`) : le côté retardé doit compter bien plus
+  de pages `copied by the GPU with newer bytes`. Si oui, le correctif est la copie de staging CPU au moment du sync,
+  déjà proposée (~5,6 MiB/frame, mode `mirror` seulement).
+- **Ce test, fait (13/12/2026, diag `20261213-151951`, sans captures) : la course grandit avec le retard d'envoi.**
+  Par ligne de census (~3 envois) au chapitre 8 : envois à ~14-16 ms, 60-122 pages prises par le GPU avec des octets
+  plus récents qu'au sync ; à ~1,1 ms, 0-2 ; à 3-4 ms, 0-77. Le mainteneur voit toujours l'artefact, sans dire s'il
+  va et vient toutes les 20 s. Reste à prouver que ces pages font les faisceaux : le mode série envoie aussi après tout
+  l'enregistrement et il est propre ; son compte au même endroit manque. `SUBMIT_CATCHUP=rec` (défaut) ne bloque que
+  le thread qui soumet : les autres threads du jeu écrivent pendant la fenêtre sync → copie GPU.
+- **`REPLAY_PAR=ab` + `THREADS=0` + `SEND_LATE=1` + `MIRROR_RACE=1`, `AB=20` (13/12/2026, diag `20261213-153715`) :
+  la course miroir n'est pas la cause.** Au même endroit, blocs série (A) : 5-21 pages en retard par ligne ; blocs
+  chunks à envoi tardif (B, premier envoi 12-14 ms) : 3-44. Même ordre de grandeur, alors que la série est propre.
+  Le mainteneur dit « toujours problème » sans dire si l'artefact suit les blocs (question posée). Piste suivante : ce
+  qu'un chunk plus tardif met en file pendant son enregistrement (uploads de `vk_upload_flush`, copies miroir du
+  prologue) part dans l'envoi des chunks précédents et s'exécute avant eux ; la série envoie une part toutes les
+  64 draws et l'envoi au fil de l'eau (o10) garde à peu près cet ordre, l'envoi tardif et `ORDER=reverse` non.
+- Réponse du mainteneur : dans ce run, les faisceaux étaient là **tout le temps**, plus ou moins gros, blocs série
+  compris (blocs A B B A, `perf.c` `rt_ab`). Même code de rendu que o10/o9 (seul `SEND_LATE` ajouté depuis
+  `a6f7188`). Hypothèse : l'artefact est un **état qui persiste** (simulation GPU de particules ou de lumière nourrie
+  par sa frame précédente) ; une fois cassé dans un bloc B, il le reste dans les blocs A. Un A/B dans un seul run
+  ne sépare donc pas cet artefact à l'œil. Test : `AB=90`, A (série) jusqu'à 90 s, B jusqu'à 270 s, A ensuite,
+  F9 dans chaque bloc ; propre avant 90 s puis cassé après 270 s = état persistant.
+- **Fait (13/12/2026, diag `20261213-155942`, captures `20261213-154415`) : les colonnes larges sont là en série
+  avant tout chunk.** Blocs d'après le log : A (série) jusqu'à ~f2700, B ~f2700-8100, A ~f8100-13500. Cap-1 (f2070,
+  aucun chunk encore enregistré dans le run) : colonnes verticales larges au canonnier et une large colonne orange au
+  bord gauche du pilote, comme cap-3 (f6144, chunks). Le mainteneur : « cassé tout le long ». **`REPLAY_PAR` n'est
+  donc pas prouvé coupable** : les écarts propre/cassé de o9, o10, o11 et o12 tiennent sans doute au moment et au
+  cadrage de la scène, jugés à l'œil (les faisceaux en diagonale de o12 peuvent être les mêmes colonnes vues sous un
+  autre angle). Les conclusions « course entre threads », « ordre », « minutage des envois » plus haut sont à oublier.
+  Reste à savoir si ces colonnes existent sur console (effet normal de la scène ou bug de rendu hors `REPLAY_PAR`).
+- Le mainteneur, comparé à la console : les **colonnes verticales sont normales** ; ce qui ne devrait pas être là, ce
+  sont des **colonnes horizontales**. Dans cap-1 (série) et cap-3 : une traînée bleue en éclair venant du bord gauche
+  de la vue du canonnier vers le centre, et un trait cyan horizontal à droite du centre, à mi-hauteur. Bug de rendu
+  à part, présent sans `REPLAY_PAR`. Prochain pas : Maj+F9 (dump Vulkan de la frame suivante) sans aucune option,
+  pendant que la traînée est visible, pour trouver la passe et le draw qui la dessinent.
+- Revue de toutes les captures existantes (own7, o8 à o12, o15) : la traînée bleue en éclair est aussi dans **o10
+  cap-2** (f3723, `THREADS=0`, run jugé propre), et dans o12 cap-3/4 et o15 cap-1 à 5. Elle est absente de o8 et o9,
+  mais leurs captures ne tombent pas au même moment de la scène. o11 montre une traînée horizontale rose/blanche
+  (cap-1, cap-2). Donc les runs « propres » ne l'étaient pas : la traînée dépend du moment, pas des options. Les dumps
+  Vulkan existants (o8 3/5, o9 3/4, o10 3/4, own7 2) sont des listes de passes (`passes.txt`, `images.txt`…) prises
+  à des frames sans traînée visible : aucun ne couvre une frame où elle est à l'écran. Reste possible que l'éclair soit
+  un effet normal du jeu (arc électrique vers le boîtier d'alimentation) : à comparer à la console au même endroit.
+- Le « gros flare rouge » au canonnier sur le 4790K sans `REPLAY_PAR` (capture 1, f1901) : halo orangé autour de
+  la source lumineuse en haut de la vue droite ; pas vu sur le 13700KF, mais les captures n'y regardent pas dans la
+  même direction. Pas tranché : peut être le flare normal du jeu. À revoir avec une capture du même cadrage sur les deux PC.
+
 ### 13 décembre 2026 — AMD RX 6650 XT sur 0.6.19 : points blancs corrigés, blocage GPU après une mort
 
 - Statut : points blancs **vérifiés corrigés** (#101) ; blocage **ouvert**. Samro2364 (#25, i5-10400, RX 6650 XT,
@@ -423,6 +582,17 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   parallèle gagnerait au plus ~7 ms par frame avec deux threads. Les autres pourraient déjà passer par
   `ORBITALS_REPLAY_PAR`, mais elles sont petites.
 
+#### 13 décembre 2026 — vérifier l'attribution du compteur `MIRROR_RACE`
+
+- Statut : **vérifié dans le code**, occurrence en jeu non mesurée. Build Windows `47bc1d3`,
+  [run 49056490742](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49056490742), PR #108.
+  `race_cb` classe une page modifiée comme réécrite par le CPU si `page_dirty` est vrai. `page_dirty` lit la génération
+  commune `gen_chunk`, que `vk_gpu_written_stamp` peut aussi avancer, puis traite un résultat WriteWatch indisponible
+  comme positif. Le compteur « CPU » peut donc inclure des pages modifiées par un retour GPU.
+- Pour attribuer les écritures, comparer la génération CPU (`cpu_gen_chunk`) et conserver un état inconnu pour les
+  pages sans mesure fiable. Même avec l'attribution exacte, un changement entre enregistrement et fence ne dit pas
+  quels octets la copie GPU a lus ni s'il concerne les SSBO de la passe 0371. Confirmer sur les plages du draw.
+
 ### 12 décembre 2026 — `ORBITALS_SYNC_LATE` (attente une frame plus tôt) : écarté
 
 - Statut : **écarté** (une mesure). PR #97 (fermée), build `0.6.18-19-gab2c6a7`, i7-4790K + RTX 2060 Super,
@@ -501,6 +671,24 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 - Occlusion écartée (taux de lectures nulles identique aux frames propres).
 - Prochain test : F7 avec `capture_fs = f20a4a9373658c9c` (ce hash seul : F7 ne garde que 2 passes) pendant la
   tache, et un F7 propre, pour comparer les deux cartes d'ombre (Maj+F9 ne copie pas les textures de profondeur).
+
+### 12–13 décembre 2026 — rectangles et triangles dans une vue du vaisseau
+
+- Statut : **reproduit**, première passe atteinte isolée dans le dump, cause racine à vérifier. 0.6.18, RTX 4080
+  pilote 616.92, i7-13700KF, fenêtre 3840×2160, attente `SUBMIT_CATCHUP` désactivée. Session `20261212-233543`
+  et diagnostic `20261213-000554`. Les cinq captures montrent un aplat ou des triangles dans l'une des deux vues,
+  qui change d'une capture à l'autre. Le HUD reste lisible sur la zone atteinte.
+- Dump 4, frame 45050 : le motif est déjà dans la profondeur de scène `D32FS8` (`tex699`) après la passe 0371,
+  première passe qui lie cette profondeur dans le dump. Elle ne contient que des draws de profondeur avec
+  le VS `e44ac00c9192def0`, sans FS. Le motif reste dans les passes 0385 et 0424 qui lisent cette profondeur.
+  Dumps 2 et 5, entrées 4 des passes 0658 et 0747 : le FS ciblé `f20a4a9373658c9c` reçoit déjà le défaut dans
+  `tex699`. La D16 d'ombre (entrée 6) est une autre texture. Les images F9 et les dumps ne sont pas la même frame.
+- Piste à trancher : dans le dump 4, les dispatches 0367–0368 écrivent les trois SSBO consommés par le VS en 0371,
+  et 0370 réécrit le premier. Vérifier leurs plages et la visibilité compute → vertex, puis les données de
+  géométrie lues par les draws de profondeur. Le dump établit la chaîne de dépendance sans isoler le draw fautif.
+- Performance : fin de session normale, dernière fenêtre 30 fps (1 % bas 27,2). Les pics de 8,88 / 21,17 / 9,41 s
+  coïncident avec l'écriture des trois dumps Vulkan, sans worker de pipelines occupé aux avertissements de fence.
+  Deux pics hors dump, f4983 à 1,30 s et f46068 à 1,16 s, restent sans cause établie.
 
 ### Repères de méthode (décembre 2026)
 
