@@ -492,6 +492,11 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   le décor et coupé par vue, que la simulation du jeu active dans certaines parties ; le rendu lui-même n'est pas faux.
   Reste à savoir s'il existe sur console (vidéo console au même endroit) et ce qui l'active (état du jeu côté CPU ou
   données de la simulation GPU). La barre orange horizontale n'est pas dans ce dump : à capturer à part.
+- **Barre orange, localisation confirmée** (relecture des deux vidéos et du dump 2 de `20261214-115607`) : dans
+  l'image f3793, la barre orange et l'éclair sont absents de la scène en 0438 et visibles après le composite 0439,
+  qui lit cette scène et le tampon translucide `tex3802`. Le dump ciblé f2005 a l'éclair seul. Le draw de l'orange
+  reste à isoler avec un Maj+F9 ciblé quand la barre est visible. La pause de la vidéo 1 coïncide avec l'écriture du
+  dump 2 (f3794, 16,51 s). Le dernier diagnostic se termine normalement à 30 fps (1 % bas 28 fps).
 - Le « gros flare rouge » au canonnier sur le 4790K sans `REPLAY_PAR` (capture 1, f1901) : halo orangé autour de
   la source lumineuse en haut de la vue droite ; pas vu sur le 13700KF, mais les captures n'y regardent pas dans la
   même direction. Pas tranché : peut être le flare normal du jeu. À revoir avec une capture du même cadrage sur les deux PC.
