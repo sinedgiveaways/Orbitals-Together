@@ -84,6 +84,22 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   et depuis #69 l'étape nomme le `cs` en cours.
 - Reste : FPS bas chez lui (11-12 fps en niveau, 6-8 en écran partagé, GPU ~40 ms par frame).
 
+#### Confirmation sur v0.6.18 (RX 6650 XT)
+
+- Statut : **vérifié** sur le [diagnostic de l'issue #25](https://github.com/sinedgiveaways/Orbitals-Together/issues/25#issuecomment-7659420262).
+  Windows 11, i5-10400, Radeon RX 6650 XT, Adrenalin 26.11.2, 1920×1080 docked. Le log confirme
+  `SUBMIT_CATCHUP` désactivé et des copies d'uniforms à la soumission. Le jeu passe en écran partagé et se termine
+  par `window closed; exiting` à la frame 6446.
+- Vue unique f2460–3300 : 26–30 fps selon les fenêtres de 60 images. Écran partagé f3360–6420 : médiane 22,1 fps,
+  fenêtres 18,9–25,3, environ 23,1 ms de replay et 32,7 ms de GPU en médiane. Les 429 dernières images donnent
+  20,0 fps, 1 % bas 15,4, contre 7,8 fps dans la fenêtre finale du run précédent (`0.6.16-10-g902da2f`). Deux
+  sessions de durée différente. Jusqu'à 6,2 Gio de mémoire résidente du jeu pendant l'écran partagé.
+- Saccades distinctes : f417 à 1,46 s, dont 1,31 s pour construire un pipeline **graphique** one-shot (4 sommets,
+  cible 32×32, attente de fence de 1 s récupérée). f2154 à 2,10 s, cause non établie. Les deux pics précèdent
+  la transition vers l'écran partagé.
+- Particules pixélisées et contour sombre à droite signalés par le joueur. La capture montre deux vues différentes
+  et ne permet pas de localiser la passe fautive. Une capture Maj+F9 dans la scène suffit pour commencer l'analyse.
+
 ### 12 décembre 2026 — gel après des chargements de chapitre par F1 > Niveau
 
 - Statut : **hypothèse**. PC du mainteneur (i7-4790K, RTX 2060 Super), build `0.6.16-11-gf49c16f`.
