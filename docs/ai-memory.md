@@ -305,6 +305,108 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   ni dump, caméra fixe au chapitre 6. Relever `perf: replay in chunks`, temps CPU, GPU et temps de frame. Garder
   les contrôles d'occlusion. Si le GPU ralentit, examiner les coupures à l'intérieur des passes.
 
+- Premier A/B (ZIP `orbitals-diagnostic-20261213-123747`, `0.6.19-16-ga6f7188`, `REPLAY_PAR=ab`, `AB=30`,
+  `REPLAY_PAR_THREADS=1`, `TRACE=perf`, chapitre 6 immobile, 136 s). Les gros envois passent bien en morceaux :
+  17 soumissions de ~5 850 draws en 14 morceaux par ligne de log, ~28 ms d'enregistrement par frame en morceaux ;
+  ~206 restent en série (moins de deux morceaux) et 17 pour un reset d'occlusion. Une seule bascule dans la scène
+  stable (B → A à 92 s), 6 fenêtres de chaque côté : frame 111,7 contre 114,8 ms (**-3 ms**), replay 50,8 contre
+  57,1 ms (-6 ms), GPU 37,5 contre 38,0 ms. Aucun artefact signalé pour l'instant ; aucune ligne de validation.
+  Une seule bascule : ne pas conclure.
+- Run long (ZIP `orbitals-diagnostic-20261213-125237`, `orbitals.log`, mêmes réglages, ~3 min 30 de scène stable,
+  3 bascules) : **pas de gain sur la frame**. B (morceaux) 121,3 ms, A 121,0 ms ; le replay baisse bien
+  (56 contre 62 ms) et le GPU ne bouge pas (39,7). Le -3 ms du premier run venait de la scène. Lecture : avec un
+  thread de plus, l'enregistrement plus court ne raccourcit pas la frame ; autre chose (le jeu ou l'attente `rec`
+  ailleurs) la limite dans cette scène. Reste à essayer une fois avec les 3 threads par défaut avant d'écarter.
+- **3 threads (défaut sur 8 threads logiques) : gain net.** ZIP `orbitals-diagnostic-20261213-130847`, `REPLAY_PAR=ab`,
+  `AB=30`, `TRACE=perf`, chapitre 6 immobile, 3 bascules dans la scène stable. Moyennes : B 116,7 ms par frame
+  (49 fenêtres), A 123,1 ms (42) : **-6,4 ms** (~5 %). Replay 49,2 contre 63,8 ms (-14,6), GPU 38,2 contre 39,7.
+  Les trois bascules vont dans le même sens : -7,4, -4,9, -6,3 ms (3 fenêtres de chaque côté). Aucune ligne de
+  validation ni de blocage dans le log. Artefacts visuels : à confirmer par le mainteneur.
+- Prochain pas avant d'en faire le défaut : `REPLAY_PAR=1` en jeu normal (chapitres 4, 8, 12, écran partagé, coop),
+  recherche d'artefacts ; puis sur AMD (Samro2364).
+- `REPLAY_PAR=1` en jeu normal (ZIP `orbitals-diagnostic-20261213-131850` + `20261213-131320.7z`, chapitres 4
+  puis 8, écran partagé) : le mainteneur signale des problèmes au chapitre 8. Captures F9 (f5651) et Maj+F9
+  (f5866), siège du canonnier, objectif « Trouver le boîtier d'alimentation » : grandes colonnes de lumière
+  verticales orange, blanches et cyan sur les deux vues, de couleur différente entre les deux captures. Ressemble aux
+  traînées des sprites Niagara de novembre (roadmap, `fd6c046`, données de particules écrites par le GPU abîmées),
+  mais pas prouvé que ce n'est pas l'effet normal de la scène. Test qui tranche : même endroit sans `REPLAY_PAR`.
+  Ne pas en faire le défaut avant.
+- **Même endroit sans `REPLAY_PAR` (13/12/2026) : l'artefact vient de `REPLAY_PAR`.** 4790K (captures
+  `20261213-132749`, log sans ligne `replay in chunks`, mode `mirror`) et 13700KF + RTX 4080 (`20261213-133440`,
+  jugé propre par le mainteneur) : la vue du canonnier (droite) a des colonnes verticales fines multicolores sur les
+  deux PC ; c'est l'effet normal de la scène. Avec `REPLAY_PAR=1` (`131320`), des colonnes bien plus larges couvrent
+  aussi la vue du pilote (gauche), absentes des deux essais sans, plus un faisceau en diagonale à droite. Hypothèse à
+  vérifier : l'état d'écran partagé (viewport/scissor) ou des données de particules perdus à une coupe de chunk.
+  Test qui sépare coupe et course entre threads : `REPLAY_PAR=1` + `REPLAY_PAR_THREADS=0` au même endroit.
+- **`REPLAY_PAR=1` + `REPLAY_PAR_THREADS=0`, 4790K, même endroit (13/12/2026, captures `20261213-135452`) : propre.**
+  Log : `replay in chunks of 384 draws on 0 threads besides the replay thread` ; en jeu 18-20 envois par fenêtre
+  découpés en 3 à 6 chunks, donc les coupes ont bien lieu. Captures 1-2 (f3579, f3723) : vue du pilote sans colonnes
+  larges, colonnes fines au canonnier comme sans `REPLAY_PAR` ; jugé sans problème par le mainteneur. Conclusion :
+  la coupe en chunks ne perd pas d'état ; l'artefact vient d'une course entre les threads qui enregistrent les chunks
+  (état partagé lu ou écrit hors de l'ordre de la frame). Prochain pas : chercher cet état dans `vk_exec_par.c` et ce
+  qu'il appelle, puis A/B au même endroit avec 3 threads.
+- **`THREADS=0` + `ORDER=reverse`, même endroit (13/12/2026, captures `20261213-142601`) : l'artefact revient** (faisceaux
+  colorés dans tous les sens, vue du pilote comprise). Sans aucune concurrence : ce n'est pas une course entre threads
+  (l'essai suivant montre que l'ordre lui-même n'y est pour rien non plus). Log : aucune goutte de snapshot uniforme dans les chunks, aucun chunk réenregistré (fix_order hors de cause) ;
+  copies GPU des texel buffers non alignés, aucune copie CPU ni vue nulle. Relu sans faute trouvée : memos par thread
+  (RS/B vidés par commande, TexMemo clé par générations, txm par cb), état c0 des dispatches, anneau des mises à jour
+  uniformes (réensemencé par chunk), conditions, compteurs. L'inverse change aussi les envois : rien n'est envoyé avant
+  la fin du chunk 0, donc un seul prologue (syncs miroir, uploads) avant tous les chunks et le GPU démarre plus tard.
+  `ORBITALS_REPLAY_PAR_SEND_LATE=1` (branche `vibe/replay-par-send-late`) garde l'ordre et retarde les envois : avec
+  `THREADS=0`, artefact = minutage des envois/prologue, propre = état laissé d'un chunk à l'autre.
+- **`THREADS=0` + `SEND_LATE=1`, ordre normal, même endroit (13/12/2026, captures `20261213-150827`) : l'artefact
+  revient** (cap-2 f1801 : larges faisceaux orange et bleus des deux côtés). Log : `replay chunks taken in order, sent
+  once all are recorded`, 18-20 envois en 5 chunks par fenêtre. Seul changement mesuré : `first send` ~12 ms après le
+  début des chunks, contre ~1,1 ms dans l'essai propre (o10) ; `ORDER=reverse` le retardait aussi (2,7-5 ms). Cause :
+  **le minutage des envois**, pas l'ordre ni l'état d'un chunk à l'autre. Mécanisme le plus probable : la course miroir
+  connue. `mirror_sync` choisit les pages CPU pendant l'enregistrement, mais la copie du prologue lit la page invitée
+  quand le GPU l'exécute ; plus l'envoi est tardif, plus le jeu a pu y écrire la frame suivante. Test qui le prouve :
+  `ORBITALS_MIRROR_RACE=1` avec `THREADS=0` et `SEND_LATE=ab` (`ORBITALS_AB`) : le côté retardé doit compter bien plus
+  de pages `copied by the GPU with newer bytes`. Si oui, le correctif est la copie de staging CPU au moment du sync,
+  déjà proposée (~5,6 MiB/frame, mode `mirror` seulement).
+- **Ce test, fait (13/12/2026, diag `20261213-151951`, sans captures) : la course grandit avec le retard d'envoi.**
+  Par ligne de census (~3 envois) au chapitre 8 : envois à ~14-16 ms, 60-122 pages prises par le GPU avec des octets
+  plus récents qu'au sync ; à ~1,1 ms, 0-2 ; à 3-4 ms, 0-77. Le mainteneur voit toujours l'artefact, sans dire s'il
+  va et vient toutes les 20 s. Reste à prouver que ces pages font les faisceaux : le mode série envoie aussi après tout
+  l'enregistrement et il est propre ; son compte au même endroit manque. `SUBMIT_CATCHUP=rec` (défaut) ne bloque que
+  le thread qui soumet : les autres threads du jeu écrivent pendant la fenêtre sync → copie GPU.
+- **`REPLAY_PAR=ab` + `THREADS=0` + `SEND_LATE=1` + `MIRROR_RACE=1`, `AB=20` (13/12/2026, diag `20261213-153715`) :
+  la course miroir n'est pas la cause.** Au même endroit, blocs série (A) : 5-21 pages en retard par ligne ; blocs
+  chunks à envoi tardif (B, premier envoi 12-14 ms) : 3-44. Même ordre de grandeur, alors que la série est propre.
+  Le mainteneur dit « toujours problème » sans dire si l'artefact suit les blocs (question posée). Piste suivante : ce
+  qu'un chunk plus tardif met en file pendant son enregistrement (uploads de `vk_upload_flush`, copies miroir du
+  prologue) part dans l'envoi des chunks précédents et s'exécute avant eux ; la série envoie une part toutes les
+  64 draws et l'envoi au fil de l'eau (o10) garde à peu près cet ordre, l'envoi tardif et `ORDER=reverse` non.
+- Réponse du mainteneur : dans ce run, les faisceaux étaient là **tout le temps**, plus ou moins gros, blocs série
+  compris (blocs A B B A, `perf.c` `rt_ab`). Même code de rendu que o10/o9 (seul `SEND_LATE` ajouté depuis
+  `a6f7188`). Hypothèse : l'artefact est un **état qui persiste** (simulation GPU de particules ou de lumière nourrie
+  par sa frame précédente) ; une fois cassé dans un bloc B, il le reste dans les blocs A. Un A/B dans un seul run
+  ne sépare donc pas cet artefact à l'œil. Test : `AB=90`, A (série) jusqu'à 90 s, B jusqu'à 270 s, A ensuite,
+  F9 dans chaque bloc ; propre avant 90 s puis cassé après 270 s = état persistant.
+- **Fait (13/12/2026, diag `20261213-155942`, captures `20261213-154415`) : les colonnes larges sont là en série
+  avant tout chunk.** Blocs d'après le log : A (série) jusqu'à ~f2700, B ~f2700-8100, A ~f8100-13500. Cap-1 (f2070,
+  aucun chunk encore enregistré dans le run) : colonnes verticales larges au canonnier et une large colonne orange au
+  bord gauche du pilote, comme cap-3 (f6144, chunks). Le mainteneur : « cassé tout le long ». **`REPLAY_PAR` n'est
+  donc pas prouvé coupable** : les écarts propre/cassé de o9, o10, o11 et o12 tiennent sans doute au moment et au
+  cadrage de la scène, jugés à l'œil (les faisceaux en diagonale de o12 peuvent être les mêmes colonnes vues sous un
+  autre angle). Les conclusions « course entre threads », « ordre », « minutage des envois » plus haut sont à oublier.
+  Reste à savoir si ces colonnes existent sur console (effet normal de la scène ou bug de rendu hors `REPLAY_PAR`).
+- Le mainteneur, comparé à la console : les **colonnes verticales sont normales** ; ce qui ne devrait pas être là, ce
+  sont des **colonnes horizontales**. Dans cap-1 (série) et cap-3 : une traînée bleue en éclair venant du bord gauche
+  de la vue du canonnier vers le centre, et un trait cyan horizontal à droite du centre, à mi-hauteur. Bug de rendu
+  à part, présent sans `REPLAY_PAR`. Prochain pas : Maj+F9 (dump Vulkan de la frame suivante) sans aucune option,
+  pendant que la traînée est visible, pour trouver la passe et le draw qui la dessinent.
+- Revue de toutes les captures existantes (own7, o8 à o12, o15) : la traînée bleue en éclair est aussi dans **o10
+  cap-2** (f3723, `THREADS=0`, run jugé propre), et dans o12 cap-3/4 et o15 cap-1 à 5. Elle est absente de o8 et o9,
+  mais leurs captures ne tombent pas au même moment de la scène. o11 montre une traînée horizontale rose/blanche
+  (cap-1, cap-2). Donc les runs « propres » ne l'étaient pas : la traînée dépend du moment, pas des options. Les dumps
+  Vulkan existants (o8 3/5, o9 3/4, o10 3/4, own7 2) sont des listes de passes (`passes.txt`, `images.txt`…) prises
+  à des frames sans traînée visible : aucun ne couvre une frame où elle est à l'écran. Reste possible que l'éclair soit
+  un effet normal du jeu (arc électrique vers le boîtier d'alimentation) : à comparer à la console au même endroit.
+- Le « gros flare rouge » au canonnier sur le 4790K sans `REPLAY_PAR` (capture 1, f1901) : halo orangé autour de
+  la source lumineuse en haut de la vue droite ; pas vu sur le 13700KF, mais les captures n'y regardent pas dans la
+  même direction. Pas tranché : peut être le flare normal du jeu. À revoir avec une capture du même cadrage sur les deux PC.
+
 ### 13 décembre 2026 — AMD RX 6650 XT sur 0.6.19 : points blancs corrigés, blocage GPU après une mort
 
 - Statut : points blancs **vérifiés corrigés** (#101) ; blocage **ouvert**. Samro2364 (#25, i5-10400, RX 6650 XT,
