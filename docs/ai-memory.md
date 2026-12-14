@@ -47,7 +47,7 @@ sur la branche voulue et lui donner cette consigne :
   `feat/skip-programs-dispatches` (`SKIP_PROGRAMS` pour les dispatches, jamais proposé). Les autres ont été
   supprimées le 14/12 : fusionnées, fermées sans fusion, ou écartées dans cette mémoire.
 - **Données** : diagnostics et captures sur la release `analysis-data` du dépôt privé
-  `sinedgiveaways/orbitals-analysis` ([workflow](workflow.md#exchanging-data)). `pmocer-latibro` est retiré.
+  `sinedgiveaways/orbitals-analysis` ([workflow](workflow.md#exchanging-data)). `pmocer-latibro` est archivé (lecture seule).
 - **Vérifications** : `uv run tools/docs/check.py` passe de nouveau (14/12). Le hook de commit
   (`tools/git/pre-commit`) n'a donc plus de raison d'être contourné.
 
