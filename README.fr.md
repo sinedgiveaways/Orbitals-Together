@@ -15,8 +15,8 @@ du jeu est recompilé pour PC à partir de **votre propre copie du jeu**, et le 
 - Système : Windows 10 ou 11, 64 bits
 
 Ce dépôt contient les builds considérés comme définitifs et le code source complet de chaque version : tout le monde
-peut le forker pour l'améliorer (voir la partie 8). Le développement quotidien et les builds de test se font sur
-[sinedgiveaways/pmocer-latibro](https://github.com/sinedgiveaways/pmocer-latibro).
+peut le forker pour l'améliorer (voir la partie 8). Le développement, les builds de test et les signalements de bugs
+se font aussi ici.
 
 ---
 
@@ -167,7 +167,7 @@ votre côté : pas de Steam, pas de port à ouvrir.
 
 ## 7. En cas de problème
 
-Ouvrez une [issue](https://github.com/sinedgiveaways/pmocer-latibro/issues) et joignez les journaux du dossier du
+Ouvrez une [issue](https://github.com/sinedgiveaways/Orbitals-Together/issues) et joignez les journaux du dossier du
 jeu :
 
 - `logs\orbitals.log` (le jeu et le lanceur), qui commence par des lignes `sys:` sur votre PC et son pilote graphique ;

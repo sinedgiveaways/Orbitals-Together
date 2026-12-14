@@ -15,8 +15,7 @@ and no game file in this repository.
 - System: Windows 10 or 11, 64-bit
 
 This repository holds the builds considered final and the full source code of each version: anyone can fork it to
-make it better (see part 8). Day-to-day development and test builds happen on
-[sinedgiveaways/pmocer-latibro](https://github.com/sinedgiveaways/pmocer-latibro).
+make it better (see part 8). Development, test builds and bug reports happen here too.
 
 ---
 
@@ -163,7 +162,7 @@ no Steam, no port to open.
 
 ## 7. If something goes wrong
 
-Open an [issue](https://github.com/sinedgiveaways/pmocer-latibro/issues) and attach the logs from the game folder:
+Open an [issue](https://github.com/sinedgiveaways/Orbitals-Together/issues) and attach the logs from the game folder:
 
 - `logs\orbitals.log` (the game and the launcher), which starts with `sys:` lines about your PC and its graphics driver;
 - `logs\setup.log` (the setup).

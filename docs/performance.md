@@ -3,7 +3,7 @@
 Frame times measured on real machines, each with its date: the code changes every week, so an old row says what that
 build did, not what today's does.
 
-To add your machine, open a [performance report](https://github.com/sinedgiveaways/pmocer-latibro/issues/new?template=performance.yml);
+To add your machine, open a [performance report](https://github.com/sinedgiveaways/Orbitals-Together/issues/new?template=performance.yml);
 it is added here with the issue's date and a link to it. Rows come from the log attached to the report, not from the
 times written in it: the median of its 60-frame windows (`ORBITALS_TRACE=perf`). Left out: reports without a log, runs
 with frame generation on, and crash reports.

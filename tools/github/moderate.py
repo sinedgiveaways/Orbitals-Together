@@ -322,7 +322,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("event", choices=["issue", "comment", "sweep", "release", "backlog"])
     ap.add_argument("args", nargs="*")
-    ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "sinedgiveaways/pmocer-latibro"))
+    ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "sinedgiveaways/Orbitals-Together"))
     ap.add_argument("--apply", action="store_true", help="act; without it, print what it would do")
     a = ap.parse_args()
     m = Moderator(GitHub(a.repo, a.apply))
