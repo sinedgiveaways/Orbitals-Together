@@ -34,15 +34,21 @@ sur la branche voulue et lui donner cette consigne :
   - Issue #25 (Samro2364, RX 6650 XT) : blocage GPU à la mort en écran partagé. VRAM non saturée, aucun draw seul en
     cause. Test demandé : `ORBITALS_MEMORY=auto` + `TRACE=perf` + `GPU_CRUMBS_DRAW=1`, build de #112. Voir l'entrée
     « AMD RX 6650 XT sur 0.6.19 ».
-  - Chapitre 8, traînées horizontales (éclair bleu, barre orange) dans la vue du canonnier : reproduites aussi sur le
-    RTX 4080, intermittentes (certaines parties seulement), au début de la séquence du canonnier ; dans le tampon
-    d'effets translucides. Test demandé :
-    Maj+F9 avec `ORBITALS_DUMP_DRAWS=b50455be21b1ac53`. Voir l'entrée « 4790K : mesurer le parallélisme du replay ».
+  - **Un seul bug visuel, selon le mainteneur (14/12)** : les traînées du chapitre 8 (vue du canonnier), le ciel
+    orange par moments et la tache claire au plafond du chapitre 12 sont la même chose. Le traiter comme un seul
+    problème et ne plus chercher trois causes. Indices déjà réunis : tous dans des effets ou un éclairage calculés par
+    le GPU d'une frame à l'autre et intermittents ; le ciel orange disparaissait avec `ORBITALS_OCCLUSION=visible`
+    (08/12) ; la tache vient d'une carte d'ombre qu'aucune passe de la frame n'écrit (10/12) ; l'éclair est un ruban
+    Niagara dont le nombre d'instances (indirect, 0 ou 1) vient des computes du jeu (14/12). Piste commune à vérifier :
+    une donnée écrite par le GPU (résultat d'occlusion, arguments indirects, carte gardée d'une frame) lue avec
+    une frame d'écart ou pas lue du tout. Test en cours : Maj+F9 avec `ORBITALS_DUMP_DRAWS=b50455be21b1ac53` quand la
+    barre orange est visible. Entrées : « 4790K : mesurer le parallélisme du replay », « chapitre 12, tache claire »,
+    « 0.6.17 : pipelines propres, anneau d'occlusion ».
 - **Ensuite** : `REPLAY_PAR` à 3 threads par défaut (-6 ms par frame sur le 4790K) : le chapitre 8 n'est pas en cause ;
   A/B à faire au chapitre 12, en coop, sur la RTX 4080 et sur l'AMD, avec un réglage pour revenir en arrière.
-- **Autres bugs ouverts** : ciel orange (branches de diagnostic `diag/occlusion-flicker`, `diag/full-capture`),
-  tache au plafond du chapitre 12, gel après F1 > Niveau, ultrawide (#38, branche `feat/ultrawide-experiment`),
-  polygones noirs en coop (corrigé à vérifier). Chacun a son entrée plus bas.
+- **Autres bugs ouverts** : ultrawide (#38, branche `feat/ultrawide-experiment`), polygones noirs en coop (corrigé
+  à vérifier). Le ciel orange et la tache du chapitre 12 font partie du bug visuel ci-dessus ; les branches
+  `diag/occlusion-flicker` et `diag/full-capture` servent à ce bug. Le gel après F1 > Niveau est clos (14/12).
 - **Branches gardées hors de `main`** : celles citées ci-dessus, `feat/native-oodle` (code cité par la roadmap) et
   `feat/skip-programs-dispatches` (`SKIP_PROGRAMS` pour les dispatches, jamais proposé). Les autres ont été
   supprimées le 14/12 : fusionnées, fermées sans fusion, ou écartées dans cette mémoire.
@@ -129,7 +135,8 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 
 ### 12 décembre 2026 — gel après des chargements de chapitre par F1 > Niveau
 
-- Statut : **hypothèse**. PC du mainteneur (i7-4790K, RTX 2060 Super), build `0.6.16-11-gf49c16f`.
+- Statut : **clos** (14/12/2026) : le mainteneur ne le reproduit plus avec le dernier build. Historique ci-dessous.
+- PC du mainteneur (i7-4790K, RTX 2060 Super), build `0.6.16-11-gf49c16f`.
 - Observé : 1 gel d'environ 2 min après six chargements de chapitre d'affilée (le dernier : chapitre 2), aucun
   plantage, menu F1 encore réactif. 15 min de jeu par Continuer sur `0.6.16-12-g6bdb03b` : aucun gel (0 sur 1).
 - Le log du gel était vide : la limite de 20 lignes de blocage était globale et un dump Maj+F9 l'avait épuisée.
@@ -701,7 +708,8 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 
 ### 10 décembre 2026 — chapitre 12, tache claire au plafond du vaisseau (vue gauche)
 
-- Statut : **hypothèse**. RTX 4080, 0.6.15, dumps Maj+F9 d'une frame boguée et d'une frame propre.
+- Statut : **hypothèse**, rattachée au bug visuel unique (traînées du chapitre 8, ciel orange) selon le mainteneur
+  (14/12). RTX 4080, 0.6.15, dumps Maj+F9 d'une frame boguée et d'une frame propre.
 - La tache apparaît dans la passe de lumière (fs `512970f6b6995faa`) et vient du masque d'ombre projeté par fs
   `f20a4a9373658c9c` depuis une carte d'ombre d16 1024x1024. Aucune passe de la frame n'écrit cette carte, dans
   la frame boguée comme dans la propre : la différence est sans doute dans son contenu.
