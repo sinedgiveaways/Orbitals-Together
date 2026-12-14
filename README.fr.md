@@ -191,7 +191,10 @@ version, dans le respect de la licence GPL-3.0.
 - **Le code source** de la version publiée est dans ce dépôt : `runtime/` (le runtime qui remplace la console),
   `recomp/` (la recompilation du code AArch64 en C), `sm86/` (la traduction des shaders en SPIR-V), `tools/` (build,
   préparation, diagnostics), `i18n/` (les traductions du menu), `docs/` (documentation et feuille de route),
-  `recomplauncher.json` (comment [RecompLauncher](https://recomplauncher.com) lance le jeu ; il est dans chaque zip publié).
+  `recomplauncher.json` (comment [RecompLauncher](https://recomplauncher.com) lance le jeu ; il est dans chaque zip publié),
+  `tests/` (les tests), `pyproject.toml` et `uv.lock` (le Python des outils et ses paquets, pour `uv`), `images/` (les
+  images de cette page), `LICENSE-MIT` (la notice MIT du code écrit avant le 17/11/2026), `.gitignore` et `.kiro/`
+  (les consignes de Kiro, qui le renvoient aux fichiers partagés des IA).
 - **Construire le build Windows dans votre fork** : onglet **Actions** > **Build Windows** > **Run workflow**. Le
   workflow compile `orbitals-together.exe` (compilation croisée depuis Linux avec llvm-mingw) et fournit le paquet
   complet en artefact. En local, sous Linux : `uv run tools/build/windeps.py`, puis
@@ -204,7 +207,7 @@ version, dans le respect de la licence GPL-3.0.
 - **Votre fork doit rester sous GPL-3.0** : gardez le fichier [LICENSE](LICENSE) et les mentions de copyright, et
   publiez le code source de ce que vous distribuez.
 - **Proposer une amélioration ici** : ouvrez une pull request depuis votre fork. Les améliorations retenues sont
-  testées sur le dépôt de développement avant d'être publiées dans une version définitive.
+  testées dans un build de test avant d'être publiées dans une version définitive.
 
 - Les assistants IA partagent [AGENTS.md](AGENTS.md) + [docs/ai-memory.md](docs/ai-memory.md) (Codex, Kiro, ChatGPT).
   Claude Code → [CLAUDE.md](CLAUDE.md) · Gemini CLI → [GEMINI.md](GEMINI.md) · Copilot → [.github/copilot-instructions.md](.github/copilot-instructions.md).

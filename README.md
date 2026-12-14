@@ -184,7 +184,10 @@ own version, under the terms of the GPL-3.0.
 - **The source code** of the published version is in this repository: `runtime/` (the runtime that replaces the
   console), `recomp/` (the recompilation of the AArch64 code to C), `sm86/` (the shader translation to SPIR-V),
   `tools/` (build, setup, diagnostics), `i18n/` (the menu's translations), `docs/` (documentation and roadmap),
-  `recomplauncher.json` (how [RecompLauncher](https://recomplauncher.com) starts the game; every release zip has it).
+  `recomplauncher.json` (how [RecompLauncher](https://recomplauncher.com) starts the game; every release zip has it),
+  `tests/` (the tests), `pyproject.toml` and `uv.lock` (the tools' Python and its packages, for `uv`), `images/` (this
+  page's pictures), `LICENSE-MIT` (the MIT notice of the code written before 17/11/2026), `.gitignore`, and `.kiro/`
+  (Kiro's steering, which points it at the shared AI files).
 - **Build the Windows package in your fork**: **Actions** tab > **Build Windows** > **Run workflow**. The workflow
   compiles `orbitals-together.exe` (cross-compiled from Linux with llvm-mingw) and gives the full package as an
   artifact. Locally, on Linux: `uv run tools/build/windeps.py`, then
@@ -196,8 +199,8 @@ own version, under the terms of the GPL-3.0.
   [docs/roadmap.md](docs/roadmap.md) what is left to do.
 - **Your fork must stay under the GPL-3.0**: keep the [LICENSE](LICENSE) file and the copyright notices, and publish
   the source code of what you distribute.
-- **Suggest an improvement here**: open a pull request from your fork. Accepted improvements are tested on the
-  development repository before they ship in a final version.
+- **Suggest an improvement here**: open a pull request from your fork. Accepted improvements are tested in a test
+  build before they ship in a final version.
 
 - AI assistants share [AGENTS.md](AGENTS.md) + [docs/ai-memory.md](docs/ai-memory.md) (Codex, Kiro, ChatGPT).
   Claude Code → [CLAUDE.md](CLAUDE.md) · Gemini CLI → [GEMINI.md](GEMINI.md) · Copilot → [.github/copilot-instructions.md](.github/copilot-instructions.md).

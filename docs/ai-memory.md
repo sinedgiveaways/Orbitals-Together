@@ -24,6 +24,33 @@ sur la branche voulue et lui donner cette consigne :
   pas devenir privé, vidé). Commandes dans [workflow](workflow.md#exchanging-data). L'IA doit avoir ce dépôt dans les
   dépôts autorisés de sa connexion GitHub.
 
+## Où on en est (14/12/2026, `main` après #116)
+
+À relire en premier par l'IA qui prend le relais ; mettre à jour quand un point change.
+
+- **Version publiée** : 0.6.19. Depuis, sur `main` : anneau de marques GPU agrandi (#112), liens et bouton « signaler
+  un bug » du lanceur vers Orbitals-Together (#116), mémoire et docs. Rien de cela n'est publié.
+- **En attente d'un test, ne rien changer avant le résultat :**
+  - Issue #25 (Samro2364, RX 6650 XT) : blocage GPU à la mort en écran partagé. VRAM non saturée, aucun draw seul en
+    cause. Test demandé : `ORBITALS_MEMORY=auto` + `TRACE=perf` + `GPU_CRUMBS_DRAW=1`, build de #112. Voir l'entrée
+    « AMD RX 6650 XT sur 0.6.19 ».
+  - Chapitre 8, traînées horizontales (éclair bleu, trait cyan) dans la vue du canonnier : présentes aussi sans
+    `REPLAY_PAR` et dans le run `THREADS=0` jugé propre. Le mainteneur doit envoyer des captures du même passage
+    prises sur le PC principal (13700KF + RTX 4080) pour savoir si c'est propre au 4790K. Voir l'entrée « 4790K :
+    mesurer le parallélisme du replay ».
+- **Ensuite** : `REPLAY_PAR` à 3 threads par défaut (-6 ms par frame sur le 4790K), une fois le chapitre 8 tranché ;
+  A/B à faire au chapitre 12, en coop, sur la RTX 4080 et sur l'AMD, avec un réglage pour revenir en arrière.
+- **Autres bugs ouverts** : ciel orange (branches de diagnostic `diag/occlusion-flicker`, `diag/full-capture`),
+  tache au plafond du chapitre 12, gel après F1 > Niveau, ultrawide (#38, branche `feat/ultrawide-experiment`),
+  polygones noirs en coop (corrigé à vérifier). Chacun a son entrée plus bas.
+- **Branches gardées hors de `main`** : celles citées ci-dessus, `feat/native-oodle` (code cité par la roadmap) et
+  `feat/skip-programs-dispatches` (`SKIP_PROGRAMS` pour les dispatches, jamais proposé). Les autres ont été
+  supprimées le 14/12 : fusionnées, fermées sans fusion, ou écartées dans cette mémoire.
+- **Données** : diagnostics et captures sur la release `analysis-data` du dépôt privé
+  `sinedgiveaways/orbitals-analysis` ([workflow](workflow.md#exchanging-data)). `pmocer-latibro` est retiré.
+- **Vérifications** : `uv run tools/docs/check.py` passe de nouveau (14/12). Le hook de commit
+  (`tools/git/pre-commit`) n'a donc plus de raison d'être contourné.
+
 ## Repères historiques vérifiables
 
 ### 25 novembre 2026 — crashs aléatoires, correction documentée
