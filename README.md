@@ -133,8 +133,6 @@ thinks it starts RetroArch, but Orbitals Together starts instead. Your friends t
 3. Once your friend has joined and pressed a button on their controller, start a **Local play** game for 2 players:
    your friend is player 2.
 
-   ![Local play with one controller: the choice between local players and Steam Remote Play Together](images/remote-play-en.jpg)
-
 **One controller plugged in on your side.** The game is limited to 2 players: with two controllers plugged into your
 PC, there is no room left for your friend. Unplug the second one before inviting them.
 
@@ -185,8 +183,8 @@ own version, under the terms of the GPL-3.0.
   console), `recomp/` (the recompilation of the AArch64 code to C), `sm86/` (the shader translation to SPIR-V),
   `tools/` (build, setup, diagnostics), `i18n/` (the menu's translations), `docs/` (documentation and roadmap),
   `recomplauncher.json` (how [RecompLauncher](https://recomplauncher.com) starts the game; every release zip has it),
-  `tests/` (the tests), `pyproject.toml` and `uv.lock` (the tools' Python and its packages, for `uv`), `images/` (this
-  page's pictures), `LICENSE-MIT` (the MIT notice of the code written before 17/11/2026), `.gitignore`, and `.kiro/`
+  `tests/` (the tests), `pyproject.toml` and `uv.lock` (the tools' Python and its packages, for `uv`),
+  `LICENSE-MIT` (the MIT notice of the code written before 17/11/2026), `.gitignore`, and `.kiro/`
   (Kiro's steering, which points it at the shared AI files).
 - **Build the Windows package in your fork**: **Actions** tab > **Build Windows** > **Run workflow**. The workflow
   compiles `orbitals-together.exe` (cross-compiled from Linux with llvm-mingw) and gives the full package as an

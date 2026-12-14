@@ -16,7 +16,7 @@ The recompilation never emulates the CPU or the GPU. Lichii is only a reference 
 `sinedgiveaways/mkw-recomp` (the first game's recomp this one was forked from) is mirrored the same way at
 `gitlab.com/sinedgiveaways/mkw-recomp`.
 
-`sinedgiveaways/pmocer-latibro`, the development repository until 14/12/2026, is retired: its test-build releases and
+`sinedgiveaways/pmocer-latibro`, the development repository until 14/12/2026, is archived (read-only): its test-build releases and
 work branches were deleted, its `orbitals-port` branch and `v0.3.0`-`v0.5.0` tags kept as history. Its GitLab copy
 (`gitlab.com/sinedgiveaways/pmocer-latibro`) is no longer updated.
 
