@@ -358,6 +358,15 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   256 Mio), tas VRAM plafonné à 6 848 Mio. Hypothèse : la mémoire vidéo déborde à la mort, le pilote pagine, chaque
   soumission dépasse 1 s, Windows réinitialise le GPU (TDR). Non vérifié : ses runs n'ont pas de lignes `perf`
   (VRAM par 60 frames). Prochain test : `ORBITALS_TRACE=perf` + `GPU_CRUMBS_DRAW=1`.
+- **VRAM écartée** (ZIP `orbitals-diagnostic-20261214-002410`, #25 du 14/12 05:26, `TRACE=perf`) : VMA 2 632 Mio
+  constants, pilote heap0 3 461 Mio, budget 7 379 Mio, jusqu'à la dernière ligne (f6840 ; blocage f6892). En
+  `import`, les pools paresseux (2 654 Mio) sont de la mémoire hôte, pas de la VRAM : ma lecture du log précédent
+  était fausse. Les marques retombent dans la passe de profondeur puis la passe couleur, sur un autre draw
+  (vs `d3914ea7dff7a8be`). Ce qui change avant la mort : le temps GPU monte de ~21-24 ms (f5200-6000) à 35-40 ms
+  (f6100-6840), puis plus d'1 s. En `import`, le GPU lit sommets et storage buffers en mémoire hôte par le PCIe ;
+  le défaut sur GPU dédié est `mirror`. Samro2364 avait testé en `auto` en 0.6.12-0.6.14, on ne sait pas pourquoi
+  il est passé en `import`. Prochain test : la même mort avec `ORBITALS_MEMORY=auto` + `TRACE=perf` +
+  `PASS_TIMING=1` ; plus de blocage = le mode `import` est en cause ; sinon le temps par passe dira laquelle grossit.
 
 ### 12-13 décembre 2026 — polygones noirs en coop avec 0.6.18 ; 0.6.19 revient à `rec`
 
