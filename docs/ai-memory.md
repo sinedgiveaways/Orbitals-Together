@@ -482,6 +482,16 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   (f2316, avec `DUMP_DRAWS`) sert de référence propre : 61 images après chaque draw du tampon d'effets, les colonnes
   verticales normales sont les draws 37 à 59. Le mainteneur garde les deux variables `DUMP_DRAWS` et appuie sur Maj+F9
   la prochaine fois que la traînée apparaît ; comparer alors draw par draw avec ce dump.
+- **L'éclair est nommé** (14/12, session `20261214-151317`, Maj+F9 f2005 éclair visible, `DUMP_DRAWS`) : il apparaît au
+  draw 058 du tampon d'effets, vs `18d2fbf89befd2e8` fs `44e85d7bc783298b`, un ruban Niagara indexé indirect (186
+  indices). Le même draw existe dans chaque frame, propre ou non. Seul change l'argument indirect : **1 instance**
+  quand l'éclair est là (vue canonnier), **0** dans le dump propre `20261214-150233` et pour la vue pilote de la même
+  frame. Ces arguments sont écrits par les computes Niagara du jeu (passes 0368-0371, cs `b39f63cc7848e8c3`,
+  `d4f5b812a628580e`, `a96290339496f37c`, `35b5178ef8970121`) dans un buffer de texels à `0xfd7720000`. Les données
+  du ruban sont saines (positions et largeurs finies) quand il est dessiné. Lecture : un effet réel du jeu, placé dans
+  le décor et coupé par vue, que la simulation du jeu active dans certaines parties ; le rendu lui-même n'est pas faux.
+  Reste à savoir s'il existe sur console (vidéo console au même endroit) et ce qui l'active (état du jeu côté CPU ou
+  données de la simulation GPU). La barre orange horizontale n'est pas dans ce dump : à capturer à part.
 - Le « gros flare rouge » au canonnier sur le 4790K sans `REPLAY_PAR` (capture 1, f1901) : halo orangé autour de
   la source lumineuse en haut de la vue droite ; pas vu sur le 13700KF, mais les captures n'y regardent pas dans la
   même direction. Pas tranché : peut être le flare normal du jeu. À revoir avec une capture du même cadrage sur les deux PC.
