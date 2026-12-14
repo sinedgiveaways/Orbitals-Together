@@ -346,6 +346,18 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
     slot » partout). Les f13176-16838 du commentaire viennent d'`orbitals.4.log`, un run plus ancien sans saut.
   - Correction : l'anneau passe à 65 536 entrées quand `GPU_CRUMBS_DRAW` est actif (`vk_crumbs.c`). Prochain test :
     `GPU_CRUMBS_DRAW=1` seul, avec cette version, pour nommer le draw non fini.
+- Résultat avec l'anneau de 65 536 (ZIP `orbitals-diagnostic-20261213-173511`, #25 du 13/12 22:40) : **l'anneau
+  marche**, tous les draws sont nommés. Quatre rapports, f7080 à f7092, perte du périphérique à f7092 :
+  - rapport 1 : passe de profondeur, premier non fini = premier draw (vs `5f630d6b8de695b9`, 24 120 sommets) ;
+  - rapport 2 : passe couleur, premier non fini = premier draw (vs `76e5a93bdff677d1` fs `675a6ab3ce5a088b`) ;
+  - rapport 3 : passe de profondeur de f7092, de nouveau le premier draw (vs `5f630d6b8de695b9`, 2 013 sommets) ;
+  - rapport final : un draw indirect (vs `b0bfec4affd163d9` fs `f082618a76628db3`, au plus 1) après `ba3783…/aaa791…`.
+  Aucun draw commun, `No fault detected`, et les frames avancent entre deux rapports : le GPU est **très lent
+  partout**, pas bloqué dans un shader. Avec le saut de `5f630d…` sans effet, la piste d'un draw fautif tombe.
+  Dans le même log : pools paresseux 1 063 → 2 548 → 4 837 MiB, images 3D 1024×1024×N qui doublent (64, 128,
+  256 Mio), tas VRAM plafonné à 6 848 Mio. Hypothèse : la mémoire vidéo déborde à la mort, le pilote pagine, chaque
+  soumission dépasse 1 s, Windows réinitialise le GPU (TDR). Non vérifié : ses runs n'ont pas de lignes `perf`
+  (VRAM par 60 frames). Prochain test : `ORBITALS_TRACE=perf` + `GPU_CRUMBS_DRAW=1`.
 
 ### 12-13 décembre 2026 — polygones noirs en coop avec 0.6.18 ; 0.6.19 revient à `rec`
 
