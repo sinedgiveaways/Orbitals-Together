@@ -33,7 +33,7 @@ from pathlib import Path
 
 import internetarchive as ia
 
-REPO = os.environ.get("GITHUB_REPOSITORY", "sinedgiveaways/pmocer-latibro")
+REPO = os.environ.get("GITHUB_REPOSITORY", "sinedgiveaways/Orbitals-Together")
 SLUG = REPO.replace("/", "-")
 URL = f"https://github.com/{REPO}"
 # The Wayback Machine takes about six captures a minute from one account (SPN2); one every 12 s stays under it

@@ -539,7 +539,7 @@ The probe does not change the pointer calculation or callback arguments. It logs
 
 ## 24/11/2026 follow-up: invalid memcpy arguments traced to the game-side caller
 
-This section records the additional dump/disassembly findings supplied on 24/11. The exact dump and object files are available in the `sinedgiveaways/tool` `analysis-data` release; the observations below should be rechecked against those raw artifacts before treating every register/dataflow interpretation as independently verified.
+This section records the additional dump/disassembly findings supplied on 24/11. The exact dump and object files are available in the `analysis-data` release of the private `sinedgiveaways/orbitals-analysis` (on `sinedgiveaways/tool` until 14/12/2026); the observations below should be rechecked against those raw artifacts before treating every register/dataflow interpretation as independently verified.
 
 ### Host-side copy path
 

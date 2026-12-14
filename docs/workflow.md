@@ -7,7 +7,8 @@ Windows PC; the code, the builds and the analysis are elsewhere. What is open is
 
 | Repository | Branch | What it is |
 |---|---|---|
-| `sinedgiveaways/pmocer-latibro` | `orbitals-port` (default), `diag/frame-history-trace` (the work since 16/11/2026) | The static recompilation: `recomp/` lifts AArch64 to C, `runtime/` replaces the SDK and NVN2 (over Vulkan), `sm86/` translates shaders to SPIR-V |
+| `sinedgiveaways/Orbitals-Together` | `main` (default), one branch per change | The static recompilation: `recomp/` lifts AArch64 to C, `runtime/` replaces the SDK and NVN2 (over Vulkan), `sm86/` translates shaders to SPIR-V |
+| `sinedgiveaways/orbitals-analysis` (private) | release `analysis-data` | The player's diagnostics, captures and game-derived files (see Exchanging data) |
 | `sinedgiveaways/tool` (named `Lichii-tool` until 18/11/2026; the old URLs redirect for reads, not for deletes) | `analysis/recomp-build` | An Eden fork used as a measuring tool: it runs the real SDK and NVN2 driver; its GDB stub, `lichii-probe.exe`, its GPU traces (`docs/nx2/gpu-trace.md`) and its code say what the console does |
 
 The recompilation never emulates the CPU or the GPU. Lichii is only a reference to measure against.
@@ -15,17 +16,16 @@ The recompilation never emulates the CPU or the GPU. Lichii is only a reference 
 `sinedgiveaways/mkw-recomp` (the first game's recomp this one was forked from) is mirrored the same way at
 `gitlab.com/sinedgiveaways/mkw-recomp`.
 
-`pmocer-latibro` is also on GitLab, at `gitlab.com/sinedgiveaways/pmocer-latibro` (since 18/11/2026, every branch and
-tag copied from GitHub). GitHub stays the main repository: issues, pull requests, the CI and the releases are there.
-GitLab only holds the code, pushed by hand: after a push to GitHub, push the same branch to GitLab too
-(`git push gitlab <branch>`; branches and tags as on GitHub).
+`sinedgiveaways/pmocer-latibro`, the development repository until 14/12/2026, is retired: its test-build releases and
+work branches were deleted, its `orbitals-port` branch and `v0.3.0`-`v0.5.0` tags kept as history. Its GitLab copy
+(`gitlab.com/sinedgiveaways/pmocer-latibro`) is no longer updated.
 
 ## Builds
 
 - A push to the branch starts the Windows build and the tests (`Build Windows`, `Tests`); `gh api -X POST
-  repos/sinedgiveaways/pmocer-latibro/actions/workflows/build-windows.yml/dispatches -f ref=<branch>` starts one by
+  repos/sinedgiveaways/Orbitals-Together/actions/workflows/build-windows.yml/dispatches -f ref=<branch>` starts one by
   hand. The artifact is `kiro-orbitals-together-windows-x64`; the run's page
-  (`https://github.com/sinedgiveaways/pmocer-latibro/actions/runs/<id>`) is the link to give the player.
+  (`https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/<id>`) is the link to give the player.
 - The player copies it over their `orbitals-together` folder, keeping `spirv/`, `spirv-dump/` and `aoc/`.
 - The game code (`orbitalgame.dll`) is generated and compiled on the player's machine by the setup. Its key is
   `recomp/*.py`, `runtime/cpu/*.h`, `tools/build/build.py` and `tools/prepare/gamecode.py`
@@ -34,7 +34,7 @@ GitLab only holds the code, pushed by hand: after a push to GitHub, push the sam
   `lifted code exe+...-exe+...` range changes size.
 - The shader translator (`sm86/`, `tools/shaders/`) runs from `setup/src` with the package's own Python. A change
   there can reach the player without a build:
-  `Invoke-WebRequest https://raw.githubusercontent.com/sinedgiveaways/pmocer-latibro/<commit>/<path> -OutFile setup/src/<path>`,
+  `Invoke-WebRequest https://raw.githubusercontent.com/sinedgiveaways/Orbitals-Together/<commit>/<path> -OutFile setup/src/<path>`,
   pinned to a commit (the branch URL can serve a cached older file for minutes).
 
 ## Commands on the player's side

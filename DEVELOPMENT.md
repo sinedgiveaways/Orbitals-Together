@@ -1,13 +1,14 @@
-# pmocer-latibro
+# Orbitals Together: development
 
 `orbitals-together`: a static recompilation of Orbitals (Nintendo Switch 2) built around a custom runtime and shader
 translation pipeline.
 
 > **To play:** the final builds, with a step-by-step guide (English and French) for the setup and Steam Remote Play
 > Together, are on **[sinedgiveaways/Orbitals-Together](https://github.com/sinedgiveaways/Orbitals-Together)**
-> ([latest release](https://github.com/sinedgiveaways/Orbitals-Together/releases/latest)). This repository is where
-> the development, the test builds and the fixes happen: report problems in its
-> [issues](https://github.com/sinedgiveaways/pmocer-latibro/issues).
+> ([latest release](https://github.com/sinedgiveaways/Orbitals-Together/releases/latest)). The development, the test
+> builds and the fixes happen in the same repository: report problems in its
+> [issues](https://github.com/sinedgiveaways/Orbitals-Together/issues). Until 14/12/2026 development was on
+> `sinedgiveaways/pmocer-latibro`, now retired.
 
 This repository aims to recreate the game's behavior on x86-64 by recompiling the Switch 2 AArch64 code into C, replacing the console runtime with a native implementation, and translating SM86 shaders into SPIR-V for Vulkan-backed execution.
 
