@@ -34,11 +34,10 @@ sur la branche voulue et lui donner cette consigne :
   - Issue #25 (Samro2364, RX 6650 XT) : blocage GPU à la mort en écran partagé. VRAM non saturée, aucun draw seul en
     cause. Test demandé : `ORBITALS_MEMORY=auto` + `TRACE=perf` + `GPU_CRUMBS_DRAW=1`, build de #112. Voir l'entrée
     « AMD RX 6650 XT sur 0.6.19 ».
-  - Chapitre 8, traînées horizontales (éclair bleu, trait cyan) dans la vue du canonnier : présentes aussi sans
-    `REPLAY_PAR` et dans le run `THREADS=0` jugé propre. Le mainteneur doit envoyer des captures du même passage
-    prises sur le PC principal (13700KF + RTX 4080) pour savoir si c'est propre au 4790K. Voir l'entrée « 4790K :
-    mesurer le parallélisme du replay ».
-- **Ensuite** : `REPLAY_PAR` à 3 threads par défaut (-6 ms par frame sur le 4790K), une fois le chapitre 8 tranché ;
+  - Chapitre 8, traînées horizontales (éclair bleu, barre orange) dans la vue du canonnier : reproduites aussi sur le
+    RTX 4080, au début de la séquence du canonnier seulement ; dans le tampon d'effets translucides. Test demandé :
+    Maj+F9 avec `ORBITALS_DUMP_DRAWS=b50455be21b1ac53`. Voir l'entrée « 4790K : mesurer le parallélisme du replay ».
+- **Ensuite** : `REPLAY_PAR` à 3 threads par défaut (-6 ms par frame sur le 4790K) : le chapitre 8 n'est pas en cause ;
   A/B à faire au chapitre 12, en coop, sur la RTX 4080 et sur l'AMD, avec un réglage pour revenir en arrière.
 - **Autres bugs ouverts** : ciel orange (branches de diagnostic `diag/occlusion-flicker`, `diag/full-capture`),
   tache au plafond du chapitre 12, gel après F1 > Niveau, ultrawide (#38, branche `feat/ultrawide-experiment`),
@@ -460,6 +459,23 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   Vulkan existants (o8 3/5, o9 3/4, o10 3/4, own7 2) sont des listes de passes (`passes.txt`, `images.txt`…) prises
   à des frames sans traînée visible : aucun ne couvre une frame où elle est à l'écran. Reste possible que l'éclair soit
   un effet normal du jeu (arc électrique vers le boîtier d'alimentation) : à comparer à la console au même endroit.
+- **Reproduit sur le RTX 4080** (14/12/2026, i7-13700KF, 0.6.19, aucune option de rendu ; session `20261214-115607`,
+  diagnostic `20261214-120208`, sur `orbitals-analysis`). Dans **la même partie** : captures 1-3 (f3616-4091) et vidéo 1
+  avec l'éclair bleu et la barre orange horizontale dans la vue du canonnier, plus des faisceaux horizontaux
+  translucides dans la vue du pilote ; captures 4-6 (f5759-6615) et vidéo 2 sans rien. La vidéo 1 commence à la prise
+  du siège du canonnier : les traînées sont là dès le début de la séquence, puis disparaissent plus loin. Donc **ni le
+  4790K, ni `REPLAY_PAR`, ni l'ultrawide** (o15 l'avait coupé) : ça dépend de l'endroit de la séquence.
+- Dumps Vulkan 2 (f3793, traînées) et 5 (f6068, propre) : la traînée est dans le tampon d'effets translucides
+  (rgba16f 1920×1080, adresse `0xf47830000`), écrit par les passes 0422-0433 (12 passes, 142 draws, vues pilote
+  `vp 0,0` et canonnier `vp 960,0`) puis mélangé à la scène par le composite de la passe 0439 (vs `900ff80514ccb6b0`
+  fs `dc8d901c8e29b86e`). La scène seule (passe 0438) n'a pas la traînée. Les listes de programmes des deux frames sont
+  identiques à un draw près (f6068 a un draw de plus, vs `8fceb862e0896b0a` fs `7b3dba4c53bf962f`). Mêmes draws,
+  résultat différent : soit l'effet est normal à cet endroit et mal dessiné (données d'un ruban Niagara, comme le feu
+  de la colonie du 25/11), soit il est absent sur console. Le premier draw du tampon est fs `b50455be21b1ac53`.
+- Prochain test : un seul Maj+F9 au début de la séquence du canonnier, traînée visible, avec
+  `ORBITALS_DUMP_DRAWS=b50455be21b1ac53` et `ORBITALS_DUMP_DRAWS_RECT=960,380,960,320` : une image après chaque draw
+  du tampon d'effets sur la zone de la traînée, avec les buffer textures de chaque draw. Il nommera le draw et dira si
+  son vertex shader reçoit des données aberrantes. En parallèle : une vidéo console du même moment.
 - Le « gros flare rouge » au canonnier sur le 4790K sans `REPLAY_PAR` (capture 1, f1901) : halo orangé autour de
   la source lumineuse en haut de la vue droite ; pas vu sur le 13700KF, mais les captures n'y regardent pas dans la
   même direction. Pas tranché : peut être le flare normal du jeu. À revoir avec une capture du même cadrage sur les deux PC.
