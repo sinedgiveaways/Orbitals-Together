@@ -723,7 +723,7 @@ Do not apply a patch yet. The current caller window is useful evidence, but does
 
 ## 24/11/2026: exact caller window extracted from the published dump
 
-The GitHub Actions run `sinedgiveaways/tool#45475145880` successfully downloaded the published 1.71-GB ZIP, extracted the minidump, and produced a fully captured 4-KiB code window (4096/4096 bytes) for `orbitalgame.dll`. Module base in this dump: `0x7FFA44970000`; target VA for RVA `0x1B5A8FF0`: `0x7FFA5FF18FF0`.
+The GitHub Actions run `sinedgiveaways/tool#45475145880` (that repository was deleted on 14/12/2026) successfully downloaded the published 1.71-GB ZIP, extracted the minidump, and produced a fully captured 4-KiB code window (4096/4096 bytes) for `orbitalgame.dll`. Module base in this dump: `0x7FFA44970000`; target VA for RVA `0x1B5A8FF0`: `0x7FFA5FF18FF0`.
 
 The exact instruction sequence at the reported index calculation is:
 

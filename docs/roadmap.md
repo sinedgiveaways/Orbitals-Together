@@ -6,9 +6,9 @@ then nothing hanging the GPU, then the frame rate. Updated 27/11/2026 (branch `o
 [workflow.md](workflow.md); the shaders: [shaders.md](shaders.md)).
 
 All measurements below are from one machine: Windows 11, RTX 4080, NVIDIA 616.92, Orbitals Deluxe Edition 1.0.5
-(program `040032B023CA4000`, main build `d6efcc0a51c1c792`) with its add-on, from a `.nup` package. The reference is
-the same dump on [Lichii](https://github.com/sinedgiveaways/tool) (repository `sinedgiveaways/tool`, formerly
-`Lichii-tool`; an Eden fork, used as a measuring tool only).
+(program `040032B023CA4000`, main build `d6efcc0a51c1c792`) with its add-on, from a `.nup` package. The reference was
+the same dump on Lichii (an Eden fork, used as a measuring tool only, in `sinedgiveaways/tool`; that repository was
+deleted on 14/12/2026, the port having gone well past it).
 
 ## Where the game is
 
@@ -176,9 +176,8 @@ CPU writes those pages (the re-uploads follow page writes) and writes zeros. A s
 side nobody puts lights in the grid: the CPU writes zeros, the GPU writes ones.
 Two readings remain: (a) the game's CPU light culling finds no light (a runtime/SDK difference upstream, in game
 code), or (b) the grid is not where Orbitals' colony light comes from and the cause is elsewhere (the storage buffer
-of binding 4, c7, the r8 volume). **Next, decisive:** the same grids and the lighting pass's inputs on Lichii (its GPU
-trace, `docs/nx2/gpu-trace.md` in `sinedgiveaways/tool`): if Lichii's grids hold light indices, (a); if they are empty
-too, (b). (A storage image the shader stores into is marked GPU-owned now: `vk_texture_storage_bound_locked` goes
+of binding 4, c7, the r8 volume). The comparison planned with Lichii's GPU trace (if its grids hold light indices, (a);
+if they are empty too, (b)) is no longer possible: its repository was deleted on 14/12/2026. (A storage image the shader stores into is marked GPU-owned now: `vk_texture_storage_bound_locked` goes
 through `vk_texture_gpu_written`.)
 recomp52-53 (`ORBITALS_TRACE_3D` with the record/replay source hash, `706a86a`): the volumetric lightmap's
 indirection (rgba8ui 144x128x64 at `0xf88b70000`) is copied in whole from a valid source (record and replay hashes

@@ -111,9 +111,8 @@ CPU writes those pages (the re-uploads follow page writes) and writes zeros. A s
 side nobody puts lights in the grid: the CPU writes zeros, the GPU writes ones.
 Two readings remain: (a) the game's CPU light culling finds no light (a runtime/SDK difference upstream, in game
 code), or (b) the grid is not where Orbitals' colony light comes from and the cause is elsewhere (the storage buffer
-of binding 4, c7, the r8 volume). **Next, decisive:** the same grids and the lighting pass's inputs on Lichii (its GPU
-trace, `docs/nx2/gpu-trace.md` in `sinedgiveaways/tool`): if Lichii's grids hold light indices, (a); if they are empty
-too, (b). Also a runtime bug seen on the way: a storage-image write into a mirrored texture is not marked GPU-owned
+of binding 4, c7, the r8 volume). The comparison planned with Lichii's GPU trace (if its grids hold light indices, (a);
+if they are empty too, (b)) is no longer possible: its repository was deleted on 14/12/2026. Also a runtime bug seen on the way: a storage-image write into a mirrored texture is not marked GPU-owned
 (`vk_texture_storage_bound_locked`), so a later CPU page write re-uploads the storage over the GPU's result.
 4. Bright, speckled patches on lamps and ceilings in the colony (light shafts?): not looked at.
 
