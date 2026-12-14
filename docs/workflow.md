@@ -9,9 +9,9 @@ Windows PC; the code, the builds and the analysis are elsewhere. What is open is
 |---|---|---|
 | `sinedgiveaways/Orbitals-Together` | `main` (default), one branch per change | The static recompilation: `recomp/` lifts AArch64 to C, `runtime/` replaces the SDK and NVN2 (over Vulkan), `sm86/` translates shaders to SPIR-V |
 | `sinedgiveaways/orbitals-analysis` (private) | release `analysis-data` | The player's diagnostics, captures and game-derived files (see Exchanging data) |
-| `sinedgiveaways/tool` (named `Lichii-tool` until 18/11/2026; the old URLs redirect for reads, not for deletes) | `analysis/recomp-build` | An Eden fork used as a measuring tool: it runs the real SDK and NVN2 driver; its GDB stub, `lichii-probe.exe`, its GPU traces (`docs/nx2/gpu-trace.md`) and its code say what the console does |
-
-The recompilation never emulates the CPU or the GPU. Lichii is only a reference to measure against.
+The recompilation never emulates the CPU or the GPU. Until 14/12/2026 `sinedgiveaways/tool` held Lichii, an Eden fork
+used only as a reference to measure against (`lichii-probe`, GPU traces); the owner deleted it, the port having gone
+well past it. The measurements taken with it stay cited where they are used (`runtime/sdk/ov/`, docs/research.md).
 
 `sinedgiveaways/mkw-recomp` (the first game's recomp this one was forked from) is mirrored the same way at
 `gitlab.com/sinedgiveaways/mkw-recomp`.
@@ -52,7 +52,7 @@ From the `orbitals-together` folder, in PowerShell. Paths use forward slashes: a
 | `.\setup\python\python.exe setup/src/tools/shaders/class_diff.py --keys BAD,GOOD` | Two programs side by side: render targets, depth output and inputs from the header, the IPA addresses and constant words only one reads, the instruction forms whose counts differ |
 | `.\setup\python\python.exe setup/src/tools/shaders/base_origin.py --keys KEY,...` | Where the texture handles of those programs come from (constant words, OR'ed sampler words) |
 | `.\setup\python\python.exe setup/src/tools/shaders/show.py [--stage 2] [--keys PREFIX]` | The dumped programs of one stage as decoded instructions (geometry by default). Game code: into a chat only |
-| `.\setup\python\python.exe disasm_fn.py exefs main+0x<offset> --count N` | Disassembles game code at a crash address (`tool/tools/nx2/recomp/disasm_fn.py` in the Lichii repository); its output only goes into a chat, never into a file in a repository |
+| `uv run tools/analisis/disasm.py main+0x<offset> [--count N] [--exefs DIR]` | Disassembles game code at a crash address, with names from the binary DB; its output only goes into a chat, never into a file in a repository |
 
 A run that meets new programs dumps them; translating them and running again is the loop that brought the level from
 211 to 687 programs. Each pass can reveal more.
@@ -122,10 +122,8 @@ seconds; `astats` RMS per second to tell a silent logo from a quiet one).
   dump's `sh_*.spv` the same (inputs, `UniformConstant` count).
 - **A/B runs:** one setting changed, 3 to 4 starts each, the crash count compared. A crash that happens one start in
   three needs at least that many to rule a cause out.
-- **A crash in game code:** the report gives the lifted function, `pc`, `lr` and the guest frames; `disasm_fn.py` on
-  the player's exefs shows the code around them.
-- **Lichii first** when the question is what the console does: the probe for SDK call arguments and results, its code
-  for the NVN2 driver's behavior (root tables, push constants), a GPU trace for a whole frame.
+- **A crash in game code:** the report gives the lifted function, `pc`, `lr` and the guest frames; `tools/analisis/disasm.py`
+  on the exefs shows the code around them.
 
 Settings used to bisect (all in [environment-variables.md](environment-variables.md)):
 
