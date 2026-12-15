@@ -61,6 +61,17 @@ sur la branche voulue et lui donner cette consigne :
     `mirror` (défaut) : `ORBITALS_WB_CONFLICT=1` et `ORBITALS_MIRROR_RACE=1` (mesures seules, ne changent rien) avec
     les deux `DUMP_DRAWS`, Maj+F9 quand la traînée est visible ; croiser les adresses `wbconf:` et les pages de la
     course avec les buffers du draw fautif (texel buffer de particules, arguments indirects à `0xfd7720000`).
+    **Run du 15/12** (`20261215-021250`, diagnostic `-021504`, `mirror`, `WB_CONFLICT=1`, sans `MIRROR_RACE`) :
+    défaut sous une autre forme, un aplat beige sur la moitié gauche de la vue du canonnier (x 960-1440). Il sort
+    du même composite des translucides (passe 0553, fs `dc8d901c8e29b86e`), la scène lue (0xf30f90000, passe 0551)
+    est propre : il est dans le tampon translucide `tex3802` (0xf45f20000), écrit par les passes 0500-0513 ; la vue
+    canonnier y commence en 0507 par vs `8fceb862e0896b0a` fs `7b3dba4c53bf962f`. Le fs `b50455be…` n'était pas
+    dessiné cette frame, d'où aucune image par draw. 79 lignes `wbconf:` (f1192-1965), toutes sur des buffers de
+    texels écrits par des simulations Niagara GPU (`imageStore`), dont `8565c0bec0a2b25c`, déjà en cause le 29/11 ;
+    le GPU l'emporte à chaque fois. Le CPU ne devrait pas écrire ces buffers : soit une recopie GPU prise pour une
+    écriture CPU (le trou du 29/11 sous une autre voie), soit une vraie écriture du jeu. Pas prouvé que ce soit la
+    cause de l'aplat. Prochain Maj+F9 : `ORBITALS_DUMP_DRAWS=7b3dba4c53bf962f` (le premier draw du tampon, chaque
+    frame) et `ORBITALS_MIRROR_RACE=1` en plus de `WB_CONFLICT=1`.
 - **Ensuite** : `REPLAY_PAR` à 3 threads par défaut (-6 ms par frame sur le 4790K) : le chapitre 8 n'est pas en cause ;
   A/B à faire au chapitre 12, en coop, sur la RTX 4080 et sur l'AMD, avec un réglage pour revenir en arrière.
 - **Autres bugs ouverts** : polygones noirs en coop (corrigé à vérifier). Ultrawide (#38) clos le 14/12 : en place
