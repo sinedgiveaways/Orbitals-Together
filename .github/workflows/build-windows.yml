@@ -7,7 +7,7 @@ name: Build Windows
 
 on:
   push:
-    branches: [orbitals-port]
+    branches: [test/ch6-occlusion-capacity]
   pull_request:
     branches: [orbitals-port]
   workflow_dispatch:

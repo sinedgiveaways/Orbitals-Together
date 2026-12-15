@@ -22,3 +22,11 @@ and dispatches, descriptors, and their parallel recording.
 | `vk_exec_par.c` | `ORBITALS_REPLAY_PAR`: a submit recorded in chunks on several threads after a light walk that tracks the state (`ORBITALS_REPLAY_WALK` measures it) |
 | `vk_mesh_cs.c` | Task/mesh as compute without mesh shaders: VRAM buffers per submit, compaction pipeline and whether a draw takes that path (`ORBITALS_MESH_COMPUTE`) |
 | `vk_ind_read.c` | Diagnostics `ORBITALS_IND_READ` (indirect arguments the GPU used, copied at the end of each pass) and `ORBITALS_IND_BARRIER` (their barriers without copies) |
+
+### Occlusion capacity measurement
+
+On the test branch, `ORBITALS_OQ_LARGE=1` raises the query pool from 4096 to 16384 slots.
+Use `ORBITALS_OQ_LARGE=ab` with `ORBITALS_AB=30` to alternate logical capacities on a single pool.
+Keep `ORBITALS_WB_MIRROR` fixed. With `ORBITALS_TRACE=perf` and `ORBITALS_OCCLUSION=log`, compare
+complete A and B windows, lost reports, frame intervals and both views at the same checkpoint.
+A failed large allocation falls back to mode 0. Discard such a run and any window spanning a mode change.
