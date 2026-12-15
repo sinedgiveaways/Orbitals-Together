@@ -14,3 +14,10 @@ Back end diagnostics and measurements: frame dump, GPU time per pass and the sub
 | `vk_passtime.c` | MKW's own: `ORBITALS_PASS_TIMING`, GPU time by pass size (`=draw`: per program pair); measurement only |
 | `vk_cs_hash.c` | `ORBITALS_CS_HASH=<caller>`: hash of each input (storage, indirect arguments, uniforms) of the dispatches from that point of the game, before and after running; cactus flicker diagnostic |
 | `vk_ubo_watch.c` | `ORBITALS_UBO_WATCH=<address>`: the uniform block at that address as the replay binds it (the submit's copy) and whether game memory already held something else, once per frame; cactus flicker diagnostic |
+
+With both `ORBITALS_TRACE_TL=1` and `ORBITALS_SYNC_SPAN=1` under `ORBITALS_TRACE=perf`,
+join `tl-fence` and `sync-span` by fence value. Up to eight submits per frame with at least
+4 ms of replay, GPU busy time or wait span are logged after the timeline lag. Columns after
+the fence are submit, replay start/end, last queue submit, GPU start/end, GPU busy duration,
+reached and released (ns, zero if unavailable). GPU timestamps need calibration. A wait
+span may include gaps between callers. Missing samples do not imply zero work.

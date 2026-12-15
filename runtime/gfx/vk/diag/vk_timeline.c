@@ -30,7 +30,7 @@ typedef struct {
 } TlRec;
 
 static TlRec ring[TL_RING];
-static int on = -1;
+static int on = -1, trace_fences;
 static int every = 600;   // ORBITALS_TRACE_TL=N (N > 1): a line every N frames; a 10 s window at 60 fps is ~600 frames, and with
                           // ORBITALS_AB a line every 600 split A and B in only one of the two twins (tlab4, tlab5)
 static uint64_t pres[TL_LAG + 2];   // the values of the last presents, newest at pres[0]
@@ -48,6 +48,10 @@ int vk_tl_on(void) {
     if (on < 0) {
         const char *e = cfg_get("ORBITALS_TRACE_TL");
         on = e && atoi(e) ? 1 : 0;
+        if (on) {
+            const char *sp = cfg_get("ORBITALS_SYNC_SPAN");
+            trace_fences = sp && !strcmp(sp, "1");
+        }
         if (on && atoi(e) > 1) every = atoi(e);
         if (on) rt_log("vk: timeline trace on (ORBITALS_TRACE_TL): one line every %d frames", every);
     }
@@ -193,8 +197,31 @@ void vk_tl_present(uint64_t f, uint64_t frame) {
     plat_mutex_lock(&lock);
     memmove(pres + 1, pres, sizeof pres - sizeof pres[0]);
     pres[0] = f;
-    if (++npres > TL_LAG + 1) frame_add(pres[TL_LAG + 1], pres[TL_LAG]);
+    // With SYNC_SPAN=1 join each sampled call by fence number, not by the frame of the
+    // delayed read. Snapshot under lock, log outside it. Never retain pointers into the ring.
+    TlRec sample[8];
+    int count = 0;
+    if (++npres > TL_LAG + 1) {
+        uint64_t lo = pres[TL_LAG + 1], hi = pres[TL_LAG];
+        frame_add(lo, hi);
+        if (trace_fences) {
+            for (uint64_t v = lo + 1; v < hi && count < 8; v++) {
+                TlRec *r = rec(v);
+                if (!r || !r->t[T_SUB]) continue;
+                if (r->t[T_RE] - r->t[T_RS] >= 4000000 || r->gpu_busy >= 4000000 ||
+                    r->t[T_W1] - r->t[T_W0] >= 4000000) sample[count++] = *r;
+            }
+        }
+    }
     plat_mutex_unlock(&lock);
+    for (int i = 0; i < count; i++) {
+        const TlRec *r = &sample[i];
+        const int64_t *t = r->t;
+        rt_log("vk: tl-fence %llu %lld %lld %lld %lld %lld %lld %lld %lld %lld",
+               (unsigned long long)r->f, (long long)t[T_SUB], (long long)t[T_RS], (long long)t[T_RE],
+               (long long)t[T_VK], (long long)t[T_G0], (long long)t[T_G1], (long long)r->gpu_busy,
+               (long long)t[T_REACH], (long long)t[T_DONE]);
+    }
     if (frame % (uint64_t)every) return;
     for (int k = 0; k < 2; k++) {
         TlAcc *a = &accs[k];
