@@ -209,11 +209,18 @@ static void mirror_create(PoolRec *r) {
 // ---- uploads held back for a merged write-back (ORBITALS_WB_ORDER, vk_mem_wback.c)
 // A page the CPU wrote that an earlier submission's merged write-back still has to reach is not uploaded at this sync:
 // guest memory does not hold the GPU's bytes yet, and the upload would put the old ones over them (the Niagara hang).
-// It waits here with that submission's fence and goes up at the first sync of its pool once the write-back has run,
-// guest memory then holding both the GPU's bytes and the CPU's. The CPU's bytes in it reach the GPU a submission or so
-// later; nothing waits. ORBITALS_WB_MIRROR=wait makes the part wait for the write-back instead (e8c5d9b: 44 and 33 fps
-// at EnteredDMC without the submit catchup, a wait of 7-14 ms a frame). mdef_lock is a leaf: mirror_forget may run with
-// pool_lock held.
+// ORBITALS_WB_MIRROR (default "wait"; "after"; "ab": wait in the B blocks). "wait": the sync uploads the page and the
+// part waits on the GPU for the write-back (vk_mem_wb_mirror_upload), so the GPU reads the CPU's bytes as the console's
+// does. "after": the page waits here with that submission's fence and goes up at the first sync of its pool once the
+// write-back has run, guest memory then holding both the GPU's bytes and the CPU's; nothing waits, but the parts
+// recorded meanwhile read the page without the CPU's bytes. Measured before the submit catchup (e8c5d9b): 44 fps with
+// "after", 33 with "wait" at EnteredDMC, a wait of 7-14 ms a frame. "after" was the default until 15/12/2026 and gave
+// the single visual bug (chapter 8 streaks and line, chapter 2 streaks, red and orange screens; absent with
+// ORBITALS_MEMORY=import): a Niagara emitter's particle buffer (0x10270e4800, run 20261215-025135) whose CPU-zeroed
+// components the GPU simulation, reading the held page's old bytes, rewrote with garbage that the merged write-back
+// kept (wbconf: 10,698 bytes both changed at f6601, 280 pages held in that window). With "wait" (run
+// 20261215-040025, RTX 4080) neither line nor streak, and the game stayed at its 30 fps cap. mdef_lock is a leaf:
+// mirror_forget may run with pool_lock held.
 typedef struct { PoolRec *r; uint64_t off, fence; } MDefer;
 static MDefer *mdef;
 static int nmdef, cmdef;
@@ -224,11 +231,13 @@ static int wb_mirror_wait(void) {
     static int m = -1;
     if (m < 0) {
         const char *e = cfg_get("ORBITALS_WB_MIRROR");
-        m = e && !strcmp(e, "wait");
+        m = !e || !*e ? 1 : !strcmp(e, "ab") ? 2 : !strcmp(e, "after") || !strcmp(e, "0") ? 0 : 1;
         rt_log("mem: a mirror page with a merged write-back to come %s (ORBITALS_WB_MIRROR)",
-               m ? "makes its part wait for it" : "is uploaded after it");
+               m == 2 ? "makes its part wait for it in the B blocks, is uploaded after it in the A blocks"
+               : m    ? "makes its part wait for it"
+                      : "is uploaded after it");
     }
-    return m;
+    return RT_KNOB_ON(m);
 }
 
 void mirror_forget(PoolRec *r) {
