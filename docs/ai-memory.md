@@ -113,6 +113,15 @@ sur la branche voulue et lui donner cette consigne :
     4790K (`ORBITALS_AB=30`, `ORBITALS_WB_MIRROR=ab`, `tools/run/ab.py`), parce que `e8c5d9b` mesurait 44 contre
     33 fps sans le submit catchup. Il faut aussi un essai sur l'AMD (#25) et quelques parties des chapitres 2, 8 et 12
     pour vérifier que le ciel orange et la tache du plafond disparaissent aussi.
+    **A/B sur le 4790K (15/12, run `20261215-042647`, diagnostic `-044441`, RTX 2060 Super, `replay_par = 1` à
+    2 threads dans `orbitals.ini`, `ORBITALS_AB=30`, `WB_MIRROR=ab`, chapitre 6 puis 4 puis 8)** : `tools/run/ab.py`
+    donne A (`after`) 73,23 ms par frame (médiane 57,92) et B (`wait`) 86,81 ms (médiane 74,47), soit **+13,57 ms
+    (+18,5 %)**. Replay +6,25 ms, GPU +3,74 ms. `wait` est trop cher pour devenir le défaut : ne pas fusionner #132 tel
+    quel. Il faut un correctif qui donne au GPU les octets du CPU sans attendre la recopie.
+    Même run, chapitre 8 chargé par F1 depuis le chapitre 4 (`Checkpoint_ShipGraveyard_FromSettlement`, DebugLoad,
+    « Fouiller le vaisseau abandonné ») : pas de cinématique, pas de décor, vaisseaux gris sans texture (captures 1 et
+    2, f11455 et f11814). Rien d'anormal dans le log autour du chargement. Pas encore établi si c'est lié à
+    `WB_MIRROR`, au chargement F1 de ce point de passage ou à `replay_par`.
 - **Ensuite** : `REPLAY_PAR` à 3 threads par défaut (-6 ms par frame sur le 4790K) : le chapitre 8 n'est pas en cause ;
   A/B à faire au chapitre 12, en coop, sur la RTX 4080 et sur l'AMD, avec un réglage pour revenir en arrière.
 - **Autres bugs ouverts** : polygones noirs en coop (corrigé à vérifier). Ultrawide (#38) clos le 14/12 : en place
