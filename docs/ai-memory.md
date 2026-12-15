@@ -122,6 +122,16 @@ sur la branche voulue et lui donner cette consigne :
     « Fouiller le vaisseau abandonné ») : pas de cinématique, pas de décor, vaisseaux gris sans texture (captures 1 et
     2, f11455 et f11814). Rien d'anormal dans le log autour du chargement. Pas encore établi si c'est lié à
     `WB_MIRROR`, au chargement F1 de ce point de passage ou à `replay_par`.
+    Réponses du mainteneur (15/12) : jamais vu avant ; avec le même exe **sans** les variables, le chapitre 8 se
+    charge bien. Le défaut vient donc des réglages de test, le plus probablement de `WB_MIRROR=ab`, qui change de
+    mode toutes les 30 s pendant le chargement (une page retenue en A peut être reprise en B). `ab` n'est qu'un mode de
+    mesure ; ne pas l'utiliser pendant un chargement de chapitre.
+    Correctif proposé à la place de `wait` : dans le prologue de la partie suivante, une petite passe compute GPU
+    écrit dans le miroir, pour chaque page retenue, les octets de guest memory qui diffèrent de la base de la recopie
+    en attente (G != B), seulement là où le miroir est encore à cette base (M == B, le GPU n'y a rien écrit). Le GPU
+    voit ainsi les octets du CPU sans aller-retour vers le CPU, et les arguments indirects calculés par le GPU (le
+    blocage du 02/12) restent intacts. Cela demande de garder le tampon de base de la recopie vivant jusqu'à la fence
+    de la partie suivante. Pour une page avec plusieurs recopies en attente, on garde `wait` pour cette page seulement.
 - **Ensuite** : `REPLAY_PAR` à 3 threads par défaut (-6 ms par frame sur le 4790K) : le chapitre 8 n'est pas en cause ;
   A/B à faire au chapitre 12, en coop, sur la RTX 4080 et sur l'AMD, avec un réglage pour revenir en arrière.
 - **Autres bugs ouverts** : polygones noirs en coop (corrigé à vérifier). Ultrawide (#38) clos le 14/12 : en place
