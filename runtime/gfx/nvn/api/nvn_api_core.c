@@ -515,7 +515,26 @@ NVN_API(nvnQueueFenceSync) {
 static uint64_t present_fence[4];
 static uint32_t present_at;
 
+// Sample one present interval in ten. Absolute times allow joining different threads
+// without counting overlapping waits twice. Exclude these samples from FPS comparisons.
+static int span_sample(uint32_t frame) {
+    if (!(rt_trace & RT_TRACE_PERF) || frame % 10 || !frame) return 0;
+    static _Thread_local int on = -1;
+    if (on < 0) on = rt_knob("SYNC_SPAN", "0");
+    return on == 1;
+}
+
+static void span_emit(const char *kind, uint32_t frame, uint64_t fence, uint64_t start, uint64_t wait, uint64_t end) {
+    rt_log("sync-span %s %u %u %llu %llu %llu %llu", kind, frame, plat_thread_id(), (unsigned long long)fence,
+           (unsigned long long)start, (unsigned long long)wait, (unsigned long long)end);
+}
+
 void nvn_present_fence_note(void) {
+    uint32_t seq = __atomic_load_n(&present_at, __ATOMIC_RELAXED);
+    if (span_sample(seq) || span_sample(seq + 1)) {
+        uint64_t now = kern_now_ns();
+        span_emit("present", seq + 1, nvn_fence_last(), now, now, now);
+    }
     __atomic_store_n(&present_fence[__atomic_fetch_add(&present_at, 1, __ATOMIC_RELAXED) % 4], nvn_fence_last(),
                      __ATOMIC_RELAXED);
 }
@@ -620,12 +639,18 @@ NVN_API(nvnSyncWait) {
     if (b->fence_done() >= s->fence) { b->cpu_synced(s->fence); ret_x(c, NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED); return; }
     if (poll && poll_wait(s->fence)) { b->cpu_synced(s->fence); ret_x(c, NVN_SYNC_WAIT_RESULT_CONDITION_SATISFIED); return; }
     int ok;
+    uint32_t seq0 = __atomic_load_n(&present_at, __ATOMIC_RELAXED);
     uint64_t t0 = (rt_trace & RT_TRACE_PERF) ? kern_now_ns() : 0, iss0 = t0 ? b->fence_queued() : 0;
     {
         NVN_BLOCKING();
         ok = b->fence_wait(s->fence, timeout);
     }
-    if (t0) sync_wait_note(s->fence, kern_now_ns() - t0, iss0);
+    if (t0) {
+        uint64_t end = kern_now_ns();
+        uint32_t seq = __atomic_load_n(&present_at, __ATOMIC_RELAXED);
+        if (span_sample(seq) || span_sample(seq0)) span_emit("wait", span_sample(seq) ? seq : seq0, s->fence, t0, t0, end);
+        sync_wait_note(s->fence, end - t0, iss0);
+    }
     if (ok) b->cpu_synced(s->fence);
     ret_x(c, ok ? NVN_SYNC_WAIT_RESULT_CONDITION_SATISFIED : NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED);
 }
@@ -788,6 +813,8 @@ NVN_API(nvnQueueSubmitCommands) {
     const uint64_t *h = arg_p(c, 2);
     if (n < 0 || (n && !h)) rt_fatal("nvn: QueueSubmitCommands with %d handles at %p", n, (const void *)h);
     NVN_BLOCKING();
+    uint32_t seq = __atomic_load_n(&present_at, __ATOMIC_RELAXED);
+    uint64_t span_start = span_sample(seq) ? kern_now_ns() : 0;
     q->submits++;
     uint64_t f;
     int held = 0;
@@ -887,10 +914,12 @@ NVN_API(nvnQueueSubmitCommands) {
                                !a_block ? "on" : only_reports == 2 ? "report" : "rec");
     ev_note_submit(f);
     // (not a held one: the console's GPU stops at its wait too, until the other queue's submit; that one waits for both)
+    uint64_t span_wait = span_start ? kern_now_ns() : 0;
     if (catchup && RT_KNOB_ON(catchup) && gfx_replay_async() && !held && (!reports_only || nvn_sub_sp_reports)) {
         if (rec_only) gfx_backend()->fence_wait_issued(f, 500000000ull);
         else gfx_backend()->fence_wait(f, 500000000ull);
     }
+    if (span_start) span_emit(nvn_sub_sp_reports ? "reports" : "submit", seq, f, span_start, span_wait, kern_now_ns());
     uint64_t prev = __atomic_load_n(&last_fence, __ATOMIC_RELAXED);
     while (f > prev && !__atomic_compare_exchange_n(&last_fence, &prev, f, 1, __ATOMIC_RELEASE, __ATOMIC_RELAXED)) {}
 }
