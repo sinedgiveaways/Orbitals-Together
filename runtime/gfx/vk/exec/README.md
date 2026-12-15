@@ -30,3 +30,7 @@ Use `ORBITALS_OQ_LARGE=ab` with `ORBITALS_AB=30` to alternate logical capacities
 Keep `ORBITALS_WB_MIRROR` fixed. With `ORBITALS_TRACE=perf` and `ORBITALS_OCCLUSION=log`, compare
 complete A and B windows, lost reports, frame intervals and both views at the same checkpoint.
 A failed large allocation falls back to mode 0. Discard such a run and any window spanning a mode change.
+
+`ORBITALS_OQ_BATCH=ab` tests grouped completion of consecutive zero- or one-query segments sharing a fence.
+A uses individual callbacks. B reads adjacent queries together, with the original reset and report order.
+Dump frames and multi-query segments use the individual path. Keep the capacity fixed while comparing.

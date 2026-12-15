@@ -615,6 +615,7 @@ int vk_pt_draw_mode(void);                           // ORBITALS_PASS_TIMING=dra
 void vk_pt_draw(VkCommandBuffer cb, const GfxShader *a, const GfxShader *b);   // before a draw or dispatch, any place
 // Runs fn(arg) on the completion thread once fence is done on the GPU (event writes, counter reports, sync state).
 // Callbacks run in the order they were added, after those of earlier values; a value already done runs at once there.
+int vk_completion_extend(uint64_t fence, void (*fn)(void *), int (*append)(void *, const void *), const void *item);
 void vk_completion_add(uint64_t fence, void (*fn)(void *), void *arg);
 // ORBITALS_REPLAY_PAR: while a list is set on a thread, its vk_completion_add calls go to the list instead, so the chunks
 // recorded on several threads hand their callbacks to the queue in op order (the caller adds each entry afterwards).

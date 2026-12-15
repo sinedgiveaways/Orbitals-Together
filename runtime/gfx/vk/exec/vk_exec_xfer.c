@@ -163,7 +163,7 @@ static PlatMutex pending_lock = PLAT_MUTEX_INIT;   // also the report groups
 // already in flight stay busy until the completion thread releases them.
 #define OQ_N 4096u
 #define OQ_MAX 16384u
-static int oq_large;
+static int oq_large, oq_batch;
 static uint32_t oq_limit = OQ_N;
 #define LOG_ONCE(...) do { static volatile char once_; if (!__atomic_exchange_n(&once_, 1, __ATOMIC_RELAXED)) rt_log(__VA_ARGS__); } while (0)
 static VkQueryPool oq_pool;
@@ -202,6 +202,8 @@ static int oq_ready(void) {
         rt_log("vk: no hostQueryReset: samples-passed counters report 0");
         return 0;
     }
+    oq_batch = rt_knob("OQ_BATCH", "0");
+    if (oq_batch) rt_log("vk: grouped occlusion callbacks (ORBITALS_OQ_BATCH mode %d)", oq_batch);
     oq_large = rt_knob("OQ_LARGE", "0");
     VkQueryPoolCreateInfo qi = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_OCCLUSION,
                                 .queryCount = oq_large ? OQ_MAX : OQ_N};
@@ -320,6 +322,63 @@ static void oq_note(const OqSegment *s, uint64_t count, uint32_t unavail) {
     memset(&oq_st, 0, sizeof oq_st);
 }
 
+static void oq_publish(const OqSegment *s, uint64_t sum, uint32_t unavail) {
+    if (s->reset) oq_count = 0;
+    else {
+        oq_count += sum + oq_bias();
+        if (s->lost && !oq_count) oq_count = 1;
+        if (s->addr) write_counter(s->addr, oq_count);
+        if (s->addr && oq_mode() == 2) oq_note(s, oq_count, unavail);
+    }
+}
+
+// Chapter 6 on the 4790K: ~3 million oq_cb calls per 3000 timeline values. Most are
+// alternating resets and one-query reports. Read adjacent slots together after the same
+// fence, then publish each counter in order. Never merge across a wrap or a different callback.
+enum { OQ_BATCH_MAX = 128 };
+typedef struct { uint64_t addr; uint32_t slot; uint8_t reset, lost, view; } OqItem;
+typedef struct { uint32_t n, first, slots; OqItem items[OQ_BATCH_MAX]; } OqBatch;
+
+static int oq_append(void *arg, const void *item) {
+    OqBatch *b = arg;
+    const OqItem *p = item;
+    if (b->n == OQ_BATCH_MAX) return 0;
+    if (p->slot != UINT32_MAX) {
+        if (b->slots && p->slot != b->first + b->slots) return 0;
+        if (!b->slots) b->first = p->slot;
+        b->slots++;
+    }
+    b->items[b->n++] = *p;
+    return 1;
+}
+
+static void oq_batch_cb(void *arg) {
+    OqBatch *b = arg;
+    uint64_t v[OQ_BATCH_MAX * 2];
+    if (b->slots) {
+        VkDevice dev = vk_ctx()->device;
+        VkResult r = vkGetQueryPoolResults(dev, oq_pool, b->first, b->slots, sizeof v, v, 2 * sizeof v[0],
+                                           VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+        if (r != VK_SUCCESS && r != VK_NOT_READY) rt_fatal("vk: occlusion batch failed (%d)", (int)r);
+        vkResetQueryPool(dev, oq_pool, b->first, b->slots);
+    }
+    for (uint32_t i = 0; i < b->n; i++) {
+        const OqItem *p = &b->items[i];
+        uint64_t sum = 0;
+        uint32_t unavail = 0;
+        if (p->slot != UINT32_MAX) {
+            uint32_t k = 2 * (p->slot - b->first);
+            unavail = !v[k + 1];
+            sum = unavail ? 1 : v[k];
+            if (unavail) LOG_ONCE("vk: occlusion query slot %u not available after its fence, counted as visible", p->slot);
+            __atomic_store_n(&oq_busy[p->slot], 0, __ATOMIC_RELEASE);
+        }
+        OqSegment s = {.addr = p->addr, .reset = p->reset, .lost = p->lost, .view = p->view};
+        oq_publish(&s, sum, unavail);
+    }
+    free(b);
+}
+
 static void oq_cb(void *arg) {
     OqSegment *s = arg;
     VkDevice dev = vk_ctx()->device;
@@ -351,13 +410,7 @@ static void oq_cb(void *arg) {
         }
         i = j;
     }
-    if (s->reset) oq_count = 0;
-    else {
-        oq_count += sum + oq_bias();
-        if (s->lost && !oq_count) oq_count = 1;
-        if (s->addr) write_counter(s->addr, oq_count);
-        if (s->addr && oq_mode() == 2) oq_note(s, oq_count, unavail);
-    }
+    oq_publish(s, sum, unavail);
     if (s->dir) {   // the dump frame's occlusion.txt; completion thread only: nothing else writes the file
         char path[440];
         snprintf(path, sizeof path, "%s/occlusion.txt", s->dir);
@@ -377,6 +430,19 @@ static void oq_cb(void *arg) {
 // Hands the segment to the completion thread with a report (addr; 0: no CPU-visible memory) or a reset.
 static void oq_segment(VkExec *ex, uint64_t addr, int reset) {
     oq_close(ex);
+    if (RT_KNOB_ON(oq_batch) && !vk_dump_armed && oq_nseg <= 1) {
+        OqItem item = {.addr = addr, .slot = oq_nseg ? oq_seg[0] : UINT32_MAX,
+                       .reset = reset, .lost = oq_lost, .view = oq_seg_set ? oq_seg_view : ex->vp[0][0] > 0};
+        if (!vk_completion_extend(ex->fence, oq_batch_cb, oq_append, &item)) {
+            OqBatch *b = malloc(sizeof *b);
+            if (!b) rt_fatal("vk: out of memory for occlusion batch");
+            b->n = b->slots = 0;
+            oq_append(b, &item);
+            vk_completion_add(ex->fence, oq_batch_cb, b);
+        }
+        oq_seg_set = oq_nseg = oq_lost = 0;
+        return;
+    }
     OqSegment *s = malloc(sizeof *s + sizeof *s->q * oq_nseg);
     if (!s) rt_fatal("vk: out of memory");
     s->addr = addr, s->reset = reset, s->lost = oq_lost, s->n = oq_nseg;

@@ -675,6 +675,22 @@ static _Thread_local VkCompletionList *defer_to;
 
 void vk_completion_defer(VkCompletionList *l) { defer_to = l; }
 
+// Extend only the last, still-owned callback, never across a fence or another side effect.
+// append must only copy data: no allocation, locks or re-entry under st_lock.
+int vk_completion_extend(uint64_t fence, void (*fn)(void *), int (*append)(void *, const void *), const void *item) {
+    if (defer_to) {
+        VkCompletionList *l = defer_to;
+        if (!l->n) return 0;
+        VkCompletionEnt *p = &l->e[l->n - 1];
+        return p->fence == fence && p->fn == fn && append(p->arg, item);
+    }
+    plat_mutex_lock(&st_lock);
+    Pending *p = qn ? &queue[qhead + qn - 1] : NULL;
+    int added = p && p->fence == fence && p->fn == fn && append(p->arg, item);
+    plat_mutex_unlock(&st_lock);
+    return added;
+}
+
 void vk_completion_add(uint64_t fence, void (*fn)(void *), void *arg) {
     if (defer_to) {
         VkCompletionList *l = defer_to;
