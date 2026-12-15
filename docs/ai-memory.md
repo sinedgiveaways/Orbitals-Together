@@ -869,6 +869,55 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 - Prototype de fusion par octet sur GPU testé hors jeu sur cette RTX, aucune différence sur 4 194 292 octets
   et 12 octets de garde. Intégration, synchronisation des pages et gain en jeu restent à vérifier.
 
+### 15 décembre 2026 — coût des recopies du miroir sur le 4790K
+
+- **Mesuré** sur `test/ch6-occlusion-capacity`, RTX 2060 SUPER, chapitre 6 fixe en écran partagé,
+  `OQ_LARGE=1`, `REPLAY_PAR=1`, `REPLAY_PAR_THREADS=3`, `WB_MIRROR=wait`, `TRACE=perf`, sans génération d’images.
+  Avec `9ce9026` et `TRACE_TL=1`, sur les 600 images de la ligne f3600, le GPU travaille 31,1 ms dans une image de
+  83,3 ms. Dernier envoi Vulkan à +58,7 ms, fin GPU à +80,8 ms. Sur trois lignes de 3 000 valeurs en jeu,
+  `wm_done` représente 9,50 s sur 10,85 s cumulées dans les callbacks, `oq_cb` 1,23 s. Adresses résolues
+  par la table COFF du même exécutable. Ces durées sont en partie masquées par le travail des autres threads.
+- **Écarté comme levier de FPS** sur `b0a55d1` ([build Windows](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49526002440)).
+  `WB_SIMD=ab`, `AB=6`, f2881–4380, fenêtres entières de 60 images. Scalaire 660 images à 80,20 ms (12,47 FPS),
+  SSE2 600 à 80,08 ms (12,49 FPS). Sans les deux fenêtres avec capture, 80,00 et 79,67 ms. Conserver désactivé.
+  Les fonctions isolées ont passé 65 536 masques de 16 octets et 10 000 cas de longueurs et décalages variables.
+- **Piège de mesure** : `ctl checkpoint ColourHulk_Entrance` à f436 a écrit la sauvegarde, mais Continuer a rouvert
+  la grotte, avec les deux champs revenus à `PumpHulk_Entrance`. Essai exclu du chapitre 4. Préparer sur une copie
+  les deux noms avant démarrage et identifier la scène sur la capture.
+
+### 15 décembre 2026 — deux joueurs, un point de mesure par chapitre sur le 4790K
+
+- **Mesuré** sur la même machine. `b0a55d1`, réglages ci-dessus, `WB_SIMD=0`, sans `TRACE_TL`.
+  Copies locales indépendantes, reprise par le menu avec deux manettes virtuelles. Une prise par point,
+  sans déplacement volontaire. Fenêtres complètes de 60 images à partir de f3061, dernière capture vérifiée.
+  Les temps GPU sont inclus dans la chronologie de l’image, ne pas les additionner au temps de rendu.
+- Pour éviter de rejouer deux essais déjà disponibles, chapitre 6 issu des blocs A du comparatif SIMD
+  (f3061 et suivantes) et chapitre 8 des blocs B de l'essai de capacité sur `9ce9026` avec **deux** threads.
+  Les comparaisons entre chapitres sont donc indicatives. Chapitre 1 à `SettlementInterior_Intro`,
+  chapitre 11 à `TogenBossFight_Part1_TogenChase`. La cinématique d'entrée du 11 à 29,71 FPS est exclue.
+
+| Chapitre | Images | FPS | Moyenne (ms) | GPU (ms) | Pic (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 260 | 15,56 | 64,29 | 27,04 | 131,48 |
+| 2 | 1 260 | 14,07 | 71,05 | 30,89 | 127,62 |
+| 3 | 600 | 14,46 | 69,14 | 25,91 | 93,64 |
+| 4 | 600 | 14,49 | 69,03 | 29,83 | 112,39 |
+| 5 | 600 | 16,07 | 62,21 | 21,35 | 128,94 |
+| 6 | 480 | 12,44 | 80,37 | 29,65 | 169,21 |
+| 7 | 1 260 | 19,93 | 50,17 | 29,48 | 100,75 |
+| 8 | 540 | 19,01 | 52,61 | 20,57 | 108,02 |
+| 9 | 600 | 19,36 | 51,64 | 20,26 | 97,98 |
+| 10 | 600 | 15,80 | 63,28 | 32,34 | 124,87 |
+| 11 | 660 | 14,77 | 67,70 | 25,91 | 1 245,27 |
+| 12 | 600 | 18,00 | 55,55 | 22,15 | 96,14 |
+
+- Chapitre 11 en vue commune et en mouvement. À f3118, 1 245,3 ms dont 587,6 ms bloquées sur la création
+  de pipelines. Cette pause est comprise dans la moyenne. Comparer à cache chaud avant d'attribuer tout
+  le pic à la compilation. Les autres points sont des scènes en écran partagé, sans parcours complet.
+- Aucun point ne garantit 30 FPS. Prochain profil à cibler au chapitre 6, entre la fin des attentes de la frame
+  précédente et le premier envoi de plusieurs milliers de dessins. Distinguer préparation CPU, temps en file du
+  replay et intervalle sans commandes côté GPU. Au chapitre 10 le GPU seul approche déjà les 33,33 ms.
+
 ## Transmettre une découverte
 
 Garder ici un résumé court et un lien vers la preuve ou la documentation détaillée. Ajouter une entrée
