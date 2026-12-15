@@ -1055,6 +1055,29 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   vkQueueSubmit. Corréler leurs horodatages par partie aux tailles des passes sans forcer le replay série.
   Vérifier si les commandes coûteuses peuvent être enregistrées et envoyées plus tôt à ordre GPU constant.
 
+### 15 décembre 2026 — après le dernier envoi Vulkan, chapitre 6
+
+- **Mesuré** sur `test/ch6-occlusion-capacity`, `ff952a0` ([Windows](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49656468561)).
+  PumpHulk_Entrance à deux, i7-4790K et RTX 2060 SUPER, 1080p sans génération. OQ_LARGE=1,
+  WB_MIRROR=wait, WB_BITS=1, WB_SIMD=0, REPLAY_PAR=1, REPLAY_PAR_THREADS=3, TRACE=perf, TRACE_TL=1,
+  SYNC_SPAN=1, PAR_PARTS=1, PAR_FINE=ab, AB=8. Après f2940, 840 images par réglage hors bascules.
+  **Écarté** comme changement par défaut. A cible 384 dessins, 78,86 ms (12,68 FPS), pic 154,59.
+  B cible 192, 78,70 ms (12,71 FPS), pic 200,06. Deux vues présentes. Une expiration de 1 s au
+  chargement, sortie normale à 4892 images, 0 erreur de validation, échec shader ou dessin sauté.
+- Les lignes par-chunk retardent le dernier envoi. Sur les grosses soumissions tardives (>10 ms GPU)
+  hors échantillon de détail, 780 A et 772 B, médianes de délai après le dernier envoi 22,66 et
+  22,46 ms. De la demande initiale à la fin GPU 36,87 et 36,76 ms, dont 26,33 ms GPU dans les deux cas.
+  Avec journal détaillé, 60 A et 68 B, délais après le dernier envoi 20,39 et 19,81 ms. En médiane
+  seulement 0,011 ms sans intervalle GPU mesuré dans ce délai. Les horodatages encadrent des commandes
+  et peuvent inclure des attentes internes au GPU.
+- A, les morceaux 6 et 7 (indices depuis zéro) isolés en groupes distincts portent l'essentiel du délai.
+  Le 6, isolé 40 fois, 378 dessins, 6 dispatches, 191 passes 1920×1080, médiane 9,76 ms après envoi.
+  Le 7, isolé 58 fois, 286 dessins, 31 dispatches, 121 passes dont 57 à 1920×1080, 9,82 ms.
+  Le tampon final seul couvre 0,42 ms. En B les 13 morceaux au lieu de 8 se regroupent à l'envoi.
+- Diagnostic distinct, REPLAY_PAR_OPLOG=1950,1981. Sur les 150 derniers envois examinés,
+  147 présentent deux paires de SET_RT consécutifs dans cette plage. Ne pas en déduire que les
+  cibles sont identiques sans comparer les paramètres et les interruptions de passe.
+
 ## Transmettre une découverte
 
 Garder ici un résumé court et un lien vers la preuve ou la documentation détaillée. Ajouter une entrée

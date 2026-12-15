@@ -45,6 +45,15 @@ With `TRACE=perf` the counters cover each 100,000 probes per thread. The default
 `ORBITALS_PAR_PARTS=1` with TRACE=perf, TRACE_TL=1 and SYNC_SPAN=1 samples fences divisible
 by 13. Each par-chunk line gives fence, target, zero-based index, count, exclusive group end,
 draws seen, dispatches, passes, 1920×1080 passes, summed pass area, ready and split-return ns.
-Match groups in order to par-gpu intervals (fence, calibrated start/end ns), followed by
-the final command buffer. Reject missing or extra pairs. Intervals can overlap. A group
+Each par-gpu line gives fence and calibrated start/end ns. A memory prologue is logged
+immediately after its main interval but starts earlier on the GPU. Separate those adjacent
+inversions before matching groups in order, followed by the last command buffer. Reject
+missing, ambiguous or extra pairs. Intervals can overlap. A group
 includes the replay buffer preceding its chunks. Split return is not the driver submission time.
+
+`ORBITALS_PAR_KEEP_RT=ab` tests retaining an open pass across an empty target bind
+immediately followed in the same chunk by a byte-identical restore. No feedback layouts,
+no intervening operations. Off by default. Check for implicit ordering dependencies before
+enabling outside diagnostics. Sampled par-target lines give fence, chunk, B flag, adjacent
+pairs, empty first binds, identical restores, retained passes and ends by target, barrier
+and other commands. Only chunks with pairs or at least 20 passes are printed.

@@ -54,6 +54,7 @@ typedef struct {
     VkCompletionList done; // its completion callbacks, added in chunk order once every chunk is recorded
     uint64_t ready_ns, sent_ns;
     int group_end;
+    int pairs, empty, same, kept, rt_end, explicit_end, other_end;
     VkExecFrame counters;  // its ORBITALS_TRACE=gfx frame counters, summed into vk_exec_frame_all at the join
     VkUsnapLog ulog;       // the uniform snapshot regions it bound from the copy and those it dropped
 } Chunk;
@@ -80,7 +81,7 @@ static struct {
     VkExec *exbuf[MAX_CHUNKS], *exbuf0[MAX_CHUNKS];
     uint64_t plan_ops;
     int nch, plan_draws;
-    int fine, trace_parts, sample;
+    int fine, trace_parts, sample, keep_mode, keep;
     const void **upd;
     int nupd, cupd;
     VkCondPlanned *cond;  // the conditions' decisions, in op order (vk_exec_cond_plan)
@@ -319,11 +320,39 @@ static void chunk_record(int k, int t, int again) {
     vk_exec_cond_use(P.cond + c->cond0, P.ncond - c->cond0);
     uint64_t d0 = vk_usnap_thread_drops();
     uint64_t ops = k == P.nch - 1 ? UINT64_MAX : P.ch[k + 1].op0 - c->op0;   // up to the next chunk's first op
+    c->pairs = c->empty = c->same = c->kept = c->rt_end = c->explicit_end = c->other_end = 0;
+    uint64_t position = c->op0;
     Pos p = c->pos;
     while (ops-- && settle(&p, P.handles, P.n)) {
         const op_hdr *h = p.h;
         p.h = nvn_op_next(h);
+        position++;
+        int active = ex->in_pass;
+        // A temporary unbind immediately followed by the identical attachments in
+        // this chunk. Do not look through calls, jumps, barriers or other commands.
+        // Leave the planner, operation numbering and feedback layouts intact.
+        if (active && h->op == OP_SET_RT && (P.sample || P.keep) && ops && p.h->op == OP_SET_RT &&
+            p.h->size == h->size) {
+            const p_set_rt *tmp = nvn_op_payload(h);
+            c->pairs++;
+            if (!tmp->n && !tmp->depth) {
+                c->empty++;
+                if (!memcmp(&ex->rt, nvn_op_payload(p.h), sizeof ex->rt)) {
+                    c->same++;
+                    if (P.keep && !ex->nfbl && !ex->fbl_mask && memcmp(&ex->rt, tmp, sizeof ex->rt)) {
+                        c->kept++;
+                        vk_exec_op_pos_set(position);
+                        continue;
+                    }
+                }
+            }
+        }
         vk_exec_op(ex, h);
+        if (P.sample && active && !ex->in_pass) {
+            if (h->op == OP_SET_RT) c->rt_end++;
+            else if (h->op == OP_BARRIER) c->explicit_end++;
+            else c->other_end++;
+        }
     }
     vk_exec_chunk_end(ex);
     // Ended here, on the thread whose pool it comes from: the replay thread that submits it must not touch it, as this
@@ -371,6 +400,8 @@ static void worker_main(void *arg) {
 
 static void setup(void) {
     P.mode = rt_knob("REPLAY_PAR", "0");
+    P.keep_mode = rt_knob("PAR_KEEP_RT", "0");
+    if (P.keep_mode) rt_log("vk: adjacent target test (ORBITALS_PAR_KEEP_RT mode %d)", P.keep_mode);
     P.fine = rt_knob("PAR_FINE", "0");
     P.trace_parts = rt_knob("PAR_PARTS", "0") == 1;
     if (P.fine) rt_log("vk: half-size parallel chunks (ORBITALS_PAR_FINE mode %d)", P.fine);
@@ -494,6 +525,7 @@ int vk_exec_par(VkExec *ex, const uint64_t *handles, int n, int diag) {
     if (!plan(ex, handles, n, target)) return 0;
     if (P.nch < 2) return P.n_serial[WHY_FEW]++, 0;
     uint64_t t1 = kern_now_ns();
+    P.keep = P.keep_mode && RT_KNOB_ON(P.keep_mode) && !vk_dump_armed;
     P.sample = P.trace_parts && ex->fence % 13 == 0;
     P.handles = handles, P.n = n, P.fence = ex->fence, P.ex = ex, P.sent = 0, P.t_job = t1;
     for (int k = 0; k < P.nch; k++) __atomic_store_n(&P.ready[k], 0, __ATOMIC_RELEASE);
@@ -509,6 +541,9 @@ int vk_exec_par(VkExec *ex, const uint64_t *handles, int n, int diag) {
         for (int k = 0; k < P.nch; k++) {
             const Chunk *c = &P.ch[k];
             const VkExecFrame *v = &c->counters;
+            if (v->passes >= 20 || c->pairs)
+                rt_log("vk: par-target %llu %d %d %d %d %d %d %d %d %d", (unsigned long long)P.fence,
+                       k, P.keep, c->pairs, c->empty, c->same, c->kept, c->rt_end, c->explicit_end, c->other_end);
             rt_log("vk: par-chunk %llu %d %d %d %d %llu %llu %llu %llu %llu %llu %llu",
                    (unsigned long long)P.fence, target, k, P.nch, c->group_end,
                    (unsigned long long)v->draws_seen, (unsigned long long)v->dispatches,
