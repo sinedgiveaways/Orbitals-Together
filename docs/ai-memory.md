@@ -769,6 +769,22 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   pools jusqu'au premier usage. Horodater imports et soumissions au même endroit dans le log avant de
   rattacher cette piste aux pauses d'entrée ou à la fence de f1414.
   [Imports Recompia](https://github.com/Dittobyte/Recompia/blob/2a824216f36a09c0e7562a38e7f30883f37a192d/runtime/src/gfx/nvn/nvn_gpu_pool.cpp#L68-L80)
+### 15 décembre 2026 — FASTFusion-Recomp (fork de LASRecomp) : mémoire GPU sans miroir
+
+- Statut : **lu dans le code** (`hcc35980-ai/FASTFusion-Recomp` `df092ec`, MIT), rien de mesuré chez nous.
+  C'est un autre jeu, FAST Fusion 1.4 (Switch 2, moteur maison de Shin'en, 60 fps sur la console). Les 30 fps et
+  plus sur Android (Snapdragon 8 Elite, mémoire unifiée) concernent ce jeu, pas Orbitals (Unreal, Niagara GPU).
+- Leur choix mémoire (`runtime/nvn/vulkan/exec.c`) : pas de miroir VRAM persistant, pas de write-watch, pas de
+  recopie fusionnée. Les données que le CPU écrit pour une soumission (constantes, sommets) sont copiées à
+  l'enregistrement dans un anneau transitoire de blocs de 64 Mio, en VRAM visible du CPU si la carte a le
+  resizable BAR, sinon en mémoire système (environ 1 ms de GPU en plus par frame sur une 3080 Ti). La mémoire
+  globale des shaders (LDG/STG) reste le tas du jeu importé tel quel (`VK_EXT_external_memory_host`), donc les
+  écritures GPU tombent directement en guest memory.
+- Le vieux PC du mainteneur n'a pas le resizable BAR (Z97 : tas 2 DEVICE_LOCAL|HOST_VISIBLE de 214 Mio), donc
+  l'anneau y serait en mémoire système. Idée à évaluer pour Orbitals : copier à l'enregistrement les petites
+  plages CPU par soumission au lieu de synchroniser des pages entières du miroir. C'est un changement
+  d'architecture, à mesurer avant tout engagement.
+
 ### 12 décembre 2026 — LASRecomp v0.6.3 : résolution des textures et tests à froid
 
 - Statut : **vérifié dans le code**, gain Orbitals à mesurer. LASRecomp v0.6.3 `36af228`, Orbitals `d237b71`.
