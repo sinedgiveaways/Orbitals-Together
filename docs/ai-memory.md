@@ -918,6 +918,47 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   précédente et le premier envoi de plusieurs milliers de dessins. Distinguer préparation CPU, temps en file du
   replay et intervalle sans commandes côté GPU. Au chapitre 10 le GPU seul approche déjà les 33,33 ms.
 
+### 15 décembre 2026 — synchronisation des retours GPU, branche `test/ch6-occlusion-capacity`
+
+- i7-4790K, RTX 2060 SUPER, Windows, pilotes NVIDIA 621.01. Sur copies locales, deux joueurs, caméra fixe,
+  `TRACE=perf`, `AB=8`, `OQ_LARGE=1`, `REPLAY_PAR=1`, `REPLAY_PAR_THREADS=3`, `WB_MIRROR=wait`, `WB_SIMD=0`,
+  sans génération d'images. Comparaisons dans un lancement par scène, fenêtres de 60 images sans bascule.
+- **Écarté pour les FPS** au chapitre 6, `b14bc60` ([build](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49588073504)).
+  `OQ_BATCH=ab`, `OCCLUSION=log`, f2881–4560. A par opération 660 images à 79,77 ms (12,54 FPS),
+  B par groupes de même fence 840 à 78,98 ms (12,66 FPS). Replay 31,33 → 30,11 ms, GPU 29,25 dans les
+  deux modes, attente de fence du rendu 21,45 → 23,03 ms. Deux vues présentes dans les captures.
+  En transition vers la grotte, une attente de 1 s a expiré et deux relevés ont compté 3 621 puis 3 594
+  dessins perdus par saturation en A. Plus de saturation en régime établi. Le test C isolé des groupes
+  (Vulkan simulé) a comparé 2 048 000 segments au compteur de référence. Option laissée désactivée.
+- **Mesuré, gain faible** sur `81b14ff` ([build](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49590101125)).
+  `OQ_BATCH=0`, `WB_SPLIT=ab`. Sous Windows/NVIDIA uniquement, B permet à une partie intermédiaire d’attendre
+  sur un sémaphore de timeline signalé après les recopies CPU. La soumission finale vérifie toujours la dépendance
+  côté CPU. Ne pas étendre à RADV (historique de perte de périphérique avec les liaisons sparse).
+  Test local avec signaux simulés, 3 200 000 décisions, dont 194 112 attentes déportées, ordre final conservé.
+  - Chapitre 8 f3061–4560, A 480 images à 50,72 ms (19,71 FPS), B 840 à 49,54 ms (20,19 FPS).
+    Replay 17,36 → 15,68 ms, attente du rendu 13,19 → 14,80 ms, GPU 20,57 → 20,53 ms.
+    Captures avec les deux vues et le décor. Aucun blocage relevé.
+  - Chapitre 6 f2881–4560, A 660 images à 79,68 ms (12,55 FPS), B 840 à 78,18 ms (12,79 FPS).
+    Replay 30,51 → 30,05 ms, attente du rendu 22,97 → 22,74 ms, GPU 29,38 ms dans les deux modes.
+    Pic 150,97 → 172,70 ms. À nouveau une attente de 1 s expirée pendant le chargement, avant la mesure.
+    Sortie normale des deux lancements. Les écarts ne justifient pas un changement de défaut.
+- **Diagnostic reproduit** sur `e719c2b` ([build](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49592530268)).
+  Chapitre 6, `SYNC_SPAN=1`, `TRACE=perf`, optimisations expérimentales de cette entrée coupées. Un intervalle
+  sur dix, entre deux marqueurs de présentation. Sur 82 intervalles de f2940 à f3750, **82 avec deux attentes
+  d'enregistrement de plus de 5 ms**. Médianes des temps depuis la présentation précédente, en ms :
+  fin de l'attente de l'autre thread +23,68, première soumission +24,00, soumission avec occlusion +41,99
+  (attente d'enregistrement 12,17), seconde grosse soumission +63,71 (15,62), présentation +84,39.
+  Exemple f3001 dans la trace perf, 8 060 et 2 524 dessins. Ces intervalles incluent le coût de la trace.
+  - Moyennes, durées des appels ramenées aux bornes de chaque intervalle : SyncWait 42,27 ms et attente
+    après soumission 32,41 ms, dont 7,72 ms communes, soit 66,96 ms d'union dans 86,16 ms. Ce temps peut
+    recouvrir du travail utile sur un autre thread. Ce n'est pas une économie possible de 66,96 ms.
+  - Limite vérifiée : `FENCE_EARLY` exige `mem_early_waits()`. Sous Windows, `plat_mem_poke` renvoie 0
+    dans `runtime/platform/win32_mem.c`, donc `mem_trap_init` ne permet pas de bloquer la première lecture
+    d'une page encore en cours d'écriture. Ne pas supprimer la dépendance sans isoler les données.
+    Étape suivante : identifier les plages réellement consommées derrière les deux grosses soumissions
+    et conserver les versions des pages lues pendant qu'une commande reste en vol, y compris les buffers
+    de stockage et les mises à jour de textures. Recontrôler les polygones de la vue du tireur et les glyphes.
+
 ## Transmettre une découverte
 
 Garder ici un résumé court et un lien vers la preuve ou la documentation détaillée. Ajouter une entrée
