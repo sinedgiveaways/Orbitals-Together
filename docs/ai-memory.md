@@ -975,6 +975,39 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 - Pour la suite, confronter les [barrières de calcul DKB](https://github.com/evolis-game/donkey-kong-bananza-pc-lowspec/blob/f32d8f91ae6e93d26ea122f901284dafe4c53436/runtime/vk_exec.c#L820)
   aux dépendances de ressources des deux soumissions ci-dessus. Conserver les barrières explicites.
 
+### 15 décembre 2026 — synchronisation CPU/GPU, chapitre 6 en écran partagé
+
+- **Mesuré** sur i7-4790K, RTX 2060 SUPER, PumpHulk_Entrance fixe, sans génération, OQ_LARGE=1,
+  WB_MIRROR=wait, WB_SIMD=0, REPLAY_PAR=1, REPLAY_PAR_THREADS=3. Nouveau calcul sur la trace
+  SYNC_SPAN de `e719c2b` (82 intervalles). L'attente de l'autre thread déjà en cours à la présentation
+  se termine 23,69 ms après celle-ci en médiane. Le premier envoi commence ensuite 0,285 ms plus tard
+  (p10 0,110, p90 0,373). Dans les 82 intervalles, l'attente de la grosse soumission tardive dépasse
+  la présentation suivante. Les sondages courts de la même fence ne comptent pas comme cette attente.
+- **Mesuré** sur `c06c40a`, PASS_TIMING=1, TRACE=perf,gfx, f3001–3600. En moyenne 10 599 dessins,
+  371 passes et 232 dispatches. Le profil attribue 2,05 ms aux calculs, 0,32 ms à l'opération DISPATCH
+  et 0,63 ms à BARRIER. Les passes 1920×1080 regroupent 31,51 ms. Ce diagnostic force le replay
+  série et ajoute des horodatages. Il ne chiffre ni le gain de supprimer une barrière ni les FPS usuels.
+  Garder les dépendances. Les démarrages sans shaders ou sans second joueur sont exclus.
+- **Diagnostic reproduit** sur la branche `test/ch6-occlusion-capacity`, `1a6d381`
+  ([build Windows](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49644325726)).
+  SYNC_SPAN=1 + TRACE_TL=1 + TRACE=perf, sans PASS_TIMING, après expiration de 1 s au chargement pendant
+  une compilation de pipeline. F3001–3600, 600 images à 80,33 ms (12,45 FPS), maximum 174,93 ms.
+  Le nouveau journal [tl-fence](../runtime/gfx/vk/diag/README.md) distingue le temps GPU du traitement
+  avant libération. Joindre par valeur de fence aux appels SYNC_SPAN, qui sont échantillonnés.
+  - Sur les 60 intervalles échantillonnés, entre le signal observé et la libération de la soumission
+    avec rapports, médiane 16,72 ms. Le second gros envoi arrive pendant ce délai dans les 60 cas.
+    Sa propre durée GPU active médiane atteint 26,55 ms. Il reste 22,03 ms entre présentation et libération
+    de cet envoi. Ces durées se chevauchent.
+  - Vérification élargie entre les marqueurs 3000 et 3600. Sélection des paires de fences f et f+2
+    avec durées GPU actives ≥1 et ≥10 ms respectivement, 600 paires. C'est une inférence hors des
+    appels échantillonnés. Le second envoi précède la libération du premier dans 599 cas (médiane
+    8,55 ms d'avance). Le GPU le commence entre 0 et 0,5 ms après cette libération dans 422 cas.
+    Médianes de travail GPU 4,17 et 26,45 ms. Les horodatages calibrés restent approximatifs.
+  - **Hypothèse** à isoler avant toute modification d'ordre. Mesurer par fence les durées de wm_done,
+    oq_cb, la contention de gen_lock et la valeur attendue par wb_wait. Vérifier si la première partie
+    de la seconde soumission touche réellement les mêmes pages. Ne pas attribuer toute la durée à une
+    seule fonction ni la compter comme gain possible. OQ_BATCH, WB_SIMD et WB_SPLIT déjà testés.
+
 ## Transmettre une découverte
 
 Garder ici un résumé court et un lien vers la preuve ou la documentation détaillée. Ajouter une entrée
