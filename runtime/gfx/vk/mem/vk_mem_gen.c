@@ -112,9 +112,18 @@ static void gen_drain(void) {   // gen_lock exclusive
     plat_mutex_unlock(&gstamp_lock);
 }
 
+_Thread_local int wm_timing;
+_Thread_local uint64_t wm_lock_ns, wm_drain_ns;
+
 void gen_lock_x(void) {
+    uint64_t a = wm_timing ? qpc() : 0;
     plat_mutex_lock(&gen_lock);
+    uint64_t b = wm_timing ? qpc() : 0;
     gen_drain();
+    if (wm_timing) {
+        wm_lock_ns += b - a;
+        wm_drain_ns += qpc() - b;
+    }
 }
 
 void gen_lock_s(void) {

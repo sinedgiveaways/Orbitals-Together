@@ -22,3 +22,11 @@ submits and fences, present.
 On Windows with NVIDIA only, `ORBITALS_WB_SPLIT=ab` tests a timeline wait for intermediate parts in B.
 The completion thread signals after host write-backs. The last part still checks the dependency on the CPU.
 The default is off. Keep the CPU wait on other drivers, especially RADV (sparse unmap failure).
+
+On Windows, `ORBITALS_COMP_PRIO=ab` tests above-normal priority for the completion
+worker in B blocks only. Off by default. With `ORBITALS_TRACE_TL=1`, join by fence.
+`wm-cost` gives fence, ranges, bytes copied, setup, merge, checks, cleanup, generation
+lock wait, generation drain, thread CPU (times in ns, last three overlap stages).
+`cb-dense` gives fence, callback RVA, count and ns for the first repeated callback
+with at least 32 consecutive entries in a batch, including later matches.
+`wb-dep` gives waiting fence, dependency, intermediate flag and ns for waits ≥0.5 ms.

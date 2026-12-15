@@ -108,6 +108,8 @@ extern uint8_t snap_untracked[SNAP_REGIONS];
 extern uint64_t ww_bytes, ww_pages;
 extern int ww_peek, freeze_idle;
 extern uint32_t ww_ep;
+extern _Thread_local int wm_timing;
+extern _Thread_local uint64_t wm_lock_ns, wm_drain_ns;
 void gen_lock_x(void);
 void gen_lock_s(void);
 uint32_t *gen_slot(uint64_t page_addr, int create);

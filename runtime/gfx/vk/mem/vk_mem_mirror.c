@@ -570,7 +570,7 @@ void vk_mem_gpu_wrote_merged(const VkMemSpan *sp, uint64_t size) {
 }
 
 typedef struct { uint64_t guest, len; VkBuffer b; VmaAllocation a; const uint8_t *map; uint8_t ok; } WmJob;
-typedef struct { int n; WmJob *j; } WmFree;
+typedef struct { int n; WmJob *j; uint64_t fence; } WmFree;
 
 // The guest pages the merges write, each with its bytes from just before the first write (vk_mem_host_wb_end_check):
 // a hash of page addresses into snapshots.
@@ -643,6 +643,10 @@ static int wm_cpu_changed(uint64_t page, void *arg) {
 
 static void wm_done(void *arg) {   // completion thread: the submission's copies are in; the GPU's bytes to guest memory
     WmFree *f = arg;
+    wm_timing = vk_tl_on() > 0;
+    wm_lock_ns = wm_drain_ns = 0;
+    uint64_t t0 = wm_timing ? qpc() : 0;
+    uint64_t cpu0 = wm_timing ? plat_self_cpu_ns() : 0;
     VmaAllocator vma = vk_ctx()->vma;
     uint64_t copied = 0;
     // the copies below are GPU writes for the mirror's sync, not the CPU's (vk_mem_gen.c vk_mem_host_wb_begin); a CPU
@@ -654,6 +658,7 @@ static void wm_done(void *arg) {   // completion thread: the submission's copies
             if (f->j[i].ok) lo[nr] = f->j[i].guest, hi[nr++] = f->j[i].guest + f->j[i].len;
     WmCtx ctx = {f, NULL, 0, 0};
     vk_mem_host_wb_begin(lo, hi, nr);
+    uint64_t t1 = wm_timing ? qpc() : 0;
     for (int i = 0; i < f->n; i++) {
         WmJob *j = &f->j[i];
         if (j->ok) {
@@ -661,13 +666,24 @@ static void wm_done(void *arg) {   // completion thread: the submission's copies
             copied += merge_back(j->guest, j->len, j->map + wm_stage(j->len), j->map, NULL, wm_before, &ctx);
         }
     }
+    uint64_t t2 = wm_timing ? qpc() : 0;
     uint64_t cpu = vk_mem_host_wb_end_check(lo, hi, nr, wm_cpu_changed, &ctx);
+    uint64_t t3 = wm_timing ? qpc() : 0;
     if (cpu) plat_add64(&wm_cpu_pages, (int64_t)cpu);
     for (int i = 0; i < f->n; i++) vmaDestroyBuffer(vma, f->j[i].b, f->j[i].a);
     for (uint32_t i = 0; i < ctx.cap; i++) free(ctx.pg[i].snap);
     free(ctx.pg);
     free(lo), free(hi);
     plat_add64(&wm_copied, (int64_t)copied);
+    if (wm_timing) {
+        uint64_t t4 = qpc();
+        wm_timing = 0;
+        rt_log("vk: wm-cost %llu %d %llu %llu %llu %llu %llu %llu %llu %llu",
+               (unsigned long long)f->fence, nr, (unsigned long long)copied, (unsigned long long)(t1-t0),
+               (unsigned long long)(t2-t1), (unsigned long long)(t3-t2), (unsigned long long)(t4-t3),
+               (unsigned long long)wm_lock_ns, (unsigned long long)wm_drain_ns,
+               (unsigned long long)(plat_self_cpu_ns() - cpu0));
+    }
     free(f->j), free(f);
 }
 
@@ -713,6 +729,7 @@ static int merge_record(VkCommandBuffer cb, uint64_t fence) {
     if (nunbased) wbm_closed = 1;   // the last part's prologue copies their bases, then drops them
     else nwbm = 0;
     plat_mutex_unlock(&use_lock);
+    f->fence = fence;
     vk_completion_add(fence, wm_done, f);
     return rec;
 }

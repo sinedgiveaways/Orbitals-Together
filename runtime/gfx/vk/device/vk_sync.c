@@ -115,7 +115,10 @@ static uint64_t wb_wait(uint64_t fence, int split) {   // sub_lock held, before 
     if (!vk_sync_fence_wait(need, 500000000ull))
         rt_log("vk: ORBITALS_WB_ORDER: the write-back of %llu did not come in 500 ms; part of %llu sent without it",
                (unsigned long long)need, (unsigned long long)fence);
-    wb_ns += kern_now_ns() - t0;
+    uint64_t elapsed = kern_now_ns() - t0;
+    wb_ns += elapsed;
+    if (elapsed >= 500000 && vk_tl_on() > 0)
+        rt_log("vk: wb-dep %llu %llu %d %llu", (unsigned long long)fence, (unsigned long long)need, split, (unsigned long long)elapsed);
     wb_waits++;
     return 0;
 }
@@ -270,6 +273,10 @@ static void cb_log(uint64_t values) {
 #define SLOW_NS 1000000000ull   // a submission this long is a visible freeze: its breadcrumbs are logged
 #define SLOW_REPORTS 8
 static void completion_main(void *arg) {
+#ifdef _WIN32
+    int boost = rt_knob("COMP_PRIO", "0");
+    int initial = plat_thread_priority_get(), current = initial;
+#endif
     VkCtx *c = arg;
     plat_mutex_lock(&st_lock);
     for (;;) {
@@ -315,6 +322,22 @@ static void completion_main(void *arg) {
             if (reached > issued) reached = issued;
             if (reached > done) vk_tl_reached(done, reached, 0);
         }
+        // Keep callback order and the point of publication unchanged. Only the Windows
+        // completion worker changes priority, and only during the opt-in experiment.
+#ifdef _WIN32
+        if (boost) {
+            int target = RT_KNOB_ON(boost) && initial < PLAT_PRIO_ABOVE_NORMAL ? PLAT_PRIO_ABOVE_NORMAL : initial;
+            if (target != current) {
+                plat_mutex_unlock(&st_lock);
+                plat_thread_priority(target);
+                current = plat_thread_priority_get();
+                rt_log("vk: COMP_PRIO requested %d actual %d", target, current);
+                plat_mutex_lock(&st_lock);
+            }
+        }
+#endif
+        uint64_t mass_ns = 0, mass_n = 0, mass_fence = 0;
+        void (*mass_fn)(void *) = NULL;
         while (qn && queue[qhead].fence <= reached) {
             Pending p = queue[qhead++];
             qn--;
@@ -324,7 +347,16 @@ static void completion_main(void *arg) {
             if (vk_tl_on() > 0) {
                 uint64_t t0 = kern_now_ns();
                 p.fn(p.arg);
-                cb_note(p.fn, kern_now_ns() - t0);
+                uint64_t elapsed = kern_now_ns() - t0;
+                cb_note(p.fn, elapsed);
+                // Counter callbacks recur thousands of times. Time the first dense run
+                // separately from the other callback types in the same completion batch.
+                if (mass_n < 32 && (mass_fn != p.fn || mass_fence != p.fence)) {
+                    mass_fn = p.fn;
+                    mass_fence = p.fence;
+                    mass_n = mass_ns = 0;
+                }
+                if (mass_fn == p.fn && mass_fence == p.fence) mass_n++, mass_ns += elapsed;
             } else {
                 p.fn(p.arg);
             }
@@ -345,6 +377,10 @@ static void completion_main(void *arg) {
                 if (vkSignalSemaphore(c->device, &signal) != VK_SUCCESS) rt_fatal("vk: write-back signal failed");
             }
             vk_tl_reached(was, reached, 1);
+            if (mass_n >= 32)
+                rt_log("vk: cb-dense %llu %#llx %llu %llu", (unsigned long long)mass_fence,
+                       (unsigned long long)((uintptr_t)mass_fn - plat_exe_base()),
+                       (unsigned long long)mass_n, (unsigned long long)mass_ns);
             if (vk_tl_on() > 0) cb_log(reached - was);
             vk_mem_collect();
             plat_mutex_lock(&st_lock);
