@@ -24,3 +24,7 @@ submit's copies of constant blocks.
 | `vk_mem_uptime.c` | Diagnostic `ORBITALS_UPLOAD_TIME`: GPU time of each upload batch, with what it carried |
 | `vk_usnap.c` | Constant blocks copied when recording of the submit starts, so the game can rewrite them afterwards |
 | `vk_usnap_take.c`, `vk_usnap_int.h` | `ORBITALS_USNAP_AT_SUBMIT`: that copy taken at submit, on the game thread, and handed to the replay in order |
+
+On the test branch, `ORBITALS_WB_SIMD=1` uses SSE2 to find changed bytes in mirror write-backs and reconstruct the
+expected page on x86-64 (Clang or GCC). `ab` selects it in B blocks. Only changed guest bytes are written.
+The original copy loop handles conflict tracing, the write-back census, CPU-wins and lazy bases.

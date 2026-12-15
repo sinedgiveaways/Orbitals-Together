@@ -636,10 +636,7 @@ static int wm_cpu_changed(uint64_t page, void *arg) {
         if (!j->ok || j->guest >= page + 0x1000 || j->guest + j->len <= page) continue;
         uint64_t a = j->guest > page ? j->guest : page, b = j->guest + j->len < page + 0x1000 ? j->guest + j->len : page + 0x1000;
         const uint8_t *s = j->map + wm_stage(j->len), *base = j->map;
-        for (uint64_t y = a; y < b; y++) {
-            uint64_t o = y - j->guest, k = y - page;
-            if (s[o] != base[o] && (!cw || x[k] == base[o])) x[k] = s[o];
-        }
+        merge_expected(x + (a - page), s + (a - j->guest), base + (a - j->guest), b - a, cw);
     }
     return memcmp(g, x, sizeof g) != 0;
 }
