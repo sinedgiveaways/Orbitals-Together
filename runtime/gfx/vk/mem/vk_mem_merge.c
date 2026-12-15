@@ -147,7 +147,7 @@ static void conflict_log(uint64_t addr, uint64_t size, uint64_t bytes, uint64_t 
 // Mirror write-backs only. Never blend an entire vector into guest memory: unchanged bytes can be
 // written concurrently by the game. Store only contiguous changed bytes, within a single thawed page.
 static uint64_t mirror_diff(uint64_t addr, uint64_t size, const uint8_t *s, const uint8_t *base,
-                            MergeHook before, void *ctx) {
+                            MergeHook before, void *ctx, int bits) {
     uint64_t copied = 0;
     for (uint64_t i = 0; i < size;) {
         uint64_t page = (addr + i) & ~4095ull;
@@ -165,6 +165,17 @@ static uint64_t mirror_diff(uint64_t addr, uint64_t size, const uint8_t *s, cons
             if (mask == 0xffffu) {
                 _mm_storeu_si128((__m128i *)d, a);
                 copied += 16;
+                continue;
+            }
+            // In mixed vectors, stepping through bits avoids the data-dependent
+            // length decoding and up to four stores per changed run.
+            if (bits) {
+                do {
+                    unsigned k = __builtin_ctz(mask);
+                    d[k] = s[i + k];
+                    copied++;
+                    mask &= mask - 1;
+                } while (mask);
                 continue;
             }
             while (mask) {
@@ -198,6 +209,15 @@ static void mirror_expected(uint8_t *x, const uint8_t *s, const uint8_t *base, u
 }
 
 // Only called from the completion thread. The scalar path remains the default and the A side.
+static int bit_wb(void) {
+    static int mode = -1;
+    if (mode < 0) {
+        mode = rt_knob("WB_BITS", "0");
+        if (mode) rt_log("mem: bit-indexed mirror write-backs (ORBITALS_WB_BITS mode %d)", mode);
+    }
+    return RT_KNOB_ON(mode);
+}
+
 static int fast_wb(void) {
     static int mode = -1;
     if (mode < 0) {
@@ -210,7 +230,7 @@ static int fast_wb(void) {
 
 void merge_expected(uint8_t *x, const uint8_t *s, const uint8_t *base, uint64_t n, int cw) {
 #if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
-    if (fast_wb()) { mirror_expected(x, s, base, n, cw); return; }
+    if (bit_wb() || fast_wb()) { mirror_expected(x, s, base, n, cw); return; }
 #endif
     for (uint64_t i = 0; i < n; i++) if (s[i] != base[i] && (!cw || x[i] == base[i])) x[i] = s[i];
 }
@@ -229,7 +249,10 @@ uint64_t merge_back(uint64_t addr, uint64_t size, const uint8_t *s, const uint8_
     uint64_t thawed = addr;   // guest memory below it is thawed already
     int cw = cpu_wins(), cf = conflict_on(), rg = cw || cf;
 #if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
-    if (before && !lazy && !rg && !wbc_on && fast_wb()) return mirror_diff(addr, size, s, base, before, ctx);
+    if (before && !lazy && !rg && !wbc_on) {
+        int bits = bit_wb();
+        if (bits || fast_wb()) return mirror_diff(addr, size, s, base, before, ctx, bits);
+    }
 #endif
     uint64_t nconf = 0, fconf = 0;
     uint8_t g[512];   // guest memory over [k, k + m) of a run, with cpu_wins

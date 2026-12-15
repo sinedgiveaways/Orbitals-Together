@@ -1008,6 +1008,24 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
     de la seconde soumission touche réellement les mêmes pages. Ne pas attribuer toute la durée à une
     seule fonction ni la compter comme gain possible. OQ_BATCH, WB_SIMD et WB_SPLIT déjà testés.
 
+### 15 décembre 2026 — fin de soumission et recopie, chapitre 6
+
+- **Mesuré** sur `test/ch6-occlusion-capacity`, `e49caa1` ([Windows](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49647327647)).
+  i7-4790K, RTX 2060 SUPER, PumpHulk_Entrance fixe à deux, OQ_LARGE=1, WB_MIRROR=wait, WB_SIMD=0,
+  REPLAY_PAR=1, REPLAY_PAR_THREADS=3, TRACE=perf, TRACE_TL=1, SYNC_SPAN=1, sans génération.
+  COMP_PRIO=ab, AB=8, Windows confirme les priorités 0 et 1. Fenêtres entières dans f3121–4080,
+  après la montée du volume recopié et avant la compilation locale concurrente. Le chargement comporte
+  une expiration de 1 s. Fin normale à 4892 images, 0 validation, échec shader ou dessin sauté.
+- **Écarté comme réglage par défaut**. Deux blocs de 420 images. Normal 12,50 FPS (80,01 ms,
+  max 170,37), au-dessus 12,30 (81,30 ms, max 154,65). Les écarts ne suffisent pas à établir un gain.
+  Volumes médians fusionnés 1,50 et 1,48 Mo. Pour le premier envoi à priorité normale, coût médian
+  de wm_done 15,04 ms dont 12,22 de fusion, 2,36 de vérification. L'attente de gen_lock (0,90 ms)
+  est déjà incluse. Environ 15 148 appels oq_cb (RVA 0xe7130 vérifiée par COFF), 1,81 ms cumulées
+  en médiane. Le second envoi (fence +2) attend explicitement le premier dans wb_wait sur une partie
+  intermédiaire au moins 0,5 ms dans 410/420 cas en A et 375/420 en B. Durées médianes par image
+  en comptant zéro sous le seuil 6,02 et 5,35 ms. La dépendance est confirmée, le caractère nécessaire
+  de chacune des pages reste à vérifier.
+
 ## Transmettre une découverte
 
 Garder ici un résumé court et un lien vers la preuve ou la documentation détaillée. Ajouter une entrée

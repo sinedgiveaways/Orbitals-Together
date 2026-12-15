@@ -28,3 +28,9 @@ submit's copies of constant blocks.
 On the test branch, `ORBITALS_WB_SIMD=1` uses SSE2 to find changed bytes in mirror write-backs and reconstruct the
 expected page on x86-64 (Clang or GCC). `ab` selects it in B blocks. Only changed guest bytes are written.
 The original copy loop handles conflict tracing, the write-back census, CPU-wins and lazy bases.
+
+`ORBITALS_WB_BITS=ab` tests individual byte stores indexed by the changed bits in a
+mixed SSE2 vector. Full changed vectors still use a vector store. Unchanged bytes
+in guest memory are never overwritten. Leave WB_SIMD off for comparison with the
+scalar default. CPU-wins, conflict tracking and write-back census keep their original
+merge path. The expected-page check uses the existing private snapshot vector code.
