@@ -32,7 +32,8 @@ sur la branche voulue et lui donner cette consigne :
   un bug » du lanceur vers Orbitals-Together (#116), mémoire et docs. Rien de cela n'est publié.
 - **En attente d'un test, ne rien changer avant le résultat :**
   - Issue #25 (Samro2364, RX 6650 XT) : blocage GPU à la mort en écran partagé. VRAM non saturée, aucun draw seul en
-    cause. Test demandé : `ORBITALS_MEMORY=auto` + `TRACE=perf` + `GPU_CRUMBS_DRAW=1`, build de #112. Voir l'entrée
+    cause ; mode mémoire écarté (15/12). Suspect : le draw indirect vs `b0bfec4affd163d9`, premier non fini dans 3 runs
+    sur 3. Test proposé : `ORBITALS_IND_READ=b0bfec4a`. Voir l'entrée
     « AMD RX 6650 XT sur 0.6.19 ».
   - **Un seul bug visuel, selon le mainteneur (14/12) ; absent en `memory = import`** : les traînées du chapitre 8 (vue du canonnier), le ciel
     orange par moments et la tache claire au plafond du chapitre 12 sont la même chose. Le traiter comme un seul
@@ -596,6 +597,17 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   mêmes traces (`TRACE=perf` et `GPU_CRUMBS_DRAW=1`). Confirmer `mem: mode mirror` dans le log. Un passage réussi
   appuie la piste `import`. `PASS_TIMING=1` peut ensuite mesurer les passes terminées : le code lit les timestamps
   après la fence et publie les moyennes par taille de passe toutes les 600 images, ce qui peut manquer le gel final.
+- **`memory = auto` (mirror) : blocage quand même** (ZIP `orbitals-diagnostic-20261214-190928`, #25 du 15/12) : le mode
+  mémoire est écarté. Même montée du temps GPU avant la mort (18,5 → 39 ms, f2220 → f3000), VRAM 3 400 / 7 379 Mio.
+  Samro2364 était en `import` depuis 0.6.7 pour un ancien problème de RAM. **Point commun des trois runs avec marques
+  de draw** (`-173511`, `-002410`, `-190928`) : au rapport final, le premier draw non fini est le même, vs
+  `b0bfec4affd163d9` fs `f082618a76628db3`, indirect sans compteur (« at most 1 »), arguments écrits par le GPU. Son
+  VS n'a ni boucle ni opération de subgroup (SPIR-V du corpus) : seul un nombre d'instances ou de sommets aberrant
+  peut le rendre si long. Précédents : le 26/11, un draw d'étincelles avec `0x7f000110` instances bloquait le GPU 3 s
+  (`vk_ind_read.c`) ; le 29/11, la vue jaune venait d'un nombre d'instances Niagara faux. Sur la RX 6650 XT, le pin
+  de subgroup à 32 ne vaut que pour le compute (stages `0x20`) : les shaders graphiques tournent en 64. Test suivant :
+  `ORBITALS_IND_READ=b0bfec4a` (+ `TRACE=perf`, `GPU_CRUMBS_DRAW=1`) : lignes `indd:` (instances CPU et GPU de ce
+  draw à chaque frame) et `indbad:` au-delà d'un million.
 
 ### 12-13 décembre 2026 — polygones noirs en coop avec 0.6.18 ; 0.6.19 revient à `rec`
 
