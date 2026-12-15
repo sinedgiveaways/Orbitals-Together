@@ -769,6 +769,25 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   pools jusqu'au premier usage. Horodater imports et soumissions au même endroit dans le log avant de
   rattacher cette piste aux pauses d'entrée ou à la fence de f1414.
   [Imports Recompia](https://github.com/Dittobyte/Recompia/blob/2a824216f36a09c0e7562a38e7f30883f37a192d/runtime/src/gfx/nvn/nvn_gpu_pool.cpp#L68-L80)
+### 15 décembre 2026 — Recompia 0.25.5 (`2b26041`) : miroir VRAM et résultats GPU gardés en VRAM
+
+- Statut : **lu dans le code** (GPL-3.0, Pokopia, Switch 2, NVN2 comme nous), rien de mesuré chez nous.
+  `runtime/src/gfx/nvn/nvn_gpu_pool.cpp`, `nvn_pool_residency.cpp`, `nvn_mirror_cap.h`.
+- Comme nous, Recompia garde une copie VRAM des pools (« pool copies »). Elle est plafonnée à min(2 Gio, ¼ de la
+  VRAM), et il n'y en a pas sous 3,5 Gio ni sur un iGPU. Sous 8 Gio, la copie est un buffer sparse lié par granules
+  de 2 Mio. Selon eux, l'idée vient de pokopia-native (MIT, `vk_mem.c`). Leur #693 décrit une RTX 2060 limitée par
+  le GPU à 25-76 ms par les lectures PCIe des pages chaudes. Leur réponse, la résidence : toute lecture de sommets,
+  d'indices ou d'uniformes est servie par la copie, et les pages chaudes sont recopiées une fois par soumission.
+- **Différence avec nous sur les écritures du GPU (`compute_out_lazy`, défaut on)** : un résultat de compute reste
+  dans la copie VRAM après sa soumission. Ses pages sont marquées « plus récentes dans la copie » et protégées
+  (`PAGE_NOACCESS`). Les lecteurs GPU lisent la copie. Le premier accès CPU fait une faute : le handler attend la
+  soumission qui a écrit le résultat et le recopie (`out_fetch`) avant que le CPU continue. Une page que le CPU a lue
+  une fois repasse en recopie à la fin de chaque soumission. L'ordre est celui de la console, sans fusion par
+  octets ni page retenue. Le coût est une attente du thread du jeu au premier accès.
+- Pour notre bug du miroir (pages Niagara écrites par le CPU et par le GPU), c'est une alternative à la fusion GPU
+  proposée plus haut. Avant d'en tirer quoi que ce soit, mesurer combien de pages Niagara le CPU touche par frame :
+  si c'est chaque frame, on retombe sur la recopie par soumission.
+
 ### 15 décembre 2026 — FASTFusion-Recomp (fork de LASRecomp) : mémoire GPU sans miroir
 
 - Statut : **lu dans le code** (`hcc35980-ai/FASTFusion-Recomp` `df092ec`, MIT), rien de mesuré chez nous.
