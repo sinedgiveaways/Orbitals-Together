@@ -104,6 +104,15 @@ sur la branche voulue et lui donner cette consigne :
     attente de 7-14 ms par frame mesurée avec `e8c5d9b`, commentaire de `wb_mirror_wait`), mêmes réglages de diagnostic. Plus de trait ni de
     traînée et plus de grosse ligne `wbconf:` : le trou est la page retenue. Le correctif est alors à faire dans la
     retenue elle-même, sans désactiver le mode miroir.
+    **Résultat (15/12, mainteneur, RTX 4080, run `20261215-040025`, diagnostic `-041248`)** : avec
+    `ORBITALS_WB_MIRROR=wait`, plus de trait ni de traînée. Le jeu est resté à son plafond de 30 fps (fenêtres de 60
+    frames à 33,3 ms, 27 sur 993 au-dessus de 34 ms). Il reste 1 047 lignes `wbconf:` (87 de plus de 1 000 octets) :
+    les conflits eux-mêmes ne sont donc pas le défaut. Le défaut venait des parts qui lisaient la page retenue sans les
+    octets du CPU. `MIRROR_RACE` n'était pas actif dans ce run. **PR #132** : `wait` devient le défaut, `after` garde
+    l'ancien comportement, `ab` attend dans les blocs B. À faire avant publication : un A/B dans un run sur le
+    4790K (`ORBITALS_AB=30`, `ORBITALS_WB_MIRROR=ab`, `tools/run/ab.py`), parce que `e8c5d9b` mesurait 44 contre
+    33 fps sans le submit catchup. Il faut aussi un essai sur l'AMD (#25) et quelques parties des chapitres 2, 8 et 12
+    pour vérifier que le ciel orange et la tache du plafond disparaissent aussi.
 - **Ensuite** : `REPLAY_PAR` à 3 threads par défaut (-6 ms par frame sur le 4790K) : le chapitre 8 n'est pas en cause ;
   A/B à faire au chapitre 12, en coop, sur la RTX 4080 et sur l'AMD, avec un réglage pour revenir en arrière.
 - **Autres bugs ouverts** : polygones noirs en coop (corrigé à vérifier). Ultrawide (#38) clos le 14/12 : en place
