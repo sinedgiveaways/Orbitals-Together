@@ -769,6 +769,19 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   pools jusqu'au premier usage. Horodater imports et soumissions au même endroit dans le log avant de
   rattacher cette piste aux pauses d'entrée ou à la fence de f1414.
   [Imports Recompia](https://github.com/Dittobyte/Recompia/blob/2a824216f36a09c0e7562a38e7f30883f37a192d/runtime/src/gfx/nvn/nvn_gpu_pool.cpp#L68-L80)
+### 15 décembre 2026 — DKB low-spec (`evolis-game`, `f32d8f9`, v1.3.4) : comment ils affichent 60 fps
+
+- Statut : **lu** (README et `JOURNAL_OPTIMISATIONS_DKB.md`). **Aucune licence** : idées seulement, rien à copier.
+  Même runtime d'origine que nous (totk-pc-recomp, variables `TOTK_*`, `recomp/` identique).
+- Leurs « 52-74 fps » sur Vega 7 (Ryzen 5 7530U, iGPU, mémoire unifiée, donc pas de miroir à synchroniser) sont des
+  images générées : 26-30 fps réels avec `frame_gen` 2x ou 3x. Le reste vient de coupes de qualité en options :
+  ombres décimées dans `walk()`, cubemap une frame sur N (`CUBEMAP_RATE`), `SMAA_BYPASS`, résolution interne auto,
+  ASTC vers BC3, 720p au départ.
+- Méthode reprenable : `DKB_SKIP_DRAWS=1` (aucun draw graphique) mesure le plafond CPU du jeu seul (chez eux
+  14,3 ms de CPU et 10,4 ms de computes). Chez nous, la même mesure au chapitre 6 sur le 4790K dirait quelle part
+  des 81-111 ms vient du jeu lui-même et quelle part du replay et du miroir. `split_draws = 0` les faisait passer de
+  22,4 à 13,7 fps : les envois en petits lots laissent le GPU travailler pendant que le CPU enregistre.
+
 ### 15 décembre 2026 — Recompia 0.25.5 (`2b26041`) : miroir VRAM et résultats GPU gardés en VRAM
 
 - Statut : **lu dans le code** (GPL-3.0, Pokopia, Switch 2, NVN2 comme nous), rien de mesuré chez nous.
