@@ -72,6 +72,17 @@ sur la branche voulue et lui donner cette consigne :
     écriture CPU (le trou du 29/11 sous une autre voie), soit une vraie écriture du jeu. Pas prouvé que ce soit la
     cause de l'aplat. Prochain Maj+F9 : `ORBITALS_DUMP_DRAWS=7b3dba4c53bf962f` (le premier draw du tampon, chaque
     frame) et `ORBITALS_MIRROR_RACE=1` en plus de `WB_CONFLICT=1`.
+    **Run du 15/12 suivant** (`20261215-022550`, diagnostic `-022952`, `DUMP_DRAWS=7b3dba4c53bf962f`, `WB_CONFLICT=1`,
+    `MIRROR_RACE` absent du log) : écran rouge sur les deux vues (f3650). 188 images par draw : le rouge entre au
+    draw 068 (passe 0571, vue canonnier), **vs `c7b43b7f3893e0b5` fs `f620a9ab984a4550`, sprites Niagara, 6 indices
+    et 18 instances : exactement le draw des traînées du 29/11** (chapitre 2). Son texel buffer de particules
+    (0xfe9ed3000, 3 072 flottants) est écrit dans la frame par les simulations Niagara GPU `8565c0bec0a2b25c` (passe
+    0066) et `7be4efdf1fd1cd3a` (0067), les deux nommées le 29/11. La copie GPU et la guest memory de ce buffer
+    diffèrent (composantes 0, 21, 35, 38, 39) ; les composantes 6, 7 (5,5e5, 1,4e5) et 11 (18) sont les mêmes dans
+    les 20 draws de cette paire, propres ou non, donc constantes de l'émetteur. Une seule ligne `wbconf:` sur cette
+    plage (f2400). À faire : rejouer hors ligne le VS `c7b43b7f…` sur les buffers du draw 068 (et d'un draw voisin
+    propre) pour trouver l'instance qui couvre l'écran et la composante qui la rend géante ; refaire un run avec
+    `ORBITALS_MIRROR_RACE=1` réellement actif.
 - **Ensuite** : `REPLAY_PAR` à 3 threads par défaut (-6 ms par frame sur le 4790K) : le chapitre 8 n'est pas en cause ;
   A/B à faire au chapitre 12, en coop, sur la RTX 4080 et sur l'AMD, avec un réglage pour revenir en arrière.
 - **Autres bugs ouverts** : polygones noirs en coop (corrigé à vérifier). Ultrawide (#38) clos le 14/12 : en place
