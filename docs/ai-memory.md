@@ -34,7 +34,7 @@ sur la branche voulue et lui donner cette consigne :
   - Issue #25 (Samro2364, RX 6650 XT) : blocage GPU à la mort en écran partagé. VRAM non saturée, aucun draw seul en
     cause. Test demandé : `ORBITALS_MEMORY=auto` + `TRACE=perf` + `GPU_CRUMBS_DRAW=1`, build de #112. Voir l'entrée
     « AMD RX 6650 XT sur 0.6.19 ».
-  - **Un seul bug visuel, selon le mainteneur (14/12)** : les traînées du chapitre 8 (vue du canonnier), le ciel
+  - **Un seul bug visuel, selon le mainteneur (14/12) ; absent en `memory = import`** : les traînées du chapitre 8 (vue du canonnier), le ciel
     orange par moments et la tache claire au plafond du chapitre 12 sont la même chose. Le traiter comme un seul
     problème et ne plus chercher trois causes. Indices déjà réunis : tous dans des effets ou un éclairage calculés par
     le GPU d'une frame à l'autre et intermittents ; le ciel orange disparaissait avec `ORBITALS_OCCLUSION=visible`
@@ -55,6 +55,11 @@ sur la branche voulue et lui donner cette consigne :
     toujours en place). Les deux PC du mainteneur sont en `mirror`. Test suivant : quelques parties du chapitre 8
     (ou 2) avec `ORBITALS_MEMORY=import` ; si plus jamais de traînée, un nouveau trou dans la synchronisation du
     miroir ; puis `ORBITALS_WB_CONFLICT=1` pour le situer.
+    **Résultat (14/12, mainteneur, RTX 4080)** : aucun problème avec `ORBITALS_MEMORY=import` (nombre de parties non
+    précisé, pas de diagnostic envoyé). Le mode `mirror` est donc le suspect principal, comme le 29/11. Prochain run, en
+    `mirror` (défaut) : `ORBITALS_WB_CONFLICT=1` et `ORBITALS_MIRROR_RACE=1` (mesures seules, ne changent rien) avec
+    les deux `DUMP_DRAWS`, Maj+F9 quand la traînée est visible ; croiser les adresses `wbconf:` et les pages de la
+    course avec les buffers du draw fautif (texel buffer de particules, arguments indirects à `0xfd7720000`).
 - **Ensuite** : `REPLAY_PAR` à 3 threads par défaut (-6 ms par frame sur le 4790K) : le chapitre 8 n'est pas en cause ;
   A/B à faire au chapitre 12, en coop, sur la RTX 4080 et sur l'AMD, avec un réglage pour revenir en arrière.
 - **Autres bugs ouverts** : polygones noirs en coop (corrigé à vérifier). Ultrawide (#38) clos le 14/12 : en place
