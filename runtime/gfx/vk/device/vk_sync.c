@@ -87,12 +87,27 @@ static uint64_t part_val;     // newest part value submitted
 static uint64_t wb_waits, wb_skips, wb_ns;   // sub_lock: parts that waited since the last log, waits already
                                              // satisfied, time waited
 
-static void wb_wait(uint64_t fence) {   // sub_lock held, before the queue lock
+// Windows/NVIDIA experiment only: submit an intermediate part with a dependency on
+// the earlier write-back, so recording of the next part can overlap that write-back.
+// Keep the original host dependency before issuing the final part (SUBMIT_CATCHUP=rec).
+static VkSemaphore wb_split_sem;
+static int wb_split_mode;
+static uint64_t wb_split_need, wb_split_count;   // sub_lock
+static uint64_t wb_wait(uint64_t fence, int split) {   // sub_lock held, before the queue lock
     uint64_t need = vk_mem_wb_need_take(fence);
-    if (!need) return;
+    if (!split) {
+        if (need < wb_split_need) need = wb_split_need;
+        wb_split_need = 0;
+    }
+    if (!need) return 0;
     if (need <= vk_sync_fence_done()) {
         wb_skips++;
-        return;
+        return 0;
+    }
+    if (split && wb_split_sem && RT_KNOB_ON(wb_split_mode) && need <= vk_sync_issued()) {
+        if (need > wb_split_need) wb_split_need = need;
+        wb_split_count++;
+        return need;
     }
     uint64_t t0 = kern_now_ns();
     // Submitted already (values reach the queue in order); the cap is against a lock the completion thread's write-backs
@@ -102,6 +117,7 @@ static void wb_wait(uint64_t fence) {   // sub_lock held, before the queue lock
                (unsigned long long)need, (unsigned long long)fence);
     wb_ns += kern_now_ns() - t0;
     wb_waits++;
+    return 0;
 }
 
 // Shared with the completion thread (st_lock).
@@ -124,7 +140,7 @@ static int qhead, qn, qcap;
 // (upload batches, sparse binds, the present, the submission's last part) still comes after them.
 typedef struct {
     VkCommandBufferSubmitInfo cbi[2 + VK_SPLIT_EXTRA];
-    VkSemaphoreSubmitInfo wait, sig[2];
+    VkSemaphoreSubmitInfo wait[2], sig[2];
     VkSubmitInfo2 si;
     uint64_t fence;
 } PendPart;
@@ -200,7 +216,10 @@ static void part_defer(const VkSubmitInfo2 *si, const VkCommandBufferSubmitInfo 
     memcpy(p->cbi, cbi, sizeof *cbi * (size_t)ncbi);
     p->si = *si;
     p->si.pCommandBufferInfos = p->cbi;
-    if (si->waitSemaphoreInfoCount) p->wait = *si->pWaitSemaphoreInfos, p->si.pWaitSemaphoreInfos = &p->wait;
+    if (si->waitSemaphoreInfoCount) {
+        memcpy(p->wait, si->pWaitSemaphoreInfos, sizeof *p->wait * si->waitSemaphoreInfoCount);
+        p->si.pWaitSemaphoreInfos = p->wait;
+    }
     memcpy(p->sig, sig, sizeof *sig * si->signalSemaphoreInfoCount);
     p->si.pSignalSemaphoreInfos = p->sig;
     p->fence = fence;
@@ -319,6 +338,12 @@ static void completion_main(void *arg) {
             __atomic_store_n(&done, reached, __ATOMIC_RELEASE);
             plat_cond_broadcast(&cv_done);
             plat_mutex_unlock(&st_lock);
+            // All callbacks through reached have run. Signal outside st_lock.
+            if (wb_split_sem) {
+                VkSemaphoreSignalInfo signal = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO,
+                                                .semaphore = wb_split_sem, .value = reached};
+                if (vkSignalSemaphore(c->device, &signal) != VK_SUCCESS) rt_fatal("vk: write-back signal failed");
+            }
             vk_tl_reached(was, reached, 1);
             if (vk_tl_on() > 0) cb_log(reached - was);
             vk_mem_collect();
@@ -359,6 +384,19 @@ void vk_sync_start(void) {
             VkSemaphoreCreateInfo si = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &ti};
             if (vkCreateSemaphore(c->device, &si, NULL, &part_sem) != VK_SUCCESS) rt_fatal("vk: part semaphore");
         }
+#ifdef _WIN32
+        wb_split_mode = c->props.vendorID == 0x10de ? rt_knob("WB_SPLIT", "0") : 0;
+        if (wb_split_mode) {
+            VkSemaphoreTypeCreateInfo ti = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+                                            .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE, .initialValue = now};
+            VkSemaphoreCreateInfo si = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &ti};
+            if (vkCreateSemaphore(c->device, &si, NULL, &wb_split_sem) != VK_SUCCESS) {
+                wb_split_sem = VK_NULL_HANDLE;
+                wb_split_mode = 0;
+            }
+            rt_log("vk: intermediate write-back timeline (ORBITALS_WB_SPLIT mode %d)", wb_split_mode);
+        }
+#endif
         vk_mem_note_submit(part_val);
         completion_thread = plat_thread_new(completion_main, c, "vk completion");
         if (!completion_thread) rt_fatal("vk: cannot start the completion thread");
@@ -524,7 +562,7 @@ VkCommandBuffer vk_sync_split_with(const VkCommandBuffer *extra, int nextra) {
     VkSemaphoreSubmitInfo sig[2] = {{.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = part_sem,
                                      .value = part_val + 1, .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}};
     vk_sync_step("split: write-back wait");
-    wb_wait(cur_fence);
+    uint64_t wb = wb_wait(cur_fence, 1);
     vk_sync_step("split: queue lock");
     vk_queue_lock();
     vk_sync_step("split: queue submit");
@@ -534,6 +572,14 @@ VkCommandBuffer vk_sync_split_with(const VkCommandBuffer *extra, int nextra) {
                           os = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = so.ssem, .value = so.signal,
                                 .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
     if (so.wsem && (so.wait || so.wsem != so.ssem)) si.waitSemaphoreInfoCount = 1, si.pWaitSemaphoreInfos = &bw;
+    VkSemaphoreSubmitInfo waits[2];
+    if (wb) {
+        if (si.waitSemaphoreInfoCount) waits[0] = bw;
+        waits[si.waitSemaphoreInfoCount++] = (VkSemaphoreSubmitInfo){
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = wb_split_sem, .value = wb,
+            .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
+        si.pWaitSemaphoreInfos = waits;
+    }
     if (so.ssem) sig[1] = os;
     si.signalSemaphoreInfoCount = so.ssem ? 2 : 1, si.pSignalSemaphoreInfos = sig;
     uint64_t k0 = ss ? kern_now_ns() : 0;
@@ -626,7 +672,7 @@ uint64_t vk_sync_submit(const uint64_t *handles, int n) {
                         .pCommandBufferInfos = pro ? cbi : cbi + 1, .signalSemaphoreInfoCount = 3,
                         .pSignalSemaphoreInfos = sig};
     step_set("write-back wait");
-    wb_wait(fence);
+    wb_wait(fence, 0);
     step_set("queue lock");
     vk_queue_lock();
     step_set("queue submit");
@@ -657,6 +703,9 @@ uint64_t vk_sync_submit(const uint64_t *handles, int n) {
         if (wb_waits || wb_skips)
             rt_log("vk: %llu parts waited %.1f ms in all for an earlier write-back, %llu found it done (ORBITALS_WB_ORDER)",
                    (unsigned long long)wb_waits, (double)wb_ns / 1e6, (unsigned long long)wb_skips);
+        if (wb_split_count) rt_log("vk: %llu intermediate parts used the write-back timeline (ORBITALS_WB_SPLIT)",
+                                    (unsigned long long)wb_split_count);
+        wb_split_count = 0;
         wb_waits = wb_skips = wb_ns = 0;
         if (mem_fence_early)
             rt_log("vk: %llu parts waited %.1f ms in all for the GPU of a fence released early before their shadow copy "
@@ -908,6 +957,10 @@ void vk_sync_shutdown(void) {
         vk_ts_shutdown(c);
         if (c && part_sem) vkDestroySemaphore(c->device, part_sem, NULL);
         part_sem = VK_NULL_HANDLE;
+        if (c && wb_split_sem) vkDestroySemaphore(c->device, wb_split_sem, NULL);
+        wb_split_sem = VK_NULL_HANDLE;
+        wb_split_mode = 0;
+        wb_split_need = wb_split_count = 0;
         cmd_pool = VK_NULL_HANDLE;
         free(slots);
         slots = NULL;

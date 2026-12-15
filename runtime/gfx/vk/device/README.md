@@ -18,3 +18,7 @@ submits and fences, present.
 | `vk_hdr_ui.c` | The F1 menu on an HDR10 swapchain: drawn into an RGBA8 image and blended onto the game's PQ picture at the system's paper white (`runtime/shaders/hdr_ui.frag`; from totk-pc-recomp, MIT) |
 | `vk_framegen.c` | Frame generation (`ORBITALS_FRAMEGEN`): frames made between the game's from its last two (optical flow), on the present thread and the GPU; the present thread shows them evenly over the game's frame time |
 | `vk_guard.c` | `ORBITALS_GPU_GUARD=1`: stops with `rt_fatal` before submitting what would fault the GPU (an object destroyed or queued for destruction before the last part that names it, a bind skipped by a cache the command buffer does not have, a pushed buffer address of 0); `ORBITALS_GPU_GUARD_TEST=bind\|free` commits one on purpose |
+
+On Windows with NVIDIA only, `ORBITALS_WB_SPLIT=ab` tests a timeline wait for intermediate parts in B.
+The completion thread signals after host write-backs. The last part still checks the dependency on the CPU.
+The default is off. Keep the CPU wait on other drivers, especially RADV (sparse unmap failure).
