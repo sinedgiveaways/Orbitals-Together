@@ -24,7 +24,7 @@ sur la branche voulue et lui donner cette consigne :
   supprimé le 14/12 : le port l'a dépassé, Lichii n'est plus une référence. Commandes dans
   [workflow](workflow.md#exchanging-data). L'IA doit avoir ce dépôt dans les dépôts autorisés de sa connexion GitHub.
 
-## Où on en est (14/12/2026, `main` après #116)
+## Où on en est (15/12/2026, `main` après #130)
 
 À relire en premier par l'IA qui prend le relais ; mettre à jour quand un point change.
 
@@ -83,6 +83,27 @@ sur la branche voulue et lui donner cette consigne :
     plage (f2400). À faire : rejouer hors ligne le VS `c7b43b7f…` sur les buffers du draw 068 (et d'un draw voisin
     propre) pour trouver l'instance qui couvre l'écran et la composante qui la rend géante ; refaire un run avec
     `ORBITALS_MIRROR_RACE=1` réellement actif.
+    **Run du 15/12, build `main` 49440354637** (`20261215-025135`, `WB_CONFLICT=1`, `MIRROR_RACE=1` actif,
+    `DUMP_DRAWS=7b3dba4c53bf962f`) : capture 2 (f7623), trait horizontal dans la vue canonnier. Il entre au
+    **draw 054 (passe 0514) : vs `101430ed9fb995b5` fs `f795832066cde777`**, sprites Niagara indexés indirects,
+    6 indices et 200 instances ; c'est la paire « 172 / 72 » des traînées du 29/11. Texel buffer de particules
+    `0x10270e4800`, 12 288 flottants, 48 composantes de 256. Le même draw propre (capture 1, draw 182, buffer
+    `0xfe3a11f00`, 128 par composante) a les composantes 6-8, 20, 32-33 et 40-41 à 0. Dans le draw 054 elles
+    contiennent des octets sans rapport (±1e38, 1e9), dans la copie GPU comme en guest memory. Les autres
+    composantes (positions 26-31 vers -7e5, couleurs, tailles) sont saines. C'est la signature du 29/11 (paires de
+    composantes nulles chez les émetteurs propres, déchets chez les autres). **Ce buffer a une ligne `wbconf:` à
+    f6601 : `0x10270e4800+0xc000`, 10 698 octets changés à la fois par le GPU et par le CPU, le GPU l'emporte**,
+    puis 45 octets à f6603. Le bloc de log juste avant (ligne 6069) compte 280 pages miroir retenues pour une
+    recopie fusionnée à venir (`ORBITALS_WB_MIRROR`, défaut « uploaded after it »), dont 51 encore en attente.
+    Selon les intervalles, la course du prologue compte de 0 à 168 pages que la copie GPU a prises plus récentes
+    qu'à la synchro. Hypothèse : à f6601 le jeu initialise l'émetteur (il met ces composantes à 0). La page est
+    retenue (`mdef`, `vk_mem_mirror.c`), donc la simulation Niagara GPU de cette soumission lit l'ancien contenu du
+    miroir, le réécrit, et la fusion garde les octets du GPU par-dessus les zéros du CPU. Les déchets passent
+    ensuite de frame en frame. En `import`, le GPU lit la guest memory et voit les zéros, d'où l'absence du bug.
+    Test suivant (une variable) : `ORBITALS_WB_MIRROR=wait` (la partie attend la recopie au lieu de retenir la page,
+    attente de 7-14 ms par frame mesurée avec `e8c5d9b`, commentaire de `wb_mirror_wait`), mêmes réglages de diagnostic. Plus de trait ni de
+    traînée et plus de grosse ligne `wbconf:` : le trou est la page retenue. Le correctif est alors à faire dans la
+    retenue elle-même, sans désactiver le mode miroir.
 - **Ensuite** : `REPLAY_PAR` à 3 threads par défaut (-6 ms par frame sur le 4790K) : le chapitre 8 n'est pas en cause ;
   A/B à faire au chapitre 12, en coop, sur la RTX 4080 et sur l'AMD, avec un réglage pour revenir en arrière.
 - **Autres bugs ouverts** : polygones noirs en coop (corrigé à vérifier). Ultrawide (#38) clos le 14/12 : en place
