@@ -247,6 +247,8 @@ void vk_exec_pass_begin(VkExec *ex) {
     vkCmdBeginRendering(ex->cb, &ri);
     if (vk_dump_armed) vk_dump_pass_begin(ex);
     vk_exec_frame.passes++;
+    vk_exec_frame.full_hd_passes += ex->pass_w == 1920 && ex->pass_h == 1080;
+    vk_exec_frame.pass_pixels += (uint64_t)ex->pass_w * ex->pass_h;
     ex->recorded++;
     ex->in_pass = 1;
 }

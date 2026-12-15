@@ -52,6 +52,8 @@ typedef struct {
     VkCommandBuffer cb;
     uint64_t drops;       // uniform snapshot drops it made
     VkCompletionList done; // its completion callbacks, added in chunk order once every chunk is recorded
+    uint64_t ready_ns, sent_ns;
+    int group_end;
     VkExecFrame counters;  // its ORBITALS_TRACE=gfx frame counters, summed into vk_exec_frame_all at the join
     VkUsnapLog ulog;       // the uniform snapshot regions it bound from the copy and those it dropped
 } Chunk;
@@ -78,6 +80,7 @@ static struct {
     VkExec *exbuf[MAX_CHUNKS], *exbuf0[MAX_CHUNKS];
     uint64_t plan_ops;
     int nch, plan_draws;
+    int fine, trace_parts, sample;
     const void **upd;
     int nupd, cupd;
     VkCondPlanned *cond;  // the conditions' decisions, in op order (vk_exec_cond_plan)
@@ -333,6 +336,7 @@ static void chunk_record(int k, int t, int again) {
     vk_exec_xfer_again(0);
     vk_mem_recording(t == 0 ? P.fence : 0);   // the replay thread goes on recording the submission
     c->drops = vk_usnap_thread_drops() - d0;
+    if (P.sample) c->ready_ns = plat_now_ns();
 }
 
 static void send_ready(int wait);
@@ -367,6 +371,9 @@ static void worker_main(void *arg) {
 
 static void setup(void) {
     P.mode = rt_knob("REPLAY_PAR", "0");
+    P.fine = rt_knob("PAR_FINE", "0");
+    P.trace_parts = rt_knob("PAR_PARTS", "0") == 1;
+    if (P.fine) rt_log("vk: half-size parallel chunks (ORBITALS_PAR_FINE mode %d)", P.fine);
     const char *e = cfg_get("ORBITALS_REPLAY_WALK");
     P.walk_diag = e && atoi(e) > 0;
     e = cfg_get("ORBITALS_REPLAY_PAR_DRAWS");
@@ -455,6 +462,10 @@ static void send_ready(int wait) {
         for (int k = from; k < P.sent; k++) cbs[k - from] = P.ch[k].cb;
         if (!from) vk_exec_pass_end(P.ex), P.first_ns += kern_now_ns() - P.t_job;   // the part before ends outside a pass
         P.ex->cb = vk_sync_split_with(cbs, P.sent - from);
+        if (P.sample) {
+            uint64_t sent = plat_now_ns();
+            for (int k = from; k < P.sent; k++) P.ch[k].group_end = P.sent, P.ch[k].sent_ns = sent;
+        }
         if (!wait) return;
     }
 }
@@ -476,9 +487,14 @@ int vk_exec_par(VkExec *ex, const uint64_t *handles, int n, int diag) {
     if (!P.mode || !RT_KNOB_ON(P.mode) || diag || (vk_dump_armed && P.threads) || P.subs <= (uint64_t)P.warm) return 0;
     if (vk_exec_oq_busy()) return P.n_serial[WHY_BUSY]++, 0;
     uint64_t t0 = kern_now_ns();
-    if (!plan(ex, handles, n, P.chunk_draws)) return 0;
+    // Only the planning threshold changes. Preserve pass restrictions, submission
+    // order, snapshots and the serial fallback for ordered operations.
+    int target = P.chunk_draws;
+    if (P.fine && RT_KNOB_ON(P.fine) && target >= 2) target /= 2;
+    if (!plan(ex, handles, n, target)) return 0;
     if (P.nch < 2) return P.n_serial[WHY_FEW]++, 0;
     uint64_t t1 = kern_now_ns();
+    P.sample = P.trace_parts && ex->fence % 13 == 0;
     P.handles = handles, P.n = n, P.fence = ex->fence, P.ex = ex, P.sent = 0, P.t_job = t1;
     for (int k = 0; k < P.nch; k++) __atomic_store_n(&P.ready[k], 0, __ATOMIC_RELEASE);
     plat_mutex_lock(&P.lock);
@@ -489,6 +505,17 @@ int vk_exec_par(VkExec *ex, const uint64_t *handles, int n, int diag) {
     take_chunks(0, gen);
     send_ready(1);
     uint64_t t2 = kern_now_ns();
+    if (P.sample) {
+        for (int k = 0; k < P.nch; k++) {
+            const Chunk *c = &P.ch[k];
+            const VkExecFrame *v = &c->counters;
+            rt_log("vk: par-chunk %llu %d %d %d %d %llu %llu %llu %llu %llu %llu %llu",
+                   (unsigned long long)P.fence, target, k, P.nch, c->group_end,
+                   (unsigned long long)v->draws_seen, (unsigned long long)v->dispatches,
+                   (unsigned long long)v->passes, (unsigned long long)v->full_hd_passes,
+                   (unsigned long long)v->pass_pixels, (unsigned long long)c->ready_ns, (unsigned long long)c->sent_ns);
+        }
+    }
     // The rest of the submission continues from the state after its last op, in the command buffer of the last send.
     VkExec keep = *ex;
     *ex = P.end;

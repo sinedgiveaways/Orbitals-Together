@@ -30,7 +30,7 @@ typedef struct {
 } TlRec;
 
 static TlRec ring[TL_RING];
-static int on = -1, trace_fences;
+static int on = -1, trace_fences, trace_parts;
 static int every = 600;   // ORBITALS_TRACE_TL=N (N > 1): a line every N frames; a 10 s window at 60 fps is ~600 frames, and with
                           // ORBITALS_AB a line every 600 split A and B in only one of the two twins (tlab4, tlab5)
 static uint64_t pres[TL_LAG + 2];   // the values of the last presents, newest at pres[0]
@@ -51,6 +51,8 @@ int vk_tl_on(void) {
         if (on) {
             const char *sp = cfg_get("ORBITALS_SYNC_SPAN");
             trace_fences = sp && !strcmp(sp, "1");
+            const char *parts = cfg_get("ORBITALS_PAR_PARTS");
+            trace_parts = parts && !strcmp(parts, "1");
         }
         if (on && atoi(e) > 1) every = atoi(e);
         if (on) rt_log("vk: timeline trace on (ORBITALS_TRACE_TL): one line every %d frames", every);
@@ -141,7 +143,11 @@ void vk_tl_gpu(uint64_t f, uint64_t s, uint64_t e) {
         set(r, T_G1, (int64_t)((double)e * cal_period) + cal_off);
         r->gpu_busy += (int64_t)((double)(e - s) * cal_period);
     }
+    int sample = trace_parts && f % 13 == 0;
+    int64_t start = sample ? (int64_t)((double)s * cal_period) + cal_off : 0;
+    int64_t end = sample ? (int64_t)((double)e * cal_period) + cal_off : 0;
     plat_mutex_unlock(&lock);
+    if (sample) rt_log("vk: par-gpu %llu %lld %lld", (unsigned long long)f, (long long)start, (long long)end);
 }
 
 // A blocking wait for value f from t0 to t1.

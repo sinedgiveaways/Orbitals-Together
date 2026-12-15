@@ -151,6 +151,7 @@ void vk_exec_targets_describe(VkExec *ex, char *buf, size_t cap);
 
 // ORBITALS_TRACE=gfx: replay counters of the current frame, logged and reset at each present (vk_exec_frame_log).
 typedef struct {
+    uint64_t full_hd_passes, pass_pixels;
     uint64_t passes, draws_seen, draws, clears, copies, dispatches, submits;
     uint64_t fb_draws, fb_barriers, fb_restarts, fb_layouts;   // feedback loops: draws sampling a written target of
                                                                // their pass, in-pass barriers, pass restarts, layout

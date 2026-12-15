@@ -38,3 +38,13 @@ Dump frames and multi-query segments use the individual path. Keep the capacity 
 `ORBITALS_PIPE_RECENT=ab` tests 16 recent pipeline states per recording thread within a command buffer.
 A keeps the normal last-state memo. B checks a direct-mapped slot after a miss, comparing the entire state.
 With `TRACE=perf` the counters cover each 100,000 probes per thread. The default is off.
+
+### Parallel chunk measurements
+
+`ORBITALS_PAR_FINE=ab` halves the parallel planner's target draw count in B blocks.
+`ORBITALS_PAR_PARTS=1` with TRACE=perf, TRACE_TL=1 and SYNC_SPAN=1 samples fences divisible
+by 13. Each par-chunk line gives fence, target, zero-based index, count, exclusive group end,
+draws seen, dispatches, passes, 1920×1080 passes, summed pass area, ready and split-return ns.
+Match groups in order to par-gpu intervals (fence, calibrated start/end ns), followed by
+the final command buffer. Reject missing or extra pairs. Intervals can overlap. A group
+includes the replay buffer preceding its chunks. Split return is not the driver submission time.
