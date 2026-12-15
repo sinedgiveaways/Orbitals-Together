@@ -44,6 +44,17 @@ sur la branche voulue et lui donner cette consigne :
     une frame d'écart ou pas lue du tout. Test en cours : Maj+F9 avec `ORBITALS_DUMP_DRAWS=b50455be21b1ac53` quand la
     barre orange est visible. Entrées : « 4790K : mesurer le parallélisme du replay », « chapitre 12, tache claire »,
     « 0.6.17 : pipelines propres, anneau d'occlusion ».
+    **Le bug du chapitre 2 est revenu et en fait partie** (mainteneur, 14/12). Son historique est dans
+    `pmocer-latibro` (archivé), `docs/roadmap.md` lignes ~984-1070, mission « Fouiller le vaisseau abandonné », 29/11 :
+    (1) vue jaune = ruban Niagara dessiné avec 17-21 instances au lieu de 5, compteur écrit par **les mêmes computes
+    Niagara** que l'éclair du chapitre 8 (`b39f63cc7848e8c3`, `d4f5b812a628580e`, `35b5178ef8970121`) et vu au même
+    composite (fs `dc8d901c8e29b86e`, tampon `tex3802`) ; cause : REDUX/MATCH des voies sorties, corrigé dans
+    `sm86/translate/glsl/thread.py` (toujours en place). (2) traînées multicolores = données de particules Niagara GPU
+    abîmées ; **disparues avec `memory = import`**, cause : les recopies fusionnées du miroir VRAM que le write watch
+    prenait pour des écritures CPU, corrigé par `vk_mem_host_wb_begin`/`_end` puis `_end_check` (`vk_mem_gen.c`,
+    toujours en place). Les deux PC du mainteneur sont en `mirror`. Test suivant : quelques parties du chapitre 8
+    (ou 2) avec `ORBITALS_MEMORY=import` ; si plus jamais de traînée, un nouveau trou dans la synchronisation du
+    miroir ; puis `ORBITALS_WB_CONFLICT=1` pour le situer.
 - **Ensuite** : `REPLAY_PAR` à 3 threads par défaut (-6 ms par frame sur le 4790K) : le chapitre 8 n'est pas en cause ;
   A/B à faire au chapitre 12, en coop, sur la RTX 4080 et sur l'AMD, avec un réglage pour revenir en arrière.
 - **Autres bugs ouverts** : polygones noirs en coop (corrigé à vérifier). Ultrawide (#38) clos le 14/12 : en place
