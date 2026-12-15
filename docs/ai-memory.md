@@ -959,6 +959,22 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
     et conserver les versions des pages lues pendant qu'une commande reste en vol, y compris les buffers
     de stockage et les mises à jour de textures. Recontrôler les polygones de la vue du tireur et les glyphes.
 
+### 2026-12-15 — Cache de pipelines récents, chapitre 6
+
+- **Écarté comme réglage par défaut** sur `test/ch6-occlusion-capacity`, `c06c40a`
+  ([build Windows](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49595919936)).
+  Idée du [cache de pipelines DKB](https://github.com/evolis-game/donkey-kong-bananza-pc-lowspec/blob/f32d8f91ae6e93d26ea122f901284dafe4c53436/runtime/vk_exec_draw.c#L227).
+  Variante locale de 16 entrées par thread, distincte du cache de descripteurs.
+- i7-4790K, RTX 2060 SUPER, PumpHulk_Entrance fixe, sans génération, OQ_LARGE=1, WB_MIRROR=wait,
+  REPLAY_PAR_THREADS=3, WB_SIMD=0, TRACE=perf, ORBITALS_PIPE_RECENT=ab, AB=8. Un lancement,
+  fenêtres homogènes de 60 images après f2880, expiration de 1 s au chargement exclue.
+  A 660 images à 12,42 FPS (80,51 ms), B 840 à 12,73 (78,57 ms). Replay 31,22 → 30,37 ms,
+  GPU 29,83 → 29,46 ms. Environ 24,7 % de réutilisation après échec du cache précédent sur huit
+  lots de compteurs publiés pendant la scène. Deux captures cohérentes. Variations entre séquences
+  supérieures au gain apparent. Ne pas répéter tel quel.
+- Pour la suite, confronter les [barrières de calcul DKB](https://github.com/evolis-game/donkey-kong-bananza-pc-lowspec/blob/f32d8f91ae6e93d26ea122f901284dafe4c53436/runtime/vk_exec.c#L820)
+  aux dépendances de ressources des deux soumissions ci-dessus. Conserver les barrières explicites.
+
 ## Transmettre une découverte
 
 Garder ici un résumé court et un lien vers la preuve ou la documentation détaillée. Ajouter une entrée
