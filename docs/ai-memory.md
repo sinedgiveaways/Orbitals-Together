@@ -1026,6 +1026,35 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   en comptant zéro sous le seuil 6,02 et 5,35 ms. La dépendance est confirmée, le caractère nécessaire
   de chacune des pages reste à vérifier.
 
+### 15 décembre 2026 — écriture des octets modifiés du miroir
+
+- **Mesuré** sur `test/ch6-occlusion-capacity`, `94a80e8` ([Windows](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49649615421)).
+  Configuration de l'entrée précédente, priorité normale, WB_BITS=ab et AB=8. B parcourt les bits actifs
+  des vecteurs mixtes et écrit les seuls octets modifiés, sans décoder leurs longueurs de séries comme
+  WB_SIMD. Chemin désactivé par défaut. Test local du code extrait avec Zig sur 65 536 masques et
+  10 000 cas de longueurs et d'alignements (sentinelles, pages, comptes et comparaison de la copie privée).
+- Chapitre 6, après f2940, fenêtres complètes hors bascules, 840 images par mode, A 12,62 FPS à 79,21 ms,
+  B 12,72 à 78,60 ms. Les temps médians des fenêtres sont de 77,42 et 77,48 ms. Pas de preuve d'un
+  gain durable de FPS. Sous-ensemble f3121–4560 à volume médian similaire (1,50 Mo par grosse soumission),
+  A 420 images à 12,35 FPS, B 840 à 12,72. Pics 217,23 et 187,31 ms.
+  - Effet local net sur cette scène. Médianes de fusion 11,80 → 3,99 ms et de wm_done 14,54 → 6,31 ms.
+    En attente de la première grosse soumission au moins 0,5 ms dans wb_wait, 400/420 → 2/840.
+    L'intervalle entre le signal observé et la libération passe de 17,56 à 9,49 ms.
+  - SYNC_SPAN, 42 et 84 intervalles. Au second gros envoi, médianes de délai avant début GPU
+    9,72 → 4,92 ms et de durée entre premier et dernier horodatage GPU 28,56 → 31,92 ms dont
+    26,34 → 26,49 ms actives. Après le dernier envoi Vulkan il reste 23,02 → 23,64 ms jusqu'à
+    la fin GPU. L'économie sur la recopie ne se retrouve pas intégralement dans le temps d'image.
+  - Les deux vues sont visibles dans les captures. Expiration de 1 s pendant le chargement. Fin normale
+    à 4 892 images, zéro erreur de validation, échec de shader ou dessin sauté.
+- Chapitre 8, Checkpoint_ShipGraveyard_FromSettlement, même build avec TRACE=perf seul, après f3060.
+  A 480 images à 19,75 FPS (50,63 ms, pic 90,47), B 840 à 19,82 FPS (50,46 ms, pic 104,59).
+  Les deux vues s'affichent, sortie normale à 4 652 images, aucun dessin sauté ou échec de shader signalé.
+  Les captures ponctuelles des deux chapitres ne remplacent pas un parcours complet ni une comparaison console.
+- **Décision** garder WB_BITS expérimental. Ne pas répéter le test de priorité ou la même comparaison de fusion.
+  Pour la suite, identifier les parties de la seconde soumission qui occupent le GPU après le dernier
+  vkQueueSubmit. Corréler leurs horodatages par partie aux tailles des passes sans forcer le replay série.
+  Vérifier si les commandes coûteuses peuvent être enregistrées et envoyées plus tôt à ordre GPU constant.
+
 ## Transmettre une découverte
 
 Garder ici un résumé court et un lien vers la preuve ou la documentation détaillée. Ajouter une entrée
