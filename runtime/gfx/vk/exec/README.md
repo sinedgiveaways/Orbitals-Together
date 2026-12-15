@@ -34,3 +34,7 @@ A failed large allocation falls back to mode 0. Discard such a run and any windo
 `ORBITALS_OQ_BATCH=ab` tests grouped completion of consecutive zero- or one-query segments sharing a fence.
 A uses individual callbacks. B reads adjacent queries together, with the original reset and report order.
 Dump frames and multi-query segments use the individual path. Keep the capacity fixed while comparing.
+
+`ORBITALS_PIPE_RECENT=ab` tests 16 recent pipeline states per recording thread within a command buffer.
+A keeps the normal last-state memo. B checks a direct-mapped slot after a miss, comparing the entire state.
+With `TRACE=perf` the counters cover each 100,000 probes per thread. The default is off.

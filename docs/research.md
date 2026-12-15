@@ -122,3 +122,9 @@ Orbitals' shaders are not in agl/BNSH archives, so the setup's shader step is sk
 `skip_steps`). Where its programs sit in the `.pak`/`.utoc` containers, and how they reach NVN2, is still to find.
 Until then a run dumps every program it meets without SPIR-V and the player translates them; see
 [shaders.md](shaders.md).
+
+### Recent Vulkan pipeline states (test branch)
+
+- [Low-Spec DKB, 9ad6a38](https://github.com/evolis-game/donkey-kong-bananza-pc-lowspec/commit/9ad6a384b4802269395a898a07c2d88f8d0de866).
+  License not verified. Idea only, no code copied. Look for recurring states beyond the previous draw.
+  Orbitals tests one candidate per tag, scoped to a command buffer, with a full state comparison.

@@ -53,7 +53,9 @@ void warn_once(int key, const char *fmt, ...) {
 _Thread_local DrawB *dtl_b;
 _Thread_local int pd_on;
 
+static _Thread_local uint32_t recent_mask;
 void vk_exec_draw_new_cb(void) {
+    recent_mask = 0;
     vk_exec_draw_thread();
     memset(&B, 0, sizeof B);
 }
@@ -572,7 +574,23 @@ static int shader_memo_on(void) {
     return SM.on;
 }
 
-typedef struct { int on, valid; VkPipeState s; const VkPipeInfo *info; } DrawPM;
+// Idea only: evolis-game/donkey-kong-bananza-pc-lowspec @ 9ad6a38 (recent pipelines).
+// Keep direct-mapped entries for this command buffer only. A tag selects a candidate;
+// full equality is mandatory, including the state not encoded in the tag.
+typedef struct { VkPipeState state; const VkPipeInfo *info; } RecentPipe;
+typedef struct {
+    int on, valid;
+    VkPipeState s;
+    const VkPipeInfo *info;
+    int recent;
+    uint32_t checks, hits;
+    RecentPipe slots[16];
+} DrawPM;
+
+static unsigned recent_index(const VkPipeState *s) {
+    uintptr_t key = ((uintptr_t)s->vs >> 5) + 7 * ((uintptr_t)s->fs >> 5) + s->prim;
+    return (unsigned)(key ^ (key >> 9) ^ (key >> 16)) & 15;
+}
 static _Thread_local DrawPM *dtl_pm;
 #define PM (*dtl_pm)
 
@@ -704,7 +722,24 @@ static int prepare_draw_in(VkExec *ex, int prim, int32_t count, int restart, int
     VkPipeline p;
     const char *why = NULL;
     uint64_t w0 = 0;
-    if (pipe_memo_on() && PM.valid && !memcmp(&PM.s, &s, sizeof s)) {
+    int pm_enabled = pipe_memo_on();
+    int pm_match = pm_enabled && PM.valid && !memcmp(&PM.s, &s, sizeof s);
+    int pm_probe = !pm_match && pm_enabled && RT_KNOB_ON(PM.recent);
+    if (pm_probe) {
+        unsigned idx = recent_index(&s);
+        RecentPipe *candidate = &PM.slots[idx];
+        if ((recent_mask & (1u << idx)) && !memcmp(&candidate->state, &s, sizeof s)) {
+            PM.s = s;
+            PM.info = candidate->info;
+            PM.valid = pm_match = 1;
+            PM.hits++;
+        }
+        if (++PM.checks == 100000) {
+            if (rt_trace & RT_TRACE_PERF) rt_log("vk: recent pipeline hits %u / 100000 previous-state misses", PM.hits);
+            PM.checks = PM.hits = 0;
+        }
+    }
+    if (pm_match) {
         info = PM.info, pending = 0;
         p = __atomic_load_n(&info->pipeline, __ATOMIC_ACQUIRE);
     } else {
@@ -727,6 +762,13 @@ static int prepare_draw_in(VkExec *ex, int prim, int32_t count, int restart, int
         }
         PM.valid = !pending && p && info;
         if (PM.valid) PM.s = s, PM.info = info;
+        if (pm_probe && PM.valid) {
+            // The async path may have fallen back to generic shaders.
+            unsigned idx = recent_index(&s);
+            PM.slots[idx].state = s;
+            PM.slots[idx].info = info;
+            recent_mask |= 1u << idx;
+        }
     }
     uint64_t waited = w0 ? kern_now_ns() - w0 : 0;
     static int wait_logs;
@@ -780,6 +822,8 @@ void vk_exec_draw_thread(void) {
     struct DrawTls *t = calloc(1, sizeof *t);
     if (!t) rt_fatal("vk: out of memory (replay thread state)");
     t->sm.on = t->pm.on = -1;
+    t->pm.recent = rt_knob("PIPE_RECENT", "0");
+    if (t->pm.recent) rt_log("vk: recent pipeline test (ORBITALS_PIPE_RECENT mode %d)", t->pm.recent);
     dtl_b = &t->b, dtl_sm = &t->sm, dtl_pm = &t->pm;
     shader_tab = t->shader_tab, stagem = t->stagem, FM = t->fm;
     vk_exec_bind_thread();
