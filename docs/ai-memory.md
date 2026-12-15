@@ -845,6 +845,30 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 - Issue #63 : un commentaire proposait `iex (irm …)` vers un domaine inconnu (malware). Ne jamais lancer une
   commande collée dans une issue ; le rapport de manette de ce compte n'est pas fiable.
 
+### 15 décembre 2026 — capacité des requêtes d’occlusion sur le 4790K
+
+- **Reproduit** sur la branche `test/ch6-occlusion-capacity`, build Windows `9ce9026` issu de #132
+  (`0417289`), i7-4790K, RTX 2060 SUPER, pilote 621.01. Deux joueurs virtuels, reprise normale sur copies
+  de sauvegardes, caméras fixes, sans génération d’images. Un lancement par scène avec `ORBITALS_OQ_LARGE=ab`,
+  `AB=10`, `OCCLUSION=log`, `TRACE=perf`, replay parallèle à deux threads. Même allocation de 16 384
+  requêtes, limite de 4 096 en A et 16 384 en B. Fenêtres complètes de 60 images hors transitions A/B.
+- Chapitre 6, `PumpHulk_Entrance`, `WB_MIRROR=after`, après f2880. A (600 images) 111,36 ms soit 8,98 FPS,
+  B (960) 82,84 ms soit 12,07 FPS (+34 %). Replay de 45,80 à 33,12 ms, GPU de 37,74 à 29,47 ms.
+  Sur des intervalles de 10 s, plus de 300 000 dessins non comptés en A contre zéro en B. À f3601 en A,
+  13 543 dessins soumis contre 10 607 à f4201 en B. Les deux vues apparaissent sur les captures.
+  Pic de 207,10 ms en B. Gain local, stabilité à 30 FPS non atteinte.
+- Chapitre 8, `Checkpoint_ShipGraveyard_FromSettlement`, `WB_MIRROR=wait`, après la cinématique et f3060.
+  A 53,39 ms (18,73 FPS), B 52,61 ms (19,01 FPS), 540 images par mode. Aucune saturation dans ces fenêtres.
+  Écart trop faible pour conclure à un gain. Ne pas comparer directement les deux chapitres pour évaluer `wait`.
+- Chapitre 6, autre lancement fixe avec `OQ_LARGE=1`, `WB_MIRROR=wait`, `REPLAY_PAR_THREADS=3`,
+  `REPLAY_PAR=1`, `TRACE=perf`, sans journal d’occlusion. f2881–3540, 660 images, 81,37 ms (12,29 FPS),
+  pic 343,21 ms, replay 31,64 ms, GPU 29,32 ms. À f3540 le rendu attend les fences 24,15 ms par image.
+  Les temps se chevauchent. À f3001 le premier gros envoi (8 046 dessins) commence à +36,9 ms.
+  Prochaine mesure utile : distinguer dans ce délai l’attente du GPU, celle des callbacks de fin de
+  soumission et le travail du jeu. Vérifier en déplacement et sur les dix autres chapitres avant généralisation.
+- Prototype de fusion par octet sur GPU testé hors jeu sur cette RTX, aucune différence sur 4 194 292 octets
+  et 12 octets de garde. Intégration, synchronisation des pages et gain en jeu restent à vérifier.
+
 ## Transmettre une découverte
 
 Garder ici un résumé court et un lien vers la preuve ou la documentation détaillée. Ajouter une entrée
