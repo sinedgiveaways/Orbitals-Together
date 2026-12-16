@@ -42,11 +42,21 @@ sur la branche voulue et lui donner cette consigne :
     Build `indw:` (#134, run 49758431109) envoyé à Samro le 16/12 : les lignes `indw:` après `indbad:` nommeront le
     compute qui écrit ces arguments. Voir l'entrée « AMD RX 6650 XT sur 0.6.19 ».
   - Issue #133 (Pasty6969, RTX 5070 Ti, pilote 621.47) : 4 fps en jeu, 24 dans le menu. Le GPU est le goulot
-    (184-242 ms par trame en `mirror`, plus lent en `import`). `PASS_TIMING` : toutes les passes plein écran sont
-    lentes de façon uniforme, menu compris (environ 2 ms par passe 1080p), le calcul et les copies ne coûtent
-    presque rien. Hypothèse : GPU resté à basse fréquence. Demandé le 16/12 : « Performances maximales » dans le
-    panneau NVIDIA et `nvidia-smi` pendant le jeu, puis l'ancien pilote. Les autres jeux Vulkan du joueur tournent
-    normalement.
+    et tourne en P0 à environ 3,1 GHz. `ORBITALS_FEEDBACK=restart`, `ORBITALS_GPL=0` et `ORBITALS_VK_SUBGROUP_PIN=0`
+    n'améliorent pas le menu. Garder `mirror` pour les comparaisons, `import` aggrave le temps de trame en jeu.
+    Avec `PASS_TIMING=draw`, les paires VS/FS `3db7574f/d64e1b92` et `3c4623c2/9442790a` représentent ensemble
+    39,75 des 40,51 ms attribuées aux paires au menu (trame 1800), contre 1,14 des 3,77 ms sur RTX 4080
+    (pilote 616.92). Clés complètes identiques et un draw par paire par trame sur les deux cartes, avec des builds
+    distincts (0.6.19 et `be297db`). En jeu, `e5fe077c/93b54007` domine la fenêtre mesurée sur la 5070 Ti, avec un
+    nombre de draws différent sur la 4080. Les timestamps mesurent les intervalles de fin de draw.
+    [Mesures dans #133](https://github.com/sinedgiveaways/Orbitals-Together/issues/133#issuecomment-7780240830).
+    **Validation hors jeu de #139 par Codex** : les cinq programmes du commentaire passent de la forme à drapeaux
+    à l'indice, compilent avec glslc et passent `spirv-val` Vulkan 1.3. Les cinq tests `test_flow_flags.py` passent.
+    La clé de `d64e1b92` correspond directement au SPIR-V de base. Les quatre autres clés mesurées sont des
+    variantes à images entières créées par le runtime (`gfx_shader.c`). La validation portait sur leur SPIR-V
+    de base. Mesurer d'abord `3db7574f/d64e1b92` au menu sur la 5070 Ti, à rendu identique. Vérifier ensuite une
+    scène et le cas AMD #25.
+    [PR #139](https://github.com/sinedgiveaways/Orbitals-Together/pull/139).
   - **Un seul bug visuel, selon le mainteneur (14/12) ; absent en `memory = import`** : les traînées du chapitre 8 (vue du canonnier), le ciel
     orange par moments et la tache claire au plafond du chapitre 12 sont la même chose. Le traiter comme un seul
     problème et ne plus chercher trois causes. Indices déjà réunis : tous dans des effets ou un éclairage calculés par
