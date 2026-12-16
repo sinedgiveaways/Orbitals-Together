@@ -51,6 +51,11 @@ sur la branche voulue et lui donner cette consigne :
     fonctions Vulkan et liaison GPL identiques à la RTX 4080 du mainteneur (pipelines optimisés bien remplacés).
     Écran 165 Hz. Demandé (commentaire 7779503179) : menu avec `ORBITALS_FEEDBACK=restart`, puis `ORBITALS_GPL=0`,
     puis `ORBITALS_VK_SUBGROUP_PIN=0`, et vérifier que Smooth Motion, RTX HDR et les overlays sont coupés.
+    **Résultat (16/12 17:35)** : les trois essais donnent 22 fps (45 ms) au menu contre 24 avant, donc **aucun effet**
+    (écartés : feedback, GPL, épinglage du subgroup). Pas d'ancien pilote (il faudrait tout réinstaller). Dans `l3.log`
+    (`PASS_TIMING=1`, frame 2400) : 120 ms de GPU par trame, dont 107 ms dans 112 passes 1920x1080 (environ 0,96 ms
+    chacune) et seulement 0,17 ms de calcul. Demandé ensuite : `ORBITALS_PASS_TIMING=draw` (les 40 paires de shaders
+    les plus chères), à comparer au même run sur la RTX 4080 du mainteneur.
   - **Chapitre 6, tache sombre de la vue de droite, toujours là avec `WB_MIRROR=wait`** (mainteneur, RTX 4080,
     session `20261216-132145`, asset 890391858) : un quadrilatère sombre à bords droits sur la paroi de glace
     derrière la rambarde et au sol, qui apparaît ou disparaît selon l'angle de la caméra (captures 1 et 5 : tache ;
