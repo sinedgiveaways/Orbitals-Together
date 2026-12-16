@@ -316,3 +316,6 @@ void vk_gpu_written(uint64_t addr, uint64_t size) {
     }
     vk_gpu_written_stamp(addr, size);
 }
+
+// The current part may already have replaced the page stamp when scratch allocation fails.
+void vk_mem_wb_require(uint64_t fence) { wb_need_raise(fence); }

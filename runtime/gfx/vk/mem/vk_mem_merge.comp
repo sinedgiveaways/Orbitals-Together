@@ -1,0 +1,24 @@
+#version 450
+// One workgroup per 4 KiB page. Mirrored pages and both snapshots use
+// aligned, non-overlapping ranges. Only dispatch ranges with one pending
+// write-back. For overlapping bases the host must wait for completion.
+layout(local_size_x=128) in;
+layout(set=0,binding=0,std430) readonly buffer Base { uint base[]; };
+layout(set=0,binding=1,std430) readonly buffer Guest { uint guest[]; };
+layout(set=0,binding=2,std430) buffer Mirror { uint mirror[]; };
+void main() {
+    uint count = min(uint(base.length()), min(uint(guest.length()), uint(mirror.length())));
+    uint stop = min(count, (gl_WorkGroupID.x + 1u) * 1024u);
+    for (uint i = gl_WorkGroupID.x * 1024u + gl_LocalInvocationID.x; i < stop; i += 128u) {
+        uint b = base[i], g = guest[i];
+        if (b == g) continue;
+        uint m = mirror[i];
+        // Spread the high bit of each unchanged byte into a full byte mask.
+        // Adding at most 127 + 127 never carries into the next byte.
+        uint d = m ^ b;
+        uint hi = ~(((d & 0x7f7f7f7fu) + 0x7f7f7f7fu) | d) & 0x80808080u;
+        uint mask = (hi >> 7u) * 255u;
+        uint updated = (m & ~mask) | (g & mask);
+        if (updated != m) mirror[i] = updated;
+    }
+}

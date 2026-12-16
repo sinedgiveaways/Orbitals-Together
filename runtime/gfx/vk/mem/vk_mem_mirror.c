@@ -286,7 +286,214 @@ void mirror_retire(void *arg) {
 
 // vk_mem_shutdown, pool_lock held, after the indexed pools went: mirrors went with their pools; finalized pools whose
 // callback never ran go now.
+// WB_GPU: pin the producer until both its CPU merge and the consuming part have finished.
+// Only published batches are searchable. A pending stamp without a unique live base uses wait.
+typedef struct {
+    uint64_t guest, len;
+    VkBuffer b;
+    VmaAllocation a;
+    const uint8_t *map;
+    uint8_t ok;
+    VkBuffer mirror;
+} WmJob;
+typedef struct WmFree {
+    int n;
+    WmJob *j;
+    uint64_t fence;
+    struct WmFree *next;
+    int refs;
+} WmFree;
+static PlatMutex gpu_lock = PLAT_MUTEX_INIT;
+static WmFree *writers;
+static int gpu_mode = -1;
+static VkDescriptorSetLayout gpu_set;
+static VkPipelineLayout gpu_layout;
+static VkPipeline gpu_pipe;
+
+typedef struct {
+    PoolRec *r;
+    uint64_t off;
+    WmFree *owner;
+    WmJob *job;
+} GPage;
+static GPage *pages;
+static int npages, cpages;
+static volatile int64_t gpu_fallback, gpu_merged;
+
+static void wm_drop(WmFree *f, int unlink) {
+    plat_mutex_lock(&gpu_lock);
+    if (unlink) {
+        WmFree **p = &writers;
+        while (*p && *p != f) p = &(*p)->next;
+        if (*p) *p = f->next;
+    }
+    int last = !--f->refs;
+    plat_mutex_unlock(&gpu_lock);
+    if (!last) return;
+    for (int i = 0; i < f->n; i++) vmaDestroyBuffer(vk_ctx()->vma, f->j[i].b, f->j[i].a);
+    free(f->j);
+    free(f);
+}
+
+static void gpu_reset(VkCtx *c) {
+    if (gpu_pipe) vkDestroyPipeline(c->device, gpu_pipe, NULL);
+    if (gpu_layout) vkDestroyPipelineLayout(c->device, gpu_layout, NULL);
+    if (gpu_set) vkDestroyDescriptorSetLayout(c->device, gpu_set, NULL);
+    gpu_pipe = VK_NULL_HANDLE;
+    gpu_layout = VK_NULL_HANDLE;
+    gpu_set = VK_NULL_HANDLE;
+}
+
+static int gpu_init(VkCtx *c) {
+    if (gpu_pipe) return 1;
+    static const uint32_t code[] = {
+#include "vk_mem_merge.inc"
+    };
+    VkDescriptorSetLayoutBinding bindings[3];
+    for (unsigned i = 0; i < 3; i++)
+        bindings[i] = (VkDescriptorSetLayoutBinding){i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL};
+    VkDescriptorSetLayoutCreateInfo ds = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+                                           .bindingCount = 3, .pBindings = bindings};
+    VkPipelineLayoutCreateInfo pl = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                                      .setLayoutCount = 1, .pSetLayouts = &gpu_set};
+    VkShaderModuleCreateInfo sm = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                                    .codeSize = sizeof code, .pCode = code};
+    VkShaderModule mod = VK_NULL_HANDLE;
+    if (vkCreateDescriptorSetLayout(c->device, &ds, NULL, &gpu_set) != VK_SUCCESS ||
+        vkCreatePipelineLayout(c->device, &pl, NULL, &gpu_layout) != VK_SUCCESS ||
+        vkCreateShaderModule(c->device, &sm, NULL, &mod) != VK_SUCCESS) {
+        gpu_reset(c);
+        return 0;
+    }
+    VkComputePipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .layout = gpu_layout,
+        .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT,
+                  .module = mod, .pName = "main"}};
+    VkResult res = vkCreateComputePipelines(c->device, VK_NULL_HANDLE, 1, &ci, NULL, &gpu_pipe);
+    vkDestroyShaderModule(c->device, mod, NULL);
+    if (res != VK_SUCCESS) gpu_reset(c);
+    return res == VK_SUCCESS;
+}
+
+// Called under use_lock. Explicit flushes keep their original ordering.
+static int gpu_hold(PoolRec *r, uint64_t x, uint64_t wf) {
+    if (x + 4096 > r->import_hi || (x & 4095) || npages >= 16384 ||
+        __atomic_load_n(&r->fl_hi, __ATOMIC_ACQUIRE)) return 0;
+    WmFree *owner = NULL;
+    WmJob *job = NULL;
+    plat_mutex_lock(&gpu_lock);
+    for (WmFree *f = writers; f; f = f->next)
+        for (int i = 0; i < f->n; i++) {
+            WmJob *j = &f->j[i];
+            if (!j->ok || j->guest >= x + 4096 || j->guest + j->len <= x) continue;
+            if (job || f->fence != wf || j->mirror != r->mbuf) {
+                plat_mutex_unlock(&gpu_lock);
+                return 0;
+            }
+            owner = f;
+            job = j;
+        }
+    if (owner) owner->refs++;
+    plat_mutex_unlock(&gpu_lock);
+    if (!owner) return 0;
+    if (npages == cpages) vk_mem_grow((void **)&pages, &cpages, sizeof *pages);
+    pages[npages++] = (GPage){r, x - r->import_lo, owner, job};
+    return 1;
+}
+
+typedef struct {
+    VkDescriptorPool pool;
+    VkBuffer scratch;
+    VmaAllocation alloc;
+    int n;
+    WmFree *held[];
+} GPart;
+
+static void gpu_done(void *arg) {
+    GPart *p = arg;
+    VkCtx *c = vk_ctx();
+    for (int i = 0; i < p->n; i++) wm_drop(p->held[i], 0);
+    if (p->pool) vkDestroyDescriptorPool(c->device, p->pool, NULL);
+    if (p->scratch) vmaDestroyBuffer(c->vma, p->scratch, p->alloc);
+    free(p);
+}
+
+static void gpu_copy(VkCommandBuffer cb, VkBuffer src, VkBuffer dst, uint64_t a, uint64_t b, uint64_t n) {
+    VkBufferCopy cp = {a, b, n};
+    vkCmdCopyBuffer(cb, src, dst, 1, &cp);
+}
+
+static void gpu_record(VkCommandBuffer cb, uint64_t fence) {
+    VkCtx *c = vk_ctx();
+    uint64_t span = (uint64_t)npages * 4096;
+    VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = 3 * span,
+        .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+    VkDescriptorPoolSize size = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3};
+    VkDescriptorPoolCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 1,
+                                     .poolSizeCount = 1, .pPoolSizes = &size};
+    VkDescriptorSetAllocateInfo si = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+                                       .descriptorSetCount = 1, .pSetLayouts = &gpu_set};
+    VkDescriptorSet set;
+    GPart *p = calloc(1, sizeof *p + sizeof *p->held * (size_t)npages);
+    if (!p || !gpu_init(c) || vmaCreateBuffer(c->vma, &bi, &ai, &p->scratch, &p->alloc, NULL) != VK_SUCCESS ||
+        vkCreateDescriptorPool(c->device, &pi, NULL, &p->pool) != VK_SUCCESS) goto fallback;
+    si.descriptorPool = p->pool;
+    if (vkAllocateDescriptorSets(c->device, &si, &set) != VK_SUCCESS) goto fallback;
+    for (unsigned i = 0; i < 3; i++) {
+        VkDescriptorBufferInfo b = {p->scratch, i * span, span};
+        VkWriteDescriptorSet w = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = i,
+            .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &b};
+        vkUpdateDescriptorSets(c->device, 1, &w, 0, NULL);
+    }
+    // Outside the write-back B=M so the ordinary upload wins. Freeze G and M before overlaying the real base.
+    for (int i = 0; i < npages; i++) {
+        GPage *g = pages + i;
+        uint64_t d = (uint64_t)i * 4096;
+        gpu_copy(cb, g->r->mbuf, p->scratch, g->off, d, 4096);
+        gpu_copy(cb, g->r->buf, p->scratch, g->off, span + d, 4096);
+        gpu_copy(cb, g->r->mbuf, p->scratch, g->off, 2 * span + d, 4096);
+        p->held[p->n++] = g->owner;
+    }
+    mbarrier(cb, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+             VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    for (int i = 0; i < npages; i++) {
+        GPage *g = pages + i;
+        WmJob *j = g->job;
+        uint64_t x = g->r->import_lo + g->off;
+        uint64_t a = x > j->guest ? x : j->guest;
+        uint64_t b = x + 4096 < j->guest + j->len ? x + 4096 : j->guest + j->len;
+        gpu_copy(cb, j->b, p->scratch, a - j->guest, (uint64_t)i * 4096 + (a - x), b - a);
+    }
+    mbarrier(cb, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, gpu_pipe);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, gpu_layout, 0, 1, &set, 0, NULL);
+    vkCmdDispatch(cb, (uint32_t)npages, 1, 1);
+    mbarrier(cb, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_COPY_BIT,
+             VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
+             VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    for (int i = 0; i < npages; i++)
+        gpu_copy(cb, p->scratch, pages[i].r->mbuf, 2 * span + (uint64_t)i * 4096, pages[i].off, 4096);
+    vk_completion_add(fence, gpu_done, p);
+    plat_add64(&gpu_merged, npages);
+    mrep.upload_bytes += span;
+    mrep.upload_copies += (uint64_t)npages;
+    npages = 0;
+    return;
+fallback:
+    if (p) gpu_done(p);
+    for (int i = 0; i < npages; i++) {
+        GPage *g = pages + i;
+        vk_mem_wb_require(g->owner->fence);
+        range_add(&pend, &npend, &cpend, g->r, g->off, 4096);
+        wm_drop(g->owner, 0);
+    }
+    rt_log("mem: WB_GPU allocation failed, waiting on %d pages", npages);
+    npages = 0;
+}
+
 void mirror_reset(VkCtx *c) {
+    gpu_reset(c);
     nm = npend = nwbl = 0;
     plat_mutex_lock(&mdef_lock);
     nmdef = 0;
@@ -388,6 +595,8 @@ static void mirror_sync(PoolRec *r) {
     uint32_t since = r->mgen;
     uint64_t fence = vk_exec_recording_fence();
     int wait = wb_mirror_wait();
+    if (gpu_mode < 0) gpu_mode = rt_knob("WB_GPU", "0");
+    int merge_gpu = wait && RT_KNOB_ON(gpu_mode);
     if (__atomic_load_n(&nmdef, __ATOMIC_RELAXED)) {   // pages held back whose write-back has run since
         uint64_t done = vk_sync_fence_done();
         plat_mutex_lock(&mdef_lock);
@@ -419,7 +628,12 @@ static void mirror_sync(PoolRec *r) {
                     mrep.gpu_kept_bytes += 1ull << GEN_PAGE_SHIFT;
                     continue;
                 }
-                uint64_t wf = wait ? 0 : vk_mem_wb_mirror_pending(x, fence);
+                uint64_t wf = wait && !merge_gpu ? 0 : vk_mem_wb_mirror_pending(x, fence);
+                if (merge_gpu && wf) {
+                    if (gpu_hold(r, x, wf)) continue;
+                    plat_inc64(&gpu_fallback);
+                    wf = 0;
+                }
                 if (wf) {   // its merged write-back first: held back until it has run
                     plat_mutex_lock(&mdef_lock);
                     int i = 0;
@@ -456,6 +670,14 @@ static void mirror_sync(PoolRec *r) {
         plat_mutex_unlock(&flush_lock);
         a = a > lo ? a & ~0xfffull : lo;
         b = b < hi ? (b + 0xfff) & ~0xfffull : hi;
+        // A flush racing the scan must never upload over a scheduled merge.
+        for (int i = npages - 1; i >= 0 && pages[i].r == r; i--) {
+            uint64_t x = lo + pages[i].off;
+            if (x < b && x + 4096 > a) {
+                wm_drop(pages[i].owner, 0);
+                pages[i] = pages[--npages];
+            }
+        }
         if (a < b) range_add(&pend, &npend, &cpend, r, a - lo, b - a), vk_mem_wb_mirror_upload(a, b - a, vk_exec_recording_fence());
     }
     mrep.syncs++;
@@ -549,7 +771,7 @@ void vk_mem_gpu_wrote_merged(const VkMemSpan *sp, uint64_t size) {
             return;
         }
     VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = wm_stage(hi - lo) + (hi - lo),
-                             .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+                             .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT};
     VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
                                   .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT};
     VmaAllocationInfo info;
@@ -569,8 +791,7 @@ void vk_mem_gpu_wrote_merged(const VkMemSpan *sp, uint64_t size) {
     vk_mem_wb_mirror_mark(r->import_lo + lo, hi - lo, vk_exec_recording_fence());   // ORBITALS_WB_ORDER
 }
 
-typedef struct { uint64_t guest, len; VkBuffer b; VmaAllocation a; const uint8_t *map; uint8_t ok; } WmJob;
-typedef struct { int n; WmJob *j; uint64_t fence; } WmFree;
+
 
 // The guest pages the merges write, each with its bytes from just before the first write (vk_mem_host_wb_end_check):
 // a hash of page addresses into snapshots.
@@ -647,7 +868,7 @@ static void wm_done(void *arg) {   // completion thread: the submission's copies
     wm_lock_ns = wm_drain_ns = 0;
     uint64_t t0 = wm_timing ? qpc() : 0;
     uint64_t cpu0 = wm_timing ? plat_self_cpu_ns() : 0;
-    VmaAllocator vma = vk_ctx()->vma;
+
     uint64_t copied = 0;
     // the copies below are GPU writes for the mirror's sync, not the CPU's (vk_mem_gen.c vk_mem_host_wb_begin); a CPU
     // write that comes during them is told apart page by page (wm_before, wm_cpu_changed)
@@ -670,7 +891,7 @@ static void wm_done(void *arg) {   // completion thread: the submission's copies
     uint64_t cpu = vk_mem_host_wb_end_check(lo, hi, nr, wm_cpu_changed, &ctx);
     uint64_t t3 = wm_timing ? qpc() : 0;
     if (cpu) plat_add64(&wm_cpu_pages, (int64_t)cpu);
-    for (int i = 0; i < f->n; i++) vmaDestroyBuffer(vma, f->j[i].b, f->j[i].a);
+
     for (uint32_t i = 0; i < ctx.cap; i++) free(ctx.pg[i].snap);
     free(ctx.pg);
     free(lo), free(hi);
@@ -684,7 +905,7 @@ static void wm_done(void *arg) {   // completion thread: the submission's copies
                (unsigned long long)wm_lock_ns, (unsigned long long)wm_drain_ns,
                (unsigned long long)(plat_self_cpu_ns() - cpu0));
     }
-    free(f->j), free(f);
+    wm_drop(f, 1);
 }
 
 // vk_mem_mirror_end: each range's mirror bytes after the submission's last write into the second half of its staging
@@ -705,7 +926,7 @@ static int merge_record(VkCommandBuffer cb, uint64_t fence) {
         const WbMerge *m = &wbm[i];
         uint64_t len = m->hi - m->lo;
         WmJob *j = &f->j[f->n++];
-        *j = (WmJob){m->guest, len, m->buf, m->alloc, m->map, 0};
+        *j = (WmJob){m->guest, len, m->buf, m->alloc, m->map, 0, m->r->mbuf};
         // a pool whose mirror went since, or a range never based, is skipped and said
         if (m->r->mstate != MS_ON || !m->r->mbuf || m->hi > m->r->import_hi - m->r->import_lo || (!m->based && !nunbased)) {
             if (plat_inc32(&odd) <= 8)
@@ -730,6 +951,11 @@ static int merge_record(VkCommandBuffer cb, uint64_t fence) {
     else nwbm = 0;
     plat_mutex_unlock(&use_lock);
     f->fence = fence;
+    f->refs = 1;
+    plat_mutex_lock(&gpu_lock);
+    f->next = writers;
+    writers = f;
+    plat_mutex_unlock(&gpu_lock);
     vk_completion_add(fence, wm_done, f);
     return rec;
 }
@@ -797,10 +1023,10 @@ void vk_mem_mirror_begin(void) {
     mrep.presnap_t += qpc() - t0;
 }
 
-int vk_mem_mirror_pending(void) { return npend + nunbased; }
+int vk_mem_mirror_pending(void) { return npend + nunbased + npages; }
 
 void vk_mem_mirror_prologue(VkCommandBuffer cb, uint64_t fence) {
-    if (!npend && !nunbased) return;
+    if (!npend && !nunbased && !npages) return;
     // A shadowed pool's mirror is copied from its shadow, which holds the writes stamped up to its sgen only. A pool
     // already synced for this submission (by the early thread or an earlier part) is not synced again, so the shadow
     // keeps the bytes of that sync, but the mirror sync's query stamps the writes made since and listed them, and its
@@ -810,6 +1036,10 @@ void vk_mem_mirror_prologue(VkCommandBuffer cb, uint64_t fence) {
     // a pool left untouched (g61d, g61h, 13/11/2026). Capped here, those pages go again at the next mirror sync, once
     // the shadow has them.
     gen_lock_x();
+    for (int i = 0; i < npages; i++) {
+        PoolRec *r = pages[i].r;
+        if (r->smap && r->mgen > r->sgen) r->mgen = r->sgen;
+    }
     for (int i = 0; i < npend; i++) {
         PoolRec *r = pend[i].r;
         if (r->smap && r->mgen > r->sgen) r->mgen = r->sgen;
@@ -819,6 +1049,7 @@ void vk_mem_mirror_prologue(VkCommandBuffer cb, uint64_t fence) {
     uint32_t crumb = vk_crumb_op(cb, "mirror copies at the submission's start", (uint32_t)npend, 0);
     mbarrier(cb, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT,
              VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    if (npages) gpu_record(cb, fence);
     if (npend) copy_ranges(cb, pend, npend, 1, &mrep.upload_bytes, &mrep.upload_copies);
     if (race_diag > 0) race_record(cb, fence);   // ORBITALS_MIRROR_RACE: the bytes these copies took
     // The merge bases: the mirror once this part's copies are in, before the part runs. A range based by an earlier part
@@ -985,6 +1216,8 @@ int vk_mem_mirror_end(VkCommandBuffer cb, uint64_t fence) {
 void mirror_log(uint64_t frame) {
     static uint64_t last;
     ww_log(frame);
+    if (gpu_mode > 0) rt_log("mem: WB_GPU cumulative merged %lld wait %lld",
+                              (long long)gpu_merged, (long long)gpu_fallback);
     if (!vk_mirror_on) return;
     plat_mutex_lock(&mirror_stat_lock);
     MirrorAcc a = macc;

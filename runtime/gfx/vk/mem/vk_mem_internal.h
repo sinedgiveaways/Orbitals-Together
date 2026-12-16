@@ -249,3 +249,5 @@ void vk_uptime_call(int slot, void *at);
 void vk_uptime_end(VkCommandBuffer cb, int slot);
 void vk_uptime_done(int slot, uint64_t seq, uint64_t stg, uint64_t texels, uint32_t calls);
 void upload_shutdown(VkCtx *c);
+
+void vk_mem_wb_require(uint64_t fence);

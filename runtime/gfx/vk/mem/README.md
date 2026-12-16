@@ -34,3 +34,5 @@ mixed SSE2 vector. Full changed vectors still use a vector store. Unchanged byte
 in guest memory are never overwritten. Leave WB_SIMD off for comparison with the
 scalar default. CPU-wins, conflict tracking and write-back census keep their original
 merge path. The expected-page check uses the existing private snapshot vector code.
+
+With WB_MIRROR=wait, WB_GPU=ab compares ordinary waits with a prologue compute merge for a single pending writer. vk_mem_merge.comp is the source of vk_mem_merge.inc (Vulkan 1.1 SPIR-V). A completion reference keeps the producer alive. Multiple writers use the normal wait.
