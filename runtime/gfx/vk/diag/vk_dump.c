@@ -709,6 +709,15 @@ void vk_dump_draw(VkExec *ex, const VkPipeState *s, VkPipeline p, const VkPipeIn
        (int)s->raster_discard, ex->vp[0][0], ex->vp[0][1], ex->vp[0][2], ex->vp[0][3], ex->vp[0][4], ex->vp[0][5],
        ex->depth_range[0], ex->depth_range[1], ex->scissor.x, ex->scissor.y, ex->scissor.w, ex->scissor.h,
        ex->has_scissor, ex->pass_samples);
+    // The rest of the state that decides which fragments of a draw survive. Chapter 6's light volumes drawn with the
+    // depth test on reached the fragment shader 0 times in 10 of 10 passes, the camera-inside ones on every pixel
+    // (m9 dump-1/2 stats.txt, 16/12/2026): the depth bounds, stencil and culling of those draws say which test kills them.
+    sp(&b, "    raster: cull %u front %s; stencil %d func %u/%u ops f %u/%u/%u b %u/%u/%u ref %#x/%#x mask %#x/%#x; "
+           "depth bounds %d %.9g-%.9g\n",
+       (unsigned)s->poly.cull, s->poly.front == NVN_FRONT_FACE_CW ? "cw" : "ccw", (int)s->ds.st, (unsigned)s->ds.sf_f,
+       (unsigned)s->ds.sf_b, (unsigned)s->ds.fail_f, (unsigned)s->ds.zfail_f, (unsigned)s->ds.zpass_f,
+       (unsigned)s->ds.fail_b, (unsigned)s->ds.zfail_b, (unsigned)s->ds.zpass_b, ex->st_ref[0], ex->st_ref[1],
+       ex->st_vmask[0], ex->st_vmask[1], (int)s->depth_bounds_on, s->depth_bounds[0], s->depth_bounds[1]);
     for (int k = 0; k < 32; k++) {   // the vertex input: attributes with a format, their streams and buffers
         uint32_t w = ex->pipe.vattr[k];
         va_st a;
