@@ -5,6 +5,7 @@
 #include "cfg.h"
 #include "nvn_api.h"
 #include "vk_exec.h"
+#include "platform/platform.h"
 
 // ---------------------------------------------------------------- ORBITALS_IND_READ (diagnosis, default 0)
 // The arguments indirect draws really used, as the GPU had them: at the end of each pass (nothing writes them inside
@@ -77,6 +78,49 @@ static int nwant;
 static IndDraw *cur;   // replay thread: the draws of the open pass
 static int ncur, ccur;
 static uint32_t bytes;
+
+// ---- the writers of an indbad draw's arguments (ORBITALS_IND_READ with a VS list)
+// #25 (RX 6650 XT, 16/12/2026): at a split-screen death the draw of vs b0bfec4a had instanceCount and firstInstance
+// both 0xffffffff, written by the GPU in its own submission (indbad: line), and the GPU lost the device drawing them.
+// The indbad line named the submission, not the program. Every writable binding a dispatch or draw records (storage
+// buffers and storage texel buffers, vk_cswatch_bindnote) and every copy, clear or counter write (note_gpu_write) goes
+// into a lossy ring with its submission and program key; an indbad line then lists the ring's entries over the
+// arguments from its submission and the one before as "indw:" lines, newest first.
+#define IW_N 16384
+#define IW_LOG 24
+static struct { uint64_t addr, size, fence, frame; uint8_t key[8]; uint8_t kind; } iw[IW_N];
+static uint64_t iw_n;
+static PlatMutex iw_lock = PLAT_MUTEX_INIT;   // recording threads (ORBITALS_REPLAY_PAR) and the completion thread
+
+void vk_ind_writer_note(uint64_t addr, uint64_t size, const uint8_t *key, int kind) {
+    if (!vk_mem_noted_on || !size) return;
+    plat_mutex_lock(&iw_lock);
+    uint64_t i = iw_n++ % IW_N;
+    iw[i].addr = addr, iw[i].size = size, iw[i].fence = vk_exec_recording_fence(), iw[i].frame = vk_exec_presented;
+    iw[i].kind = (uint8_t)kind;
+    if (key) memcpy(iw[i].key, key, 8);
+    else memset(iw[i].key, 0, 8);
+    plat_mutex_unlock(&iw_lock);
+}
+
+static void writers_log(uint64_t ga, uint64_t fence) {
+    static const char *const kind[] = {"cs texel", "cs ssbo", "gfx texel", "gfx ssbo", "copy, clear or counter"};
+    int n = 0;
+    plat_mutex_lock(&iw_lock);
+    uint64_t from = iw_n > IW_N ? iw_n - IW_N : 0;
+    for (uint64_t i = iw_n; i-- > from && n < IW_LOG;) {
+        const typeof(iw[0]) *e = &iw[i % IW_N];
+        if (e->fence > fence || e->fence + 1 < fence || e->addr >= ga + 20 || e->addr + e->size <= ga) continue;
+        rt_log("indw: submission %llu frame %llu: %s %02x%02x%02x%02x%02x%02x%02x%02x writes [%#llx, %#llx)",
+               (unsigned long long)e->fence, (unsigned long long)e->frame, kind[e->kind < 5 ? e->kind : 4], e->key[0],
+               e->key[1], e->key[2], e->key[3], e->key[4], e->key[5], e->key[6], e->key[7], (unsigned long long)e->addr,
+               (unsigned long long)(e->addr + e->size));
+        n++;
+    }
+    plat_mutex_unlock(&iw_lock);
+    if (!n) rt_log("indw: no dispatch, draw, copy or clear over %#llx noted in submissions %llu-%llu (ring of %d)",
+                   (unsigned long long)ga, (unsigned long long)(fence ? fence - 1 : 0), (unsigned long long)fence, IW_N);
+}
 
 static int enabled(uint32_t vs) {
     if (on < 0) {
@@ -284,6 +328,7 @@ static void pass_done(void *arg) {   // completion thread
                        (unsigned long long)d->frec, (unsigned long long)d->wrec,
                        (unsigned long long)vk_mem_gpu_noted(d->ga + 4), (unsigned long long)vk_mem_gpu_last_fence(d->ga),
                        (unsigned long long)vk_sync_fence_done());
+                writers_log(d->ga, d->frec);
                 vk_mem_watch_add(d->ga & ~0xfull, (d->ga & ~0xfull) + 0x40);
                 vk_cswatch_flush(p->frame);
             }

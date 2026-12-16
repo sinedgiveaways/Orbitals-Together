@@ -175,6 +175,8 @@ void vk_ind_read_note(VkBuffer buf, VkDeviceSize off, uint32_t stride, uint32_t 
                                                                                                     // not host-backed
 void vk_ind_read_pass_end(VkExec *ex);
 void vk_ind_note_pass(void);   // the open pass records an indirect draw (ORBITALS_IND_BARRIER)
+// a writable binding (kind as vk_cswatch_bindnote; 4: a copy, clear or counter), for indbad's indw: lines
+void vk_ind_writer_note(uint64_t addr, uint64_t size, const uint8_t *key, int kind);
 extern uint64_t vk_exec_presented;   // the last frame vk_exec_frame_log saw (traces that name a frame)
 extern int vk_cond_trace;            // ORBITALS_COND_TRACE lines left (vk_exec_xfer.c); -1 before the first condition
 
