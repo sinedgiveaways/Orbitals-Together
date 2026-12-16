@@ -883,7 +883,7 @@ static void wm_done(void *arg) {   // completion thread: the submission's copies
     for (int i = 0; i < f->n; i++) {
         WmJob *j = &f->j[i];
         if (j->ok) {
-            vmaInvalidateAllocation(vma, j->a, 0, VK_WHOLE_SIZE);
+            vmaInvalidateAllocation(vk_ctx()->vma, j->a, 0, VK_WHOLE_SIZE);
             copied += merge_back(j->guest, j->len, j->map + wm_stage(j->len), j->map, NULL, wm_before, &ctx);
         }
     }

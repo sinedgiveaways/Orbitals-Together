@@ -161,6 +161,8 @@ static VkImageMemoryBarrier2 layout_barrier(VkImage img, VkImageAspectFlags aspe
 // ORBITALS_PASS_NOBARRIER (default 0; "ab": in the B blocks): no memory barrier before a pass. A measurement only, of what
 // that barrier costs the GPU (~137 passes a race frame, rt-y2); without it passes may read stale results.
 static int pass_nobarrier = -1;
+static int skip_mode = -1, skip_work;
+static uint64_t skip_from;
 int pt_on = -1;   // ORBITALS_PASS_TIMING (vk_passtime.c)
 _Thread_local ExecDC DC;   // ORBITALS_DEPTH_CLEAR_ALL (vk_exec_clear.c dc_layered); per recording thread
 uint64_t dc_cnt[4];
@@ -548,6 +550,9 @@ static void queue_switch(VkExec *ex, uint64_t id) {
 int vk_exec_op(VkExec *ex, const op_hdr *h) {
     const void *a = nvn_op_payload(h);
     x_pos++;
+    // Diagnostic only. Keep state, clears, transfers and synchronization alive in both phases.
+    if (skip_work && (h->op == OP_DRAW || h->op == OP_DRAW_IDX || h->op == OP_DRAW_IDX_IND ||
+                      h->op == OP_DRAW_MESH || h->op == OP_DISPATCH || h->op == OP_DISPATCH_IND)) return 0;
     int ptm = pt_on > 0 && !ex->in_pass;   // ORBITALS_PASS_TIMING: the op's GPU time, outside passes
     if (ptm) vk_pt_mark(ex->cb, 1u << 30 | h->op);
     int drew = 0;
@@ -754,6 +759,17 @@ int vk_exec_record(VkCommandBuffer cb, const uint64_t *handles, int n, uint64_t 
     if (n && rec_diff_on > 0) rec_diff_begin();
     if (n) ru_submission(ex);
     if (n) vk_mem_mirror_begin(), vk_usnap_begin(handles, n, fence);
+    if (skip_mode < 0) {
+        skip_mode = rt_knob("SKIP_DRAWS", "0");
+        const char *from = cfg_get("ORBITALS_SKIP_DRAWS_FROM");
+        if (from) skip_from = strtoull(from, NULL, 10);
+    }
+    if (skip_mode) {
+        uint64_t frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
+        int skip = frame >= skip_from && RT_KNOB_ON(skip_mode);
+        if (skip_work != skip) rt_log("vk: skip-draw and dispatch %d at frame %llu", skip, (unsigned long long)frame);
+        skip_work = skip;
+    }
     if (pt_on < 0) pt_on = vk_pt_on();
     if (pt_on > 0 && n) vk_pt_submit_begin(ex->cb);
     if (op_timing > 0) op_tsc[OPX_BEGIN] += plat_cycles() - b0, op_cnt[OPX_BEGIN]++;
