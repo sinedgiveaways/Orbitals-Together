@@ -76,6 +76,13 @@ sur la branche voulue et lui donner cette consigne :
     programmes dont la poignée de texture passe par un ULOP3 gardé (refusés jusqu'au 25/11). Hypothèses à vérifier
     sur leur GLSL : `precise` sur tous les registres, boucles `do … while (g && ++loops < LOOP_CAP)`, branches de
     choix de texture (Alternatives), `subgroupShuffle`. GLSL demandé au mainteneur (`spirv\` du jeu, release privée).
+    **Validation hors jeu de #139 par Codex** : les cinq programmes du commentaire passent de la forme à drapeaux
+    à l'indice, compilent avec glslc et passent `spirv-val` Vulkan 1.3. Les cinq tests `test_flow_flags.py` passent.
+    La clé de `d64e1b92` correspond directement au SPIR-V de base. Les quatre autres clés mesurées sont des
+    variantes à images entières créées par le runtime (`gfx_shader.c`). La validation portait sur leur SPIR-V
+    de base. Mesurer d'abord `3db7574f/d64e1b92` au menu sur la 5070 Ti, à rendu identique. Vérifier ensuite une
+    scène et le cas AMD #25.
+    [PR #139](https://github.com/sinedgiveaways/Orbitals-Together/pull/139).
   - **Chapitre 6, tache sombre de la vue de droite, toujours là avec `WB_MIRROR=wait`** (mainteneur, RTX 4080,
     session `20261216-132145`, asset 890391858) : un quadrilatère sombre à bords droits sur la paroi de glace
     derrière la rambarde et au sol, qui apparaît ou disparaît selon l'angle de la caméra (captures 1 et 5 : tache ;
