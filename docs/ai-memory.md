@@ -109,6 +109,10 @@ sur la branche voulue et lui donner cette consigne :
     durée non précisée, pas de diag). Encourageant mais pas une preuve : le bug est intermittent et une session
     du 16/12 sans correction n'avait rien montré non plus. À confirmer sur plusieurs sessions et aux chapitres 2,
     8 et 12.
+    **Chapitre 2, 16/12 19:58 (`20261216-195830`)** : traînées encore là, mais avec le paquet de #139 (`1a00149`,
+    sur `main`) : `WB_MIRROR` à `after` et `WB_UNSIZED` à `vram` dans le journal, donc sans `wait` ni #138.
+    Attendu, ne dit rien sur #138. Paquet combiné #132 + #138 + #139 : branche `test/combined-0620`, run
+    49879968958 ; à tester aux chapitres 2, 6, 8 et 12.
   - **Un seul bug visuel, selon le mainteneur (14/12) ; absent en `memory = import`** : les traînées du chapitre 8 (vue du canonnier), le ciel
     orange par moments et la tache claire au plafond du chapitre 12 sont la même chose. Le traiter comme un seul
     problème et ne plus chercher trois causes. Indices déjà réunis : tous dans des effets ou un éclairage calculés par
