@@ -79,6 +79,10 @@ sur la branche voulue et lui donner cette consigne :
     et les efface : intermittent selon ce que le CPU écrit. L'échec de `merge` du 17/11 (perte du périphérique) venait
     de la fusion dans un compute shader, supprimée depuis. Test : jeu normal au chapitre 6 sans variable ; si la tache
     revient, la piste est fausse. Coût à mesurer sur le 4790K avec `ORBITALS_WB_UNSIZED=ab`.
+    **Premier retour (17/12, mainteneur, RTX 4080, build 49842433239)** : « aucun problème » (ni tache ni plantage,
+    durée non précisée, pas de diag). Encourageant mais pas une preuve : le bug est intermittent et une session
+    du 16/12 sans correction n'avait rien montré non plus. À confirmer sur plusieurs sessions et aux chapitres 2,
+    8 et 12.
   - **Un seul bug visuel, selon le mainteneur (14/12) ; absent en `memory = import`** : les traînées du chapitre 8 (vue du canonnier), le ciel
     orange par moments et la tache claire au plafond du chapitre 12 sont la même chose. Le traiter comme un seul
     problème et ne plus chercher trois causes. Indices déjà réunis : tous dans des effets ou un éclairage calculés par
