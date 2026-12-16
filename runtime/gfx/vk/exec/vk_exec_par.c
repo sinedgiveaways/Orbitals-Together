@@ -368,6 +368,7 @@ static void chunk_record(int k, int t, int again) {
     if (P.sample) c->ready_ns = plat_now_ns();
 }
 
+static int early_mode, early_send;
 static void send_ready(int wait);
 
 // A thread late from the previous job takes nothing of the next one: its generation no longer matches.
@@ -400,6 +401,8 @@ static void worker_main(void *arg) {
 
 static void setup(void) {
     P.mode = rt_knob("REPLAY_PAR", "0");
+    early_mode = rt_knob("PAR_EARLY", "0");
+    if (early_mode) rt_log("vk: ordered immediate chunk submission (ORBITALS_PAR_EARLY mode %d)", early_mode);
     P.keep_mode = rt_knob("PAR_KEEP_RT", "0");
     if (P.keep_mode) rt_log("vk: adjacent target test (ORBITALS_PAR_KEEP_RT mode %d)", P.keep_mode);
     P.fine = rt_knob("PAR_FINE", "0");
@@ -487,6 +490,7 @@ static void send_ready(int wait) {
             for (int i = 0; i < c->done.n; i++) vk_completion_add(c->done.e[i].fence, c->done.e[i].fn, c->done.e[i].arg);
             if (c->drops && k < P.nch - 1) P.drops_early += c->drops;
             P.sent = k + 1;
+            if (early_send) break;   // one queue submission per chunk, strictly in plan order
         }
         if (P.sent == from) return;
         VkCommandBuffer cbs[MAX_CHUNKS];
@@ -525,6 +529,10 @@ int vk_exec_par(VkExec *ex, const uint64_t *handles, int n, int diag) {
     if (!plan(ex, handles, n, target)) return 0;
     if (P.nch < 2) return P.n_serial[WHY_FEW]++, 0;
     uint64_t t1 = kern_now_ns();
+    // Only the replay thread owns the queue hand-off and command-pool 0. Keep it
+    // available to consume each ordered ready notification instead of recording
+    // behind it. Without workers, it must still produce its own chunks.
+    early_send = P.threads > 0 && !P.reverse && !P.norder && RT_KNOB_ON(early_mode);
     P.keep = P.keep_mode && RT_KNOB_ON(P.keep_mode) && !vk_dump_armed;
     P.sample = P.trace_parts && ex->fence % 13 == 0;
     P.handles = handles, P.n = n, P.fence = ex->fence, P.ex = ex, P.sent = 0, P.t_job = t1;
@@ -534,7 +542,7 @@ int vk_exec_par(VkExec *ex, const uint64_t *handles, int n, int diag) {
     __atomic_store_n(&P.next, (uint64_t)gen << 32, __ATOMIC_RELEASE);
     plat_cond_broadcast(&P.work);
     plat_mutex_unlock(&P.lock);
-    take_chunks(0, gen);
+    if (!early_send) take_chunks(0, gen);
     send_ready(1);
     uint64_t t2 = kern_now_ns();
     if (P.sample) {
