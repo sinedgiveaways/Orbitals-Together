@@ -25,7 +25,9 @@ jobs:
   windows:
     if: github.repository != 'sinedgiveaways/pmocer-latibro'
     runs-on: ubuntu-latest
-    container: archlinux:latest
+    # The official Arch image from AWS's public mirror of Docker Hub's library: Docker Hub refused the runners' pulls
+    # on 16/12/2026 ("authentication required", run 49897232496, twice), and this mirror takes no credentials.
+    container: public.ecr.aws/docker/library/archlinux:latest
     steps:
       - name: Tools
         run: pacman -Syu --noconfirm --needed git ccache ninja cmake binutils uv python curl github-cli
