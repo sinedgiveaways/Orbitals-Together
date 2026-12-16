@@ -41,6 +41,14 @@ sur la branche voulue et lui donner cette consigne :
     `instanceCount = firstInstance = 0xffffffff` à la mort (4,3 milliards d'instances, perte du périphérique).**
     Build `indw:` (#134, run 49758431109) envoyé à Samro le 16/12 : les lignes `indw:` après `indbad:` nommeront le
     compute qui écrit ces arguments. Voir l'entrée « AMD RX 6650 XT sur 0.6.19 ».
+  - **#133, cause probable et correction candidate (16/12, Kiro, non testée sur RTX 50)** : les 9 paires lentes
+    (11 à 48 fois la RTX 4080) sont exactement les programmes en forme à drapeaux (`sm86/translate/flow_flags.py`) :
+    34 à 255 phis booléens dans leur SPIR-V, au plus 16 dans les 58 autres paires mesurées (archive `spirv.7z` du
+    14/12, `PASS_TIMING=draw` des deux cartes). Correction (branche `fix/flow-flags-index`) : les drapeaux émis comme un
+    seul index de bloc `uint fcur` (un seul drapeau est vrai à la fois, donc même exécution), vérifié par `flow_sim` sur
+    les deux formes ; tests et fuzz passent. `flow_check.py` sur le recensement pas lancé (pas de shaders du jeu ici).
+    Il faut refaire le setup (seuls les programmes à drapeaux sont recompilés). À vérifier : menu de Pasty à plus de
+    22 fps, et pas de régression AMD (#25, pour qui la forme à drapeaux avait remplacé le `switch (pc)`).
   - Issue #133 (Pasty6969, RTX 5070 Ti, pilote 621.47) : 4 fps en jeu, 24 dans le menu. Le GPU est le goulot
     (184-242 ms par trame en `mirror`, plus lent en `import`). `PASS_TIMING` : toutes les passes plein écran sont
     lentes de façon uniforme, menu compris (environ 2 ms par passe 1080p), le calcul et les copies ne coûtent

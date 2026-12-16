@@ -59,6 +59,8 @@ class Run:
             return not self.cond(c[2:-1], flags)
         if c in flags or re.fullmatch(r"g\d+", c):   # a guard flag no jump has set yet is false, as declared
             return flags.get(c, False)
+        if m := re.fullmatch(r"fcur == (\d+)u", c):   # flow_flags.to_index: the block index, no block (None) at first
+            return flags.get("fcur") == int(m.group(1))
         return self.ask(c)
 
     def stmt(self, s: str) -> None:
@@ -98,8 +100,8 @@ def run_original(stmts: list[str], branches: dict, seed: int) -> list[int]:
 
 
 def parse(lines: list[str]):
-    """Nested blocks: ('stmt', s, guard) | ('set', flag, cond, guard) | ('if', cond, then, else) | ('do', body, cond)
-    | ('reset', [flags])."""
+    """Nested blocks: ('stmt', s, guard) | ('set', flag, cond, guard) | ('index', block or None, guard)
+    | ('if', cond, then, else) | ('do', body, cond) | ('reset', [flags])."""
     pos = 0
 
     def block(stop: tuple[str, ...]):
@@ -110,7 +112,7 @@ def parse(lines: list[str]):
             if any(s.startswith(x) for x in stop):
                 return out
             pos += 1
-            if not s or s.startswith("bool ") or s.startswith("#"):
+            if not s or s.startswith("bool ") or s.startswith("#") or s == "uint fcur = ~0u;":
                 continue  # the flag array's #define lines and flow_flags' array declaration carry no simulation
             if re.fullmatch(r"for \(int i = 0; i < \d+; i\+\+\) fb\[i\] = false;", s):
                 continue  # its zeroing loop either
@@ -138,8 +140,11 @@ def parse(lines: list[str]):
                 if m:
                     guard, s = m.group(1).split(" || "), m.group(2)
                 m = re.fullmatch(r"(g\d+) = (.*);", s)
+                mi = re.fullmatch(r"fcur = (\d+u|~0u);", s)
                 if m:
                     out.append(("set", m.group(1), m.group(2), guard))
+                elif mi:
+                    out.append(("index", None if mi.group(1) == "~0u" else int(mi.group(1)[:-1]), guard))
                 else:
                     out.append(("stmt", s.rstrip(";"), guard))
         return out
@@ -160,12 +165,14 @@ def run_structured(tree, seed: int) -> list[int]:
                 return
             steps[0] += 1
             kind = node[0]
-            if kind in ("stmt", "set") and node[-1] and any(flags.get(g, False) for g in node[-1]):
+            if kind in ("stmt", "set", "index") and node[-1] and any(flags.get(g, False) for g in node[-1]):
                 continue
             if kind == "stmt":
                 r.stmt(node[1])
             elif kind == "set":
                 flags[node[1]] = r.cond(node[2], flags)
+            elif kind == "index":
+                flags["fcur"] = node[1]
             elif kind == "break":
                 if flags.get(node[1], False):
                     raise _Break

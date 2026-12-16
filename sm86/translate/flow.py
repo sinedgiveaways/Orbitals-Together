@@ -52,8 +52,9 @@ def structure(stmts: list[str], branches: dict[int, tuple[int, str | None]]) -> 
     import flow_flags
 
     lines = flow_flags.structure(stmts, branches)
-    if not flow_sim.diff(mk, nb, flow_flags.structure(mk, nb), SEEDS):
-        return lines
+    flagged = flow_flags.structure(mk, nb)
+    if not flow_sim.diff(mk, nb, flagged, SEEDS) and not flow_sim.diff(mk, nb, flow_flags.to_index(flagged), SEEDS):
+        return flow_flags.to_index(lines)
     raise Fail
 
 
