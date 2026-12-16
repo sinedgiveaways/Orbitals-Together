@@ -113,6 +113,11 @@ sur la branche voulue et lui donner cette consigne :
     sur `main`) : `WB_MIRROR` à `after` et `WB_UNSIZED` à `vram` dans le journal, donc sans `wait` ni #138.
     Attendu, ne dit rien sur #138. Paquet combiné #132 + #138 + #139 : branche `test/combined-0620`, run
     49879968958 ; à tester aux chapitres 2, 6, 8 et 12.
+    **Résultat (16/12 20:14, mainteneur, RTX 4080, `20261216-201421`)** : « tout est ok », aucun défaut vu. Journal :
+    `0.6.19-105-gf8a0ed7`, `wait` actif, `WB_UNSIZED` fusionné, aucune variable, 9 321 trames sans erreur. Coût :
+    les fusions comparent environ 4,35 Gio par ligne de résumé contre 0,51 avec `vram` (run m11), sur le thread de
+    complétion ; intervalle moyen 18,2 ms (m11 : 23,7 ms, scène différente). À mesurer sur le 4790K avec
+    `ORBITALS_WB_UNSIZED=ab` avant d'en juger.
   - **Un seul bug visuel, selon le mainteneur (14/12) ; absent en `memory = import`** : les traînées du chapitre 8 (vue du canonnier), le ciel
     orange par moments et la tache claire au plafond du chapitre 12 sont la même chose. Le traiter comme un seul
     problème et ne plus chercher trois causes. Indices déjà réunis : tous dans des effets ou un éclairage calculés par
