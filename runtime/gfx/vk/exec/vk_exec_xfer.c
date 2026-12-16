@@ -158,12 +158,18 @@ static PlatMutex pending_lock = PLAT_MUTEX_INIT;   // also the report groups
 // report into guest memory. Slots come from one ring; the completion thread reads and host-resets them
 // (hostQueryReset, Vulkan 1.2), so the replay records no reset commands. A full ring (no slot read back yet) leaves the
 // draw uncounted and the segment's count at least 1, as does a query still unavailable after its fence. Without hostQueryReset the counts stay 0.
-#define OQ_N 4096
+// 4,096 slots fill before both split-screen views have issued their reports.
+// For A/B allocate once and change the wrap point at a counter reset. Slots
+// already in flight stay busy until the completion thread releases them.
+#define OQ_N 4096u
+#define OQ_MAX 16384u
+static int oq_large;
+static uint32_t oq_limit = OQ_N;
 #define LOG_ONCE(...) do { static volatile char once_; if (!__atomic_exchange_n(&once_, 1, __ATOMIC_RELAXED)) rt_log(__VA_ARGS__); } while (0)
 static VkQueryPool oq_pool;
 static int oq_state;                     // 0 not set up, 1 counting available, -1 unavailable
 static VkQueryControlFlags oq_flags;
-static volatile uint8_t oq_busy[OQ_N];   // from begin until the completion thread read and reset the slot
+static volatile uint8_t oq_busy[OQ_MAX];   // from begin until the completion thread read and reset the slot
 static uint32_t oq_next;                 // replay: next ring slot
 static int oq_counting;                  // replay: draws are counted (a reset since the last report, or oq_keep)
 static int oq_reported;                  // replay: a samples-passed report since the last reset
@@ -196,14 +202,23 @@ static int oq_ready(void) {
         rt_log("vk: no hostQueryReset: samples-passed counters report 0");
         return 0;
     }
+    oq_large = rt_knob("OQ_LARGE", "0");
     VkQueryPoolCreateInfo qi = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_OCCLUSION,
-                                .queryCount = OQ_N};
+                                .queryCount = oq_large ? OQ_MAX : OQ_N};
     VkResult r = vkCreateQueryPool(v->device, &qi, NULL, &oq_pool);
+    if (r != VK_SUCCESS && oq_large) {
+        rt_log("vk: large occlusion pool failed (%d), retrying with %u queries", (int)r, OQ_N);
+        oq_large = 0;
+        qi.queryCount = OQ_N;
+        r = vkCreateQueryPool(v->device, &qi, NULL, &oq_pool);
+    }
     if (r != VK_SUCCESS) {
         rt_log("vk: occlusion query pool creation failed (%d): samples-passed counters report 0", (int)r);
         return 0;
     }
-    vkResetQueryPool(v->device, oq_pool, 0, OQ_N);
+    vkResetQueryPool(v->device, oq_pool, 0, qi.queryCount);
+    oq_limit = RT_KNOB_ON(oq_large) ? OQ_MAX : OQ_N;
+    rt_log("vk: occlusion pool %u queries (ORBITALS_OQ_LARGE mode %d)", qi.queryCount, oq_large);
     oq_flags = f2.features.occlusionQueryPrecise ? VK_QUERY_CONTROL_PRECISE_BIT : 0;
     oq_state = 1;
     return 1;
@@ -224,7 +239,7 @@ static void oq_close(VkExec *ex) {
 
 void vk_exec_oq_draw(VkExec *ex) {
     if (!oq_counting || oq_open >= 0) return;
-    uint32_t q = oq_next % OQ_N;
+    uint32_t q = oq_next & (oq_limit - 1u);
     if (__atomic_load_n(&oq_busy[q], __ATOMIC_ACQUIRE)) {
         warn_once(W_QUERY, "occlusion query ring full: draws left uncounted");
         __atomic_fetch_add(&oq_full, 1, __ATOMIC_RELAXED);
@@ -378,6 +393,7 @@ static void oq_segment(VkExec *ex, uint64_t addr, int reset) {
 static void reset_counter(VkExec *ex, const p_reset_counter *p) {
     if (p->type != NVN_COUNTER_TYPE_SAMPLES_PASSED || !oq_ready()) return;
     oq_segment(ex, 0, 1);
+    if (oq_large == 2) oq_limit = RT_KNOB_ON(oq_large) ? OQ_MAX : OQ_N;
     oq_counting = 1, oq_reported = 0;
 }
 
