@@ -1212,6 +1212,18 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   Aucun de ces réglages n’est activé par défaut. Ne pas additionner les gains de lancements différents.
   Vérifier stabilité, visibilité et autres scènes avant toute promotion. Aucun test sur RTX 4080 ici.
 
+### 16 décembre 2026 — chapitre 8, témoin de la PR #132
+
+- **Non reproduit sur ce passage.** Build `a70e835` (run `49453551449`), i7-4790K et RTX 2060 Super,
+  mode `mirror` automatique, écran partagé 960 × 540, génération d’images désactivée. Au lancement,
+  seuls `ORBITALS_TRACE=perf` et `ORBITALS_WB_MIRROR=after` ont été définis. Diagnostic intégré actif.
+- « Trouver le boîtier d’alimentation », canonnier à droite, vaisseau immobile. De 12 h 46 min 13 s à
+  12 h 51 min 14 s, une capture Vulkan par `ctl screen` toutes les 25 à 26 s. En `after`, **0 avec défaut,
+  13 sans défaut**. Colonnes verticales exclues. Un défaut entre deux captures reste possible.
+- Arrêt au témoin. Chapitre 8 en `wait` et chapitres 2 et 12 dans les deux modes non testés.
+  Reproduire d’abord le défaut en `after` avant de conclure sur `wait`.
+  [Captures et diagnostic privés](https://github.com/sinedgiveaways/orbitals-analysis/tree/diagnostic-20261216-ch8-after/ch8-after).
+
 ## Transmettre une découverte
 
 Garder ici un résumé court et un lien vers la preuve ou la documentation détaillée. Ajouter une entrée
