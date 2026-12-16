@@ -374,9 +374,13 @@ static void send_ready(int wait);
 // A thread late from the previous job takes nothing of the next one: its generation no longer matches.
 static void take_chunks(int t, uint32_t gen) {
     for (;;) {
-        uint64_t v = __atomic_fetch_add(&P.next, 1, __ATOMIC_ACQ_REL);
+        // A worker leaving the previous generation must not take index zero of
+        // this one. Check the generation as part of the claim, even in A.
+        uint64_t v = __atomic_load_n(&P.next, __ATOMIC_ACQUIRE);
+        if ((uint32_t)(v >> 32) != gen) return;
+        if (!__atomic_compare_exchange_n(&P.next, &v, v + 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) continue;
         int k = (int)(uint32_t)v;
-        if ((uint32_t)(v >> 32) != gen || k >= P.nch) return;
+        if (k >= P.nch) return;
         k = P.reverse ? P.nch - 1 - k : k < P.norder && P.order[k] < P.nch ? P.order[k] : k;
         chunk_record(k, t, 0);
         plat_mutex_lock(&P.lock);   // the replay thread may wait for this chunk to send it (send_ready)
