@@ -24,17 +24,29 @@ sur la branche voulue et lui donner cette consigne :
   supprimé le 14/12 : le port l'a dépassé, Lichii n'est plus une référence. Commandes dans
   [workflow](workflow.md#exchanging-data). L'IA doit avoir ce dépôt dans les dépôts autorisés de sa connexion GitHub.
 
-## Où on en est (15/12/2026, `main` après #130)
+## Où on en est (16/12/2026, `main` après #131)
 
 À relire en premier par l'IA qui prend le relais ; mettre à jour quand un point change.
 
 - **Version publiée** : 0.6.19. Depuis, sur `main` : anneau de marques GPU agrandi (#112), liens et bouton « signaler
-  un bug » du lanceur vers Orbitals-Together (#116), mémoire et docs. Rien de cela n'est publié.
+  un bug » du lanceur vers Orbitals-Together (#116), mémoire et docs. Rien de cela n'est publié. PR ouvertes : #132
+  (`WB_MIRROR=wait` par défaut, corrige le bug visuel, +13,6 ms par trame sur le vieux PC ; choix du défaut pour la
+  0.6.20 en attente du mainteneur), #134 (diagnostic `indw:` pour #25), #135 (`OQ_LARGE`, défaut 0 ; relecture
+  proposée : défaut 1, commentaire de la variable à placer là où elle est lue, `environment-variables.md` à
+  régénérer). La branche `test/ch6-occlusion-capacity` (essais FPS de l'autre IA) n'est pas à fusionner telle quelle :
+  elle change aussi `build-windows.yml`.
 - **En attente d'un test, ne rien changer avant le résultat :**
   - Issue #25 (Samro2364, RX 6650 XT) : blocage GPU à la mort en écran partagé. VRAM non saturée, aucun draw seul en
-    cause ; mode mémoire écarté (15/12). Suspect : le draw indirect vs `b0bfec4affd163d9`, premier non fini dans 3 runs
-    sur 3. Test proposé : `ORBITALS_IND_READ=b0bfec4a`. Voir l'entrée
-    « AMD RX 6650 XT sur 0.6.19 ».
+    cause ; mode mémoire écarté (15/12). **16/12 : le draw indirect vs `b0bfec4affd163d9` reçoit du GPU
+    `instanceCount = firstInstance = 0xffffffff` à la mort (4,3 milliards d'instances, perte du périphérique).**
+    Build `indw:` (#134, run 49758431109) envoyé à Samro le 16/12 : les lignes `indw:` après `indbad:` nommeront le
+    compute qui écrit ces arguments. Voir l'entrée « AMD RX 6650 XT sur 0.6.19 ».
+  - Issue #133 (Pasty6969, RTX 5070 Ti, pilote 621.47) : 4 fps en jeu, 24 dans le menu. Le GPU est le goulot
+    (184-242 ms par trame en `mirror`, plus lent en `import`). `PASS_TIMING` : toutes les passes plein écran sont
+    lentes de façon uniforme, menu compris (environ 2 ms par passe 1080p), le calcul et les copies ne coûtent
+    presque rien. Hypothèse : GPU resté à basse fréquence. Demandé le 16/12 : « Performances maximales » dans le
+    panneau NVIDIA et `nvidia-smi` pendant le jeu, puis l'ancien pilote. Les autres jeux Vulkan du joueur tournent
+    normalement.
   - **Un seul bug visuel, selon le mainteneur (14/12) ; absent en `memory = import`** : les traînées du chapitre 8 (vue du canonnier), le ciel
     orange par moments et la tache claire au plafond du chapitre 12 sont la même chose. Le traiter comme un seul
     problème et ne plus chercher trois causes. Indices déjà réunis : tous dans des effets ou un éclairage calculés par
@@ -104,9 +116,43 @@ sur la branche voulue et lui donner cette consigne :
     attente de 7-14 ms par frame mesurée avec `e8c5d9b`, commentaire de `wb_mirror_wait`), mêmes réglages de diagnostic. Plus de trait ni de
     traînée et plus de grosse ligne `wbconf:` : le trou est la page retenue. Le correctif est alors à faire dans la
     retenue elle-même, sans désactiver le mode miroir.
-- **Ensuite** : `REPLAY_PAR` à 3 threads par défaut (-6 ms par frame sur le 4790K) : le chapitre 8 n'est pas en cause ;
-  A/B à faire au chapitre 12, en coop, sur la RTX 4080 et sur l'AMD, avec un réglage pour revenir en arrière.
-- **Autres bugs ouverts** : polygones noirs en coop (corrigé à vérifier). Ultrawide (#38) clos le 14/12 : en place
+    **Résultat (15/12, mainteneur, RTX 4080, run `20261215-040025`, diagnostic `-041248`)** : avec
+    `ORBITALS_WB_MIRROR=wait`, plus de trait ni de traînée. Le jeu est resté à son plafond de 30 fps (fenêtres de 60
+    frames à 33,3 ms, 27 sur 993 au-dessus de 34 ms). Il reste 1 047 lignes `wbconf:` (87 de plus de 1 000 octets) :
+    les conflits eux-mêmes ne sont donc pas le défaut. Le défaut venait des parts qui lisaient la page retenue sans les
+    octets du CPU. `MIRROR_RACE` n'était pas actif dans ce run. **PR #132** : `wait` devient le défaut, `after` garde
+    l'ancien comportement, `ab` attend dans les blocs B. À faire avant publication : un A/B dans un run sur le
+    4790K (`ORBITALS_AB=30`, `ORBITALS_WB_MIRROR=ab`, `tools/run/ab.py`), parce que `e8c5d9b` mesurait 44 contre
+    33 fps sans le submit catchup. Il faut aussi un essai sur l'AMD (#25) et quelques parties des chapitres 2, 8 et 12
+    pour vérifier que le ciel orange et la tache du plafond disparaissent aussi.
+    **A/B sur le 4790K (15/12, run `20261215-042647`, diagnostic `-044441`, RTX 2060 Super, `replay_par = 1` à
+    2 threads dans `orbitals.ini`, `ORBITALS_AB=30`, `WB_MIRROR=ab`, chapitre 6 puis 4 puis 8)** : `tools/run/ab.py`
+    donne A (`after`) 73,23 ms par frame (médiane 57,92) et B (`wait`) 86,81 ms (médiane 74,47), soit **+13,57 ms
+    (+18,5 %)**. Replay +6,25 ms, GPU +3,74 ms. `wait` est trop cher pour devenir le défaut : ne pas fusionner #132 tel
+    quel. Il faut un correctif qui donne au GPU les octets du CPU sans attendre la recopie.
+    Même run, chapitre 8 chargé par F1 depuis le chapitre 4 (`Checkpoint_ShipGraveyard_FromSettlement`, DebugLoad,
+    « Fouiller le vaisseau abandonné ») : pas de cinématique, pas de décor, vaisseaux gris sans texture (captures 1 et
+    2, f11455 et f11814). Rien d'anormal dans le log autour du chargement. Pas encore établi si c'est lié à
+    `WB_MIRROR`, au chargement F1 de ce point de passage ou à `replay_par`.
+    Réponses du mainteneur (15/12) : jamais vu avant ; avec le même exe **sans** les variables, le chapitre 8 se
+    charge bien. Le défaut vient donc des réglages de test, le plus probablement de `WB_MIRROR=ab`, qui change de
+    mode toutes les 30 s pendant le chargement (une page retenue en A peut être reprise en B). `ab` n'est qu'un mode de
+    mesure ; ne pas l'utiliser pendant un chargement de chapitre.
+    Correctif proposé à la place de `wait` : dans le prologue de la partie suivante, une petite passe compute GPU
+    écrit dans le miroir, pour chaque page retenue, les octets de guest memory qui diffèrent de la base de la recopie
+    en attente (G != B), seulement là où le miroir est encore à cette base (M == B, le GPU n'y a rien écrit). Le GPU
+    voit ainsi les octets du CPU sans aller-retour vers le CPU, et les arguments indirects calculés par le GPU (le
+    blocage du 02/12) restent intacts. Cela demande de garder le tampon de base de la recopie vivant jusqu'à la fence
+    de la partie suivante. Pour une page avec plusieurs recopies en attente, on garde `wait` pour cette page seulement.
+- **FPS sur le vieux PC (i7-4790K + RTX 2060 Super) : travail arrêté (mainteneur, 16/12).** Trop de temps passé pour
+  des gains de 2-3 %. Ne pas relancer d'optimisation pour ce PC sans demande du mainteneur. Bilan : 12-13 fps au
+  chapitre 6, 14-20 fps ailleurs ; plafond mesuré sans aucun dessin (`SKIP_DRAWS`) 28,6-34,2 ms par trame, donc le
+  jeu seul prend déjà presque tout le budget de 33 ms. Restent en options, désactivées : `OQ_LARGE` (PR #135, gain
+  seulement quand la réserve sature), `PAR_KEEP_RT` et `PAR_EARLY` (+2,6-2,8 %), `WB_GPU` (pas plus rapide que
+  `wait`), `WB_BITS`, `WB_SIMD`, `WB_SPLIT`, `OQ_BATCH`, `PIPE_RECENT`, `COMP_PRIO`. Détails dans les entrées du 15
+  et 16/12 plus bas.
+- **Autres bugs ouverts** : aucun hors #25 et #133. Polygones noirs en coop : **plus revus en 0.6.19** (mainteneur,
+  16/12), considérés corrigés par le retour à `SUBMIT_CATCHUP=rec`. Ultrawide (#38) clos le 14/12 : en place
   depuis 0.6.16 (`ultrawide = 1`), confirmé en 21:9 ; la branche `feat/ultrawide-experiment` (première tentative,
   dépassée) est supprimée. Le ciel orange et la tache du chapitre 12 font partie du bug visuel ci-dessus ; les branches
   `diag/occlusion-flicker` et `diag/full-capture` servent à ce bug. Le gel après F1 > Niveau est clos (14/12).
@@ -115,6 +161,7 @@ sur la branche voulue et lui donner cette consigne :
   supprimées le 14/12 : fusionnées, fermées sans fusion, ou écartées dans cette mémoire.
 - **Données** : diagnostics et captures sur la release `analysis-data` du dépôt privé
   `sinedgiveaways/orbitals-analysis` ([workflow](workflow.md#exchanging-data)). `pmocer-latibro` est archivé (lecture seule).
+  Le fork public `sinedgiveaways/tool` a été supprimé par le mainteneur (16/12, l'API répond 404).
 - **Vérifications** : `uv run tools/docs/check.py` passe de nouveau (14/12). Le hook de commit
   (`tools/git/pre-commit`) n'a donc plus de raison d'être contourné.
 
@@ -651,6 +698,18 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   de subgroup à 32 ne vaut que pour le compute (stages `0x20`) : les shaders graphiques tournent en 64. Test suivant :
   `ORBITALS_IND_READ=b0bfec4a` (+ `TRACE=perf`, `GPU_CRUMBS_DRAW=1`) : lignes `indd:` (instances CPU et GPU de ce
   draw à chaque frame) et `indbad:` au-delà d'un million.
+- **Résultat (16/12, ZIP `orbitals-diagnostic-20261215-232446`, `0.6.19-21-gd458417`, `memory = import`, RX 6650 XT,
+  pilote 26.11.2) : cause du blocage trouvée.** À f55271, le draw vs `b0bfec4a` (arguments à `0xf00ea8050`) a
+  **`instanceCount = 0xffffffff` et `firstInstance = 0xffffffff` côté GPU**. La guest memory disait 32 instances.
+  Ligne `indbad:` : les arguments ont été écrits par le GPU dans la même soumission (717411). Le GPU dessine donc
+  4,3 milliards d'instances, ne finit pas, et le pilote perd le périphérique (`FATAL: vk: upload submit failed (-4)`,
+  `VK_ERROR_DEVICE_LOST`). Les marques le confirment : `b0bfec4a` est entre la dernière marque finie et la dernière
+  commencée. Dans les 187 frames précédentes, le GPU y écrivait des comptes sains (32, 96, 128). Les deux mots à
+  `0xffffffff` en même temps ressemblent à un résultat « vide » (un minimum initialisé à ~0 que rien ne baisse, ou
+  un remplissage à -1 non réécrit). Le programme compute qui écrit ces arguments n'est pas encore identifié. Prochain
+  diagnostic à écrire : à l'apparition d'un `indbad:`, nommer les dispatches, copies et remplissages de la
+  soumission qui écrivent l'adresse, avec la clé du programme, puis relire ce compute dans le corpus SPIR-V (atomiques
+  min/max, REDUX/MATCH, voies sorties, subgroup 32 contre 64 sur AMD).
 
 ### 12-13 décembre 2026 — polygones noirs en coop avec 0.6.18 ; 0.6.19 revient à `rec`
 
@@ -741,6 +800,54 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   pools jusqu'au premier usage. Horodater imports et soumissions au même endroit dans le log avant de
   rattacher cette piste aux pauses d'entrée ou à la fence de f1414.
   [Imports Recompia](https://github.com/Dittobyte/Recompia/blob/2a824216f36a09c0e7562a38e7f30883f37a192d/runtime/src/gfx/nvn/nvn_gpu_pool.cpp#L68-L80)
+### 15 décembre 2026 — DKB low-spec (`evolis-game`, `f32d8f9`, v1.3.4) : comment ils affichent 60 fps
+
+- Statut : **lu** (README et `JOURNAL_OPTIMISATIONS_DKB.md`). **Aucune licence** : idées seulement, rien à copier.
+  Même runtime d'origine que nous (totk-pc-recomp, variables `TOTK_*`, `recomp/` identique).
+- Leurs « 52-74 fps » sur Vega 7 (Ryzen 5 7530U, iGPU, mémoire unifiée, donc pas de miroir à synchroniser) sont des
+  images générées : 26-30 fps réels avec `frame_gen` 2x ou 3x. Le reste vient de coupes de qualité en options :
+  ombres décimées dans `walk()`, cubemap une frame sur N (`CUBEMAP_RATE`), `SMAA_BYPASS`, résolution interne auto,
+  ASTC vers BC3, 720p au départ.
+- Méthode reprenable : `DKB_SKIP_DRAWS=1` (aucun draw graphique) mesure le plafond CPU du jeu seul (chez eux
+  14,3 ms de CPU et 10,4 ms de computes). Chez nous, la même mesure au chapitre 6 sur le 4790K dirait quelle part
+  des 81-111 ms vient du jeu lui-même et quelle part du replay et du miroir. `split_draws = 0` les faisait passer de
+  22,4 à 13,7 fps : les envois en petits lots laissent le GPU travailler pendant que le CPU enregistre.
+
+### 15 décembre 2026 — Recompia 0.25.5 (`2b26041`) : miroir VRAM et résultats GPU gardés en VRAM
+
+- Statut : **lu dans le code** (GPL-3.0, Pokopia, Switch 2, NVN2 comme nous), rien de mesuré chez nous.
+  `runtime/src/gfx/nvn/nvn_gpu_pool.cpp`, `nvn_pool_residency.cpp`, `nvn_mirror_cap.h`.
+- Comme nous, Recompia garde une copie VRAM des pools (« pool copies »). Elle est plafonnée à min(2 Gio, ¼ de la
+  VRAM), et il n'y en a pas sous 3,5 Gio ni sur un iGPU. Sous 8 Gio, la copie est un buffer sparse lié par granules
+  de 2 Mio. Selon eux, l'idée vient de pokopia-native (MIT, `vk_mem.c`). Leur #693 décrit une RTX 2060 limitée par
+  le GPU à 25-76 ms par les lectures PCIe des pages chaudes. Leur réponse, la résidence : toute lecture de sommets,
+  d'indices ou d'uniformes est servie par la copie, et les pages chaudes sont recopiées une fois par soumission.
+- **Différence avec nous sur les écritures du GPU (`compute_out_lazy`, défaut on)** : un résultat de compute reste
+  dans la copie VRAM après sa soumission. Ses pages sont marquées « plus récentes dans la copie » et protégées
+  (`PAGE_NOACCESS`). Les lecteurs GPU lisent la copie. Le premier accès CPU fait une faute : le handler attend la
+  soumission qui a écrit le résultat et le recopie (`out_fetch`) avant que le CPU continue. Une page que le CPU a lue
+  une fois repasse en recopie à la fin de chaque soumission. L'ordre est celui de la console, sans fusion par
+  octets ni page retenue. Le coût est une attente du thread du jeu au premier accès.
+- Pour notre bug du miroir (pages Niagara écrites par le CPU et par le GPU), c'est une alternative à la fusion GPU
+  proposée plus haut. Avant d'en tirer quoi que ce soit, mesurer combien de pages Niagara le CPU touche par frame :
+  si c'est chaque frame, on retombe sur la recopie par soumission.
+
+### 15 décembre 2026 — FASTFusion-Recomp (fork de LASRecomp) : mémoire GPU sans miroir
+
+- Statut : **lu dans le code** (`hcc35980-ai/FASTFusion-Recomp` `df092ec`, MIT), rien de mesuré chez nous.
+  C'est un autre jeu, FAST Fusion 1.4 (Switch 2, moteur maison de Shin'en, 60 fps sur la console). Les 30 fps et
+  plus sur Android (Snapdragon 8 Elite, mémoire unifiée) concernent ce jeu, pas Orbitals (Unreal, Niagara GPU).
+- Leur choix mémoire (`runtime/nvn/vulkan/exec.c`) : pas de miroir VRAM persistant, pas de write-watch, pas de
+  recopie fusionnée. Les données que le CPU écrit pour une soumission (constantes, sommets) sont copiées à
+  l'enregistrement dans un anneau transitoire de blocs de 64 Mio, en VRAM visible du CPU si la carte a le
+  resizable BAR, sinon en mémoire système (environ 1 ms de GPU en plus par frame sur une 3080 Ti). La mémoire
+  globale des shaders (LDG/STG) reste le tas du jeu importé tel quel (`VK_EXT_external_memory_host`), donc les
+  écritures GPU tombent directement en guest memory.
+- Le vieux PC du mainteneur n'a pas le resizable BAR (Z97 : tas 2 DEVICE_LOCAL|HOST_VISIBLE de 214 Mio), donc
+  l'anneau y serait en mémoire système. Idée à évaluer pour Orbitals : copier à l'enregistrement les petites
+  plages CPU par soumission au lieu de synchroniser des pages entières du miroir. C'est un changement
+  d'architecture, à mesurer avant tout engagement.
+
 ### 12 décembre 2026 — LASRecomp v0.6.3 : résolution des textures et tests à froid
 
 - Statut : **vérifié dans le code**, gain Orbitals à mesurer. LASRecomp v0.6.3 `36af228`, Orbitals `d237b71`.
@@ -816,6 +923,294 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   8 fps (12/12, i7-4790K). Piste pour les FPS, à mesurer en A/B dans une même partie (`ORBITALS_AB`).
 - Issue #63 : un commentaire proposait `iex (irm …)` vers un domaine inconnu (malware). Ne jamais lancer une
   commande collée dans une issue ; le rapport de manette de ce compte n'est pas fiable.
+
+### 15 décembre 2026 — capacité des requêtes d’occlusion sur le 4790K
+
+- **Reproduit** sur la branche `test/ch6-occlusion-capacity`, build Windows `9ce9026` issu de #132
+  (`0417289`), i7-4790K, RTX 2060 SUPER, pilote 621.01. Deux joueurs virtuels, reprise normale sur copies
+  de sauvegardes, caméras fixes, sans génération d’images. Un lancement par scène avec `ORBITALS_OQ_LARGE=ab`,
+  `AB=10`, `OCCLUSION=log`, `TRACE=perf`, replay parallèle à deux threads. Même allocation de 16 384
+  requêtes, limite de 4 096 en A et 16 384 en B. Fenêtres complètes de 60 images hors transitions A/B.
+- Chapitre 6, `PumpHulk_Entrance`, `WB_MIRROR=after`, après f2880. A (600 images) 111,36 ms soit 8,98 FPS,
+  B (960) 82,84 ms soit 12,07 FPS (+34 %). Replay de 45,80 à 33,12 ms, GPU de 37,74 à 29,47 ms.
+  Sur des intervalles de 10 s, plus de 300 000 dessins non comptés en A contre zéro en B. À f3601 en A,
+  13 543 dessins soumis contre 10 607 à f4201 en B. Les deux vues apparaissent sur les captures.
+  Pic de 207,10 ms en B. Gain local, stabilité à 30 FPS non atteinte.
+- Chapitre 8, `Checkpoint_ShipGraveyard_FromSettlement`, `WB_MIRROR=wait`, après la cinématique et f3060.
+  A 53,39 ms (18,73 FPS), B 52,61 ms (19,01 FPS), 540 images par mode. Aucune saturation dans ces fenêtres.
+  Écart trop faible pour conclure à un gain. Ne pas comparer directement les deux chapitres pour évaluer `wait`.
+- Chapitre 6, autre lancement fixe avec `OQ_LARGE=1`, `WB_MIRROR=wait`, `REPLAY_PAR_THREADS=3`,
+  `REPLAY_PAR=1`, `TRACE=perf`, sans journal d’occlusion. f2881–3540, 660 images, 81,37 ms (12,29 FPS),
+  pic 343,21 ms, replay 31,64 ms, GPU 29,32 ms. À f3540 le rendu attend les fences 24,15 ms par image.
+  Les temps se chevauchent. À f3001 le premier gros envoi (8 046 dessins) commence à +36,9 ms.
+  Prochaine mesure utile : distinguer dans ce délai l’attente du GPU, celle des callbacks de fin de
+  soumission et le travail du jeu. Vérifier en déplacement et sur les dix autres chapitres avant généralisation.
+- Prototype de fusion par octet sur GPU testé hors jeu sur cette RTX, aucune différence sur 4 194 292 octets
+  et 12 octets de garde. Intégration, synchronisation des pages et gain en jeu restent à vérifier.
+
+### 15 décembre 2026 — coût des recopies du miroir sur le 4790K
+
+- **Mesuré** sur `test/ch6-occlusion-capacity`, RTX 2060 SUPER, chapitre 6 fixe en écran partagé,
+  `OQ_LARGE=1`, `REPLAY_PAR=1`, `REPLAY_PAR_THREADS=3`, `WB_MIRROR=wait`, `TRACE=perf`, sans génération d’images.
+  Avec `9ce9026` et `TRACE_TL=1`, sur les 600 images de la ligne f3600, le GPU travaille 31,1 ms dans une image de
+  83,3 ms. Dernier envoi Vulkan à +58,7 ms, fin GPU à +80,8 ms. Sur trois lignes de 3 000 valeurs en jeu,
+  `wm_done` représente 9,50 s sur 10,85 s cumulées dans les callbacks, `oq_cb` 1,23 s. Adresses résolues
+  par la table COFF du même exécutable. Ces durées sont en partie masquées par le travail des autres threads.
+- **Écarté comme levier de FPS** sur `b0a55d1` ([build Windows](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49526002440)).
+  `WB_SIMD=ab`, `AB=6`, f2881–4380, fenêtres entières de 60 images. Scalaire 660 images à 80,20 ms (12,47 FPS),
+  SSE2 600 à 80,08 ms (12,49 FPS). Sans les deux fenêtres avec capture, 80,00 et 79,67 ms. Conserver désactivé.
+  Les fonctions isolées ont passé 65 536 masques de 16 octets et 10 000 cas de longueurs et décalages variables.
+- **Piège de mesure** : `ctl checkpoint ColourHulk_Entrance` à f436 a écrit la sauvegarde, mais Continuer a rouvert
+  la grotte, avec les deux champs revenus à `PumpHulk_Entrance`. Essai exclu du chapitre 4. Préparer sur une copie
+  les deux noms avant démarrage et identifier la scène sur la capture.
+
+### 15 décembre 2026 — deux joueurs, un point de mesure par chapitre sur le 4790K
+
+- **Mesuré** sur la même machine. `b0a55d1`, réglages ci-dessus, `WB_SIMD=0`, sans `TRACE_TL`.
+  Copies locales indépendantes, reprise par le menu avec deux manettes virtuelles. Une prise par point,
+  sans déplacement volontaire. Fenêtres complètes de 60 images à partir de f3061, dernière capture vérifiée.
+  Les temps GPU sont inclus dans la chronologie de l’image, ne pas les additionner au temps de rendu.
+- Pour éviter de rejouer deux essais déjà disponibles, chapitre 6 issu des blocs A du comparatif SIMD
+  (f3061 et suivantes) et chapitre 8 des blocs B de l'essai de capacité sur `9ce9026` avec **deux** threads.
+  Les comparaisons entre chapitres sont donc indicatives. Chapitre 1 à `SettlementInterior_Intro`,
+  chapitre 11 à `TogenBossFight_Part1_TogenChase`. La cinématique d'entrée du 11 à 29,71 FPS est exclue.
+
+| Chapitre | Images | FPS | Moyenne (ms) | GPU (ms) | Pic (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 260 | 15,56 | 64,29 | 27,04 | 131,48 |
+| 2 | 1 260 | 14,07 | 71,05 | 30,89 | 127,62 |
+| 3 | 600 | 14,46 | 69,14 | 25,91 | 93,64 |
+| 4 | 600 | 14,49 | 69,03 | 29,83 | 112,39 |
+| 5 | 600 | 16,07 | 62,21 | 21,35 | 128,94 |
+| 6 | 480 | 12,44 | 80,37 | 29,65 | 169,21 |
+| 7 | 1 260 | 19,93 | 50,17 | 29,48 | 100,75 |
+| 8 | 540 | 19,01 | 52,61 | 20,57 | 108,02 |
+| 9 | 600 | 19,36 | 51,64 | 20,26 | 97,98 |
+| 10 | 600 | 15,80 | 63,28 | 32,34 | 124,87 |
+| 11 | 660 | 14,77 | 67,70 | 25,91 | 1 245,27 |
+| 12 | 600 | 18,00 | 55,55 | 22,15 | 96,14 |
+
+- Chapitre 11 en vue commune et en mouvement. À f3118, 1 245,3 ms dont 587,6 ms bloquées sur la création
+  de pipelines. Cette pause est comprise dans la moyenne. Comparer à cache chaud avant d'attribuer tout
+  le pic à la compilation. Les autres points sont des scènes en écran partagé, sans parcours complet.
+- Aucun point ne garantit 30 FPS. Prochain profil à cibler au chapitre 6, entre la fin des attentes de la frame
+  précédente et le premier envoi de plusieurs milliers de dessins. Distinguer préparation CPU, temps en file du
+  replay et intervalle sans commandes côté GPU. Au chapitre 10 le GPU seul approche déjà les 33,33 ms.
+
+### 15 décembre 2026 — synchronisation des retours GPU, branche `test/ch6-occlusion-capacity`
+
+- i7-4790K, RTX 2060 SUPER, Windows, pilotes NVIDIA 621.01. Sur copies locales, deux joueurs, caméra fixe,
+  `TRACE=perf`, `AB=8`, `OQ_LARGE=1`, `REPLAY_PAR=1`, `REPLAY_PAR_THREADS=3`, `WB_MIRROR=wait`, `WB_SIMD=0`,
+  sans génération d'images. Comparaisons dans un lancement par scène, fenêtres de 60 images sans bascule.
+- **Écarté pour les FPS** au chapitre 6, `b14bc60` ([build](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49588073504)).
+  `OQ_BATCH=ab`, `OCCLUSION=log`, f2881–4560. A par opération 660 images à 79,77 ms (12,54 FPS),
+  B par groupes de même fence 840 à 78,98 ms (12,66 FPS). Replay 31,33 → 30,11 ms, GPU 29,25 dans les
+  deux modes, attente de fence du rendu 21,45 → 23,03 ms. Deux vues présentes dans les captures.
+  En transition vers la grotte, une attente de 1 s a expiré et deux relevés ont compté 3 621 puis 3 594
+  dessins perdus par saturation en A. Plus de saturation en régime établi. Le test C isolé des groupes
+  (Vulkan simulé) a comparé 2 048 000 segments au compteur de référence. Option laissée désactivée.
+- **Mesuré, gain faible** sur `81b14ff` ([build](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49590101125)).
+  `OQ_BATCH=0`, `WB_SPLIT=ab`. Sous Windows/NVIDIA uniquement, B permet à une partie intermédiaire d’attendre
+  sur un sémaphore de timeline signalé après les recopies CPU. La soumission finale vérifie toujours la dépendance
+  côté CPU. Ne pas étendre à RADV (historique de perte de périphérique avec les liaisons sparse).
+  Test local avec signaux simulés, 3 200 000 décisions, dont 194 112 attentes déportées, ordre final conservé.
+  - Chapitre 8 f3061–4560, A 480 images à 50,72 ms (19,71 FPS), B 840 à 49,54 ms (20,19 FPS).
+    Replay 17,36 → 15,68 ms, attente du rendu 13,19 → 14,80 ms, GPU 20,57 → 20,53 ms.
+    Captures avec les deux vues et le décor. Aucun blocage relevé.
+  - Chapitre 6 f2881–4560, A 660 images à 79,68 ms (12,55 FPS), B 840 à 78,18 ms (12,79 FPS).
+    Replay 30,51 → 30,05 ms, attente du rendu 22,97 → 22,74 ms, GPU 29,38 ms dans les deux modes.
+    Pic 150,97 → 172,70 ms. À nouveau une attente de 1 s expirée pendant le chargement, avant la mesure.
+    Sortie normale des deux lancements. Les écarts ne justifient pas un changement de défaut.
+- **Diagnostic reproduit** sur `e719c2b` ([build](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49592530268)).
+  Chapitre 6, `SYNC_SPAN=1`, `TRACE=perf`, optimisations expérimentales de cette entrée coupées. Un intervalle
+  sur dix, entre deux marqueurs de présentation. Sur 82 intervalles de f2940 à f3750, **82 avec deux attentes
+  d'enregistrement de plus de 5 ms**. Médianes des temps depuis la présentation précédente, en ms :
+  fin de l'attente de l'autre thread +23,68, première soumission +24,00, soumission avec occlusion +41,99
+  (attente d'enregistrement 12,17), seconde grosse soumission +63,71 (15,62), présentation +84,39.
+  Exemple f3001 dans la trace perf, 8 060 et 2 524 dessins. Ces intervalles incluent le coût de la trace.
+  - Moyennes, durées des appels ramenées aux bornes de chaque intervalle : SyncWait 42,27 ms et attente
+    après soumission 32,41 ms, dont 7,72 ms communes, soit 66,96 ms d'union dans 86,16 ms. Ce temps peut
+    recouvrir du travail utile sur un autre thread. Ce n'est pas une économie possible de 66,96 ms.
+  - Limite vérifiée : `FENCE_EARLY` exige `mem_early_waits()`. Sous Windows, `plat_mem_poke` renvoie 0
+    dans `runtime/platform/win32_mem.c`, donc `mem_trap_init` ne permet pas de bloquer la première lecture
+    d'une page encore en cours d'écriture. Ne pas supprimer la dépendance sans isoler les données.
+    Étape suivante : identifier les plages réellement consommées derrière les deux grosses soumissions
+    et conserver les versions des pages lues pendant qu'une commande reste en vol, y compris les buffers
+    de stockage et les mises à jour de textures. Recontrôler les polygones de la vue du tireur et les glyphes.
+
+### 2026-12-15 — Cache de pipelines récents, chapitre 6
+
+- **Écarté comme réglage par défaut** sur `test/ch6-occlusion-capacity`, `c06c40a`
+  ([build Windows](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49595919936)).
+  Idée du [cache de pipelines DKB](https://github.com/evolis-game/donkey-kong-bananza-pc-lowspec/blob/f32d8f91ae6e93d26ea122f901284dafe4c53436/runtime/vk_exec_draw.c#L227).
+  Variante locale de 16 entrées par thread, distincte du cache de descripteurs.
+- i7-4790K, RTX 2060 SUPER, PumpHulk_Entrance fixe, sans génération, OQ_LARGE=1, WB_MIRROR=wait,
+  REPLAY_PAR_THREADS=3, WB_SIMD=0, TRACE=perf, ORBITALS_PIPE_RECENT=ab, AB=8. Un lancement,
+  fenêtres homogènes de 60 images après f2880, expiration de 1 s au chargement exclue.
+  A 660 images à 12,42 FPS (80,51 ms), B 840 à 12,73 (78,57 ms). Replay 31,22 → 30,37 ms,
+  GPU 29,83 → 29,46 ms. Environ 24,7 % de réutilisation après échec du cache précédent sur huit
+  lots de compteurs publiés pendant la scène. Deux captures cohérentes. Variations entre séquences
+  supérieures au gain apparent. Ne pas répéter tel quel.
+- Pour la suite, confronter les [barrières de calcul DKB](https://github.com/evolis-game/donkey-kong-bananza-pc-lowspec/blob/f32d8f91ae6e93d26ea122f901284dafe4c53436/runtime/vk_exec.c#L820)
+  aux dépendances de ressources des deux soumissions ci-dessus. Conserver les barrières explicites.
+
+### 15 décembre 2026 — synchronisation CPU/GPU, chapitre 6 en écran partagé
+
+- **Mesuré** sur i7-4790K, RTX 2060 SUPER, PumpHulk_Entrance fixe, sans génération, OQ_LARGE=1,
+  WB_MIRROR=wait, WB_SIMD=0, REPLAY_PAR=1, REPLAY_PAR_THREADS=3. Nouveau calcul sur la trace
+  SYNC_SPAN de `e719c2b` (82 intervalles). L'attente de l'autre thread déjà en cours à la présentation
+  se termine 23,69 ms après celle-ci en médiane. Le premier envoi commence ensuite 0,285 ms plus tard
+  (p10 0,110, p90 0,373). Dans les 82 intervalles, l'attente de la grosse soumission tardive dépasse
+  la présentation suivante. Les sondages courts de la même fence ne comptent pas comme cette attente.
+- **Mesuré** sur `c06c40a`, PASS_TIMING=1, TRACE=perf,gfx, f3001–3600. En moyenne 10 599 dessins,
+  371 passes et 232 dispatches. Le profil attribue 2,05 ms aux calculs, 0,32 ms à l'opération DISPATCH
+  et 0,63 ms à BARRIER. Les passes 1920×1080 regroupent 31,51 ms. Ce diagnostic force le replay
+  série et ajoute des horodatages. Il ne chiffre ni le gain de supprimer une barrière ni les FPS usuels.
+  Garder les dépendances. Les démarrages sans shaders ou sans second joueur sont exclus.
+- **Diagnostic reproduit** sur la branche `test/ch6-occlusion-capacity`, `1a6d381`
+  ([build Windows](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49644325726)).
+  SYNC_SPAN=1 + TRACE_TL=1 + TRACE=perf, sans PASS_TIMING, après expiration de 1 s au chargement pendant
+  une compilation de pipeline. F3001–3600, 600 images à 80,33 ms (12,45 FPS), maximum 174,93 ms.
+  Le nouveau journal [tl-fence](../runtime/gfx/vk/diag/README.md) distingue le temps GPU du traitement
+  avant libération. Joindre par valeur de fence aux appels SYNC_SPAN, qui sont échantillonnés.
+  - Sur les 60 intervalles échantillonnés, entre le signal observé et la libération de la soumission
+    avec rapports, médiane 16,72 ms. Le second gros envoi arrive pendant ce délai dans les 60 cas.
+    Sa propre durée GPU active médiane atteint 26,55 ms. Il reste 22,03 ms entre présentation et libération
+    de cet envoi. Ces durées se chevauchent.
+  - Vérification élargie entre les marqueurs 3000 et 3600. Sélection des paires de fences f et f+2
+    avec durées GPU actives ≥1 et ≥10 ms respectivement, 600 paires. C'est une inférence hors des
+    appels échantillonnés. Le second envoi précède la libération du premier dans 599 cas (médiane
+    8,55 ms d'avance). Le GPU le commence entre 0 et 0,5 ms après cette libération dans 422 cas.
+    Médianes de travail GPU 4,17 et 26,45 ms. Les horodatages calibrés restent approximatifs.
+  - **Hypothèse** à isoler avant toute modification d'ordre. Mesurer par fence les durées de wm_done,
+    oq_cb, la contention de gen_lock et la valeur attendue par wb_wait. Vérifier si la première partie
+    de la seconde soumission touche réellement les mêmes pages. Ne pas attribuer toute la durée à une
+    seule fonction ni la compter comme gain possible. OQ_BATCH, WB_SIMD et WB_SPLIT déjà testés.
+
+### 15 décembre 2026 — fin de soumission et recopie, chapitre 6
+
+- **Mesuré** sur `test/ch6-occlusion-capacity`, `e49caa1` ([Windows](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49647327647)).
+  i7-4790K, RTX 2060 SUPER, PumpHulk_Entrance fixe à deux, OQ_LARGE=1, WB_MIRROR=wait, WB_SIMD=0,
+  REPLAY_PAR=1, REPLAY_PAR_THREADS=3, TRACE=perf, TRACE_TL=1, SYNC_SPAN=1, sans génération.
+  COMP_PRIO=ab, AB=8, Windows confirme les priorités 0 et 1. Fenêtres entières dans f3121–4080,
+  après la montée du volume recopié et avant la compilation locale concurrente. Le chargement comporte
+  une expiration de 1 s. Fin normale à 4892 images, 0 validation, échec shader ou dessin sauté.
+- **Écarté comme réglage par défaut**. Deux blocs de 420 images. Normal 12,50 FPS (80,01 ms,
+  max 170,37), au-dessus 12,30 (81,30 ms, max 154,65). Les écarts ne suffisent pas à établir un gain.
+  Volumes médians fusionnés 1,50 et 1,48 Mo. Pour le premier envoi à priorité normale, coût médian
+  de wm_done 15,04 ms dont 12,22 de fusion, 2,36 de vérification. L'attente de gen_lock (0,90 ms)
+  est déjà incluse. Environ 15 148 appels oq_cb (RVA 0xe7130 vérifiée par COFF), 1,81 ms cumulées
+  en médiane. Le second envoi (fence +2) attend explicitement le premier dans wb_wait sur une partie
+  intermédiaire au moins 0,5 ms dans 410/420 cas en A et 375/420 en B. Durées médianes par image
+  en comptant zéro sous le seuil 6,02 et 5,35 ms. La dépendance est confirmée, le caractère nécessaire
+  de chacune des pages reste à vérifier.
+
+### 15 décembre 2026 — écriture des octets modifiés du miroir
+
+- **Mesuré** sur `test/ch6-occlusion-capacity`, `94a80e8` ([Windows](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49649615421)).
+  Configuration de l'entrée précédente, priorité normale, WB_BITS=ab et AB=8. B parcourt les bits actifs
+  des vecteurs mixtes et écrit les seuls octets modifiés, sans décoder leurs longueurs de séries comme
+  WB_SIMD. Chemin désactivé par défaut. Test local du code extrait avec Zig sur 65 536 masques et
+  10 000 cas de longueurs et d'alignements (sentinelles, pages, comptes et comparaison de la copie privée).
+- Chapitre 6, après f2940, fenêtres complètes hors bascules, 840 images par mode, A 12,62 FPS à 79,21 ms,
+  B 12,72 à 78,60 ms. Les temps médians des fenêtres sont de 77,42 et 77,48 ms. Pas de preuve d'un
+  gain durable de FPS. Sous-ensemble f3121–4560 à volume médian similaire (1,50 Mo par grosse soumission),
+  A 420 images à 12,35 FPS, B 840 à 12,72. Pics 217,23 et 187,31 ms.
+  - Effet local net sur cette scène. Médianes de fusion 11,80 → 3,99 ms et de wm_done 14,54 → 6,31 ms.
+    En attente de la première grosse soumission au moins 0,5 ms dans wb_wait, 400/420 → 2/840.
+    L'intervalle entre le signal observé et la libération passe de 17,56 à 9,49 ms.
+  - SYNC_SPAN, 42 et 84 intervalles. Au second gros envoi, médianes de délai avant début GPU
+    9,72 → 4,92 ms et de durée entre premier et dernier horodatage GPU 28,56 → 31,92 ms dont
+    26,34 → 26,49 ms actives. Après le dernier envoi Vulkan il reste 23,02 → 23,64 ms jusqu'à
+    la fin GPU. L'économie sur la recopie ne se retrouve pas intégralement dans le temps d'image.
+  - Les deux vues sont visibles dans les captures. Expiration de 1 s pendant le chargement. Fin normale
+    à 4 892 images, zéro erreur de validation, échec de shader ou dessin sauté.
+- Chapitre 8, Checkpoint_ShipGraveyard_FromSettlement, même build avec TRACE=perf seul, après f3060.
+  A 480 images à 19,75 FPS (50,63 ms, pic 90,47), B 840 à 19,82 FPS (50,46 ms, pic 104,59).
+  Les deux vues s'affichent, sortie normale à 4 652 images, aucun dessin sauté ou échec de shader signalé.
+  Les captures ponctuelles des deux chapitres ne remplacent pas un parcours complet ni une comparaison console.
+- **Décision** garder WB_BITS expérimental. Ne pas répéter le test de priorité ou la même comparaison de fusion.
+  Pour la suite, identifier les parties de la seconde soumission qui occupent le GPU après le dernier
+  vkQueueSubmit. Corréler leurs horodatages par partie aux tailles des passes sans forcer le replay série.
+  Vérifier si les commandes coûteuses peuvent être enregistrées et envoyées plus tôt à ordre GPU constant.
+
+### 15 décembre 2026 — après le dernier envoi Vulkan, chapitre 6
+
+- **Mesuré** sur `test/ch6-occlusion-capacity`, `ff952a0` ([Windows](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49656468561)).
+  PumpHulk_Entrance à deux, i7-4790K et RTX 2060 SUPER, 1080p sans génération. OQ_LARGE=1,
+  WB_MIRROR=wait, WB_BITS=1, WB_SIMD=0, REPLAY_PAR=1, REPLAY_PAR_THREADS=3, TRACE=perf, TRACE_TL=1,
+  SYNC_SPAN=1, PAR_PARTS=1, PAR_FINE=ab, AB=8. Après f2940, 840 images par réglage hors bascules.
+  **Écarté** comme changement par défaut. A cible 384 dessins, 78,86 ms (12,68 FPS), pic 154,59.
+  B cible 192, 78,70 ms (12,71 FPS), pic 200,06. Deux vues présentes. Une expiration de 1 s au
+  chargement, sortie normale à 4892 images, 0 erreur de validation, échec shader ou dessin sauté.
+- Les lignes par-chunk retardent le dernier envoi. Sur les grosses soumissions tardives (>10 ms GPU)
+  hors échantillon de détail, 780 A et 772 B, médianes de délai après le dernier envoi 22,66 et
+  22,46 ms. De la demande initiale à la fin GPU 36,87 et 36,76 ms, dont 26,33 ms GPU dans les deux cas.
+  Avec journal détaillé, 60 A et 68 B, délais après le dernier envoi 20,39 et 19,81 ms. En médiane
+  seulement 0,011 ms sans intervalle GPU mesuré dans ce délai. Les horodatages encadrent des commandes
+  et peuvent inclure des attentes internes au GPU.
+- A, les morceaux 6 et 7 (indices depuis zéro) isolés en groupes distincts portent l'essentiel du délai.
+  Le 6, isolé 40 fois, 378 dessins, 6 dispatches, 191 passes 1920×1080, médiane 9,76 ms après envoi.
+  Le 7, isolé 58 fois, 286 dessins, 31 dispatches, 121 passes dont 57 à 1920×1080, 9,82 ms.
+  Le tampon final seul couvre 0,42 ms. En B les 13 morceaux au lieu de 8 se regroupent à l'envoi.
+- Diagnostic distinct, REPLAY_PAR_OPLOG=1950,1981. Sur les 150 derniers envois examinés,
+  147 présentent deux paires de SET_RT consécutifs dans cette plage. Ne pas en déduire que les
+  cibles sont identiques sans comparer les paramètres et les interruptions de passe.
+
+### 16 décembre 2026 — test de réouverture des passes en attente
+
+- **Compilé, pas encore mesuré en jeu** sur `test/ch6-occlusion-capacity`, `5383330`
+  ([Windows](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49659407342)).
+  Le PC de test est devenu indisponible avant le lancement. Reprendre directement ce binaire,
+  sans refaire PAR_FINE ni le journal OPLOG. Archive de l'exécutable seul, SHA-256
+  `d16daa8893e3130cb8ed58a319cd7775907654e2e1c30ca72bd530e173078f52`.
+- Chapitre 6, configuration précédente sauf PAR_FINE désactivé et PAR_KEEP_RT=ab. Comparer les
+  fenêtres homogènes après f2940. Les lignes par-target donnent dans l'ordre la fence, le morceau,
+  l'activation, les paires consécutives, les cibles vides, les restaurations identiques, les passes
+  conservées, les fins par changement de cible, barrière explicite et autre commande.
+  Si aucune passe n'est conservée, ne pas interpréter les écarts de FPS comme un effet du réglage.
+  Vérifier la visibilité des écritures GPU et les deux vues avant tout changement de défaut.
+  Si le gain est reproductible, le valider sur les autres chapitres sans génération d'images.
+
+### 16/12/2026 — mesures sur le PC i7-4790K, RTX 2060 SUPER
+
+- Branche test/ch6-occlusion-capacity, main déjà ancêtre, diagnostic indw de #134 intégré en 4a2fdda.
+  Essais Windows en écran partagé 1080p sans génération. Un seul réglage ab par lancement, AB=8,
+  TRACE=perf, REPLAY_PAR=1, WB_MIRROR=wait. Intervalles moyens sur fenêtres homogènes de 60 images
+  après f2940 au chapitre 6 fixe (600 A, 780 B), après f3060 ailleurs (480 A, 780 B).
+  Les mesures entre exécutables ne constituent pas une comparaison. Ne pas répéter les gains <2 %.
+- WB_GPU=ab, OQ_LARGE=1, WB_SIMD=0, trois threads. Perte Vulkan à f3560 au chapitre 8 en 5620513,
+  écriture invalide, cause exacte non démontrée. ade0de8 protège la taille et la liste du prologue
+  contre les découvertes de pages en parallèle. Un parcours complet de 4532 images sans blocage
+  au chapitre 8, aucune traînée visible sur 11 captures du canonnier. 48,86 → 49,26 ms.
+  Chapitre 6 PumpHulk_Entrance 83,14 → 86,30 ms, 129575 pages fusionnées, 29147 replis cumulés.
+  Écarté pour les FPS. Garder wait. Une page à plusieurs recopies attend encore et peut retenir la partie.
+- OQ_LARGE=ab, 9ce9026, deux threads, OCCLUSION=log. [PR #135](https://github.com/sinedgiveaways/Orbitals-Together/pull/135)
+  isolée sur main. Chapitre 6 en mouvement latéral alterné 65,12 → 66,03 ms, 381 dessins non comptés
+  au premier relevé f3120 puis zéro. Chapitres 4 et 10 fixes 68,80 → 69,10 et 62,51 → 62,91 ms,
+  aucune saturation observée en jeu. Le +34 % historique est local à la vue fixe saturée avec after.
+- SKIP_DRAWS=ab, SKIP_DRAWS_FROM=3120, ade0de8, trois threads, OQ_LARGE=1, WB_SIMD=0.
+  Chapitre 6 fixe 78,97 → 34,20 ms, temps hors limitation 78,97 → 28,58 ms, replay 30,89 → 8,50 ms,
+  GPU 29,29 → 3,44 ms, attente de fence du rendu 23,25 → 0,17 ms. Ces temps se chevauchent.
+  Le retour du rendu en A est visible. B est noir, conserve les copies, effacements, états et synchros.
+  Ce contrôle ne mesure pas la logique seule et ne démontre pas 30 FPS jouables.
+- PAR_KEEP_RT=ab en 5383330, chapitre 6 fixe, OQ_LARGE=1, WB_SIMD=0, WB_BITS=1, trois threads,
+  SYNC_SPAN=1, TRACE_TL=1, PAR_PARTS=1. 76,31 → 74,24 ms (+2,8 % en FPS), GPU 29,10 → 26,72 ms.
+  Grosses soumissions parallèles échantillonnées (47 A, 60 B), environ 249 passes conservées en B.
+  Sur les paires de présentations consécutives tracées (60 A, 78 B), début GPU médian à 66,22 → 64,43 ms,
+  fin GPU 22,76 → 20,57 ms après le dernier envoi. À valider visuellement et hors chapitre 6 avant tout défaut.
+- PAR_EARLY=ab en 59ae2fa, mêmes réglages avec PAR_KEEP_RT=1. A envoie déjà les groupes prêts.
+  B réserve le thread de replay à l’envoi dans l’ordre dès disponibilité, les trois workers enregistrent.
+  76,82 → 74,84 ms (+2,6 % en FPS), médianes de fenêtres 76,40 → 74,46 ms. Pic A à f3731 de 352,2 ms.
+  Sur 45 A et 60 B grosses soumissions parallèles échantillonnées, 8 morceaux en 4 → 8 groupes médians,
+  envois dans l’ordre, médiane du délai moyen prêt à envoyé 1,36 → 0,40 ms. Premier envoi après début
+  de soumission 5,26 → 5,54 ms. Sur les paires de présentations consécutives tracées (60 A, 78 B),
+  médianes depuis la présentation précédente, soumission CPU 61,12 → 58,69 ms, début GPU 66,24 → 64,07 ms,
+  queue GPU après dernier envoi 20,89 → 20,16 ms. Ne pas attribuer toute l’avance au premier envoi.
+  En B l’attente précédente finit vers 20,38 ms, premier submit à 20,73 ms, reports de 36,85 à 49,14 ms,
+  appel lourd à 57,90 ms. Prochaine mesure utile, décomposer le temps avant cet appel entre logique et attentes.
+  Aucun de ces réglages n’est activé par défaut. Ne pas additionner les gains de lancements différents.
+  Vérifier stabilité, visibilité et autres scènes avant toute promotion. Aucun test sur RTX 4080 ici.
 
 ## Transmettre une découverte
 
