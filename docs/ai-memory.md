@@ -1093,6 +1093,46 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   Vérifier la visibilité des écritures GPU et les deux vues avant tout changement de défaut.
   Si le gain est reproductible, le valider sur les autres chapitres sans génération d'images.
 
+### 16/12/2026 — mesures sur le PC i7-4790K, RTX 2060 SUPER
+
+- Branche test/ch6-occlusion-capacity, main déjà ancêtre, diagnostic indw de #134 intégré en 4a2fdda.
+  Essais Windows en écran partagé 1080p sans génération. Un seul réglage ab par lancement, AB=8,
+  TRACE=perf, REPLAY_PAR=1, WB_MIRROR=wait. Intervalles moyens sur fenêtres homogènes de 60 images
+  après f2940 au chapitre 6 fixe (600 A, 780 B), après f3060 ailleurs (480 A, 780 B).
+  Les mesures entre exécutables ne constituent pas une comparaison. Ne pas répéter les gains <2 %.
+- WB_GPU=ab, OQ_LARGE=1, WB_SIMD=0, trois threads. Perte Vulkan à f3560 au chapitre 8 en 5620513,
+  écriture invalide, cause exacte non démontrée. ade0de8 protège la taille et la liste du prologue
+  contre les découvertes de pages en parallèle. Un parcours complet de 4532 images sans blocage
+  au chapitre 8, aucune traînée visible sur 11 captures du canonnier. 48,86 → 49,26 ms.
+  Chapitre 6 PumpHulk_Entrance 83,14 → 86,30 ms, 129575 pages fusionnées, 29147 replis cumulés.
+  Écarté pour les FPS. Garder wait. Une page à plusieurs recopies attend encore et peut retenir la partie.
+- OQ_LARGE=ab, 9ce9026, deux threads, OCCLUSION=log. [PR #135](https://github.com/sinedgiveaways/Orbitals-Together/pull/135)
+  isolée sur main. Chapitre 6 en mouvement latéral alterné 65,12 → 66,03 ms, 381 dessins non comptés
+  au premier relevé f3120 puis zéro. Chapitres 4 et 10 fixes 68,80 → 69,10 et 62,51 → 62,91 ms,
+  aucune saturation observée en jeu. Le +34 % historique est local à la vue fixe saturée avec after.
+- SKIP_DRAWS=ab, SKIP_DRAWS_FROM=3120, ade0de8, trois threads, OQ_LARGE=1, WB_SIMD=0.
+  Chapitre 6 fixe 78,97 → 34,20 ms, temps hors limitation 78,97 → 28,58 ms, replay 30,89 → 8,50 ms,
+  GPU 29,29 → 3,44 ms, attente de fence du rendu 23,25 → 0,17 ms. Ces temps se chevauchent.
+  Le retour du rendu en A est visible. B est noir, conserve les copies, effacements, états et synchros.
+  Ce contrôle ne mesure pas la logique seule et ne démontre pas 30 FPS jouables.
+- PAR_KEEP_RT=ab en 5383330, chapitre 6 fixe, OQ_LARGE=1, WB_SIMD=0, WB_BITS=1, trois threads,
+  SYNC_SPAN=1, TRACE_TL=1, PAR_PARTS=1. 76,31 → 74,24 ms (+2,8 % en FPS), GPU 29,10 → 26,72 ms.
+  Grosses soumissions parallèles échantillonnées (47 A, 60 B), environ 249 passes conservées en B.
+  Sur les paires de présentations consécutives tracées (60 A, 78 B), début GPU médian à 66,22 → 64,43 ms,
+  fin GPU 22,76 → 20,57 ms après le dernier envoi. À valider visuellement et hors chapitre 6 avant tout défaut.
+- PAR_EARLY=ab en 59ae2fa, mêmes réglages avec PAR_KEEP_RT=1. A envoie déjà les groupes prêts.
+  B réserve le thread de replay à l’envoi dans l’ordre dès disponibilité, les trois workers enregistrent.
+  76,82 → 74,84 ms (+2,6 % en FPS), médianes de fenêtres 76,40 → 74,46 ms. Pic A à f3731 de 352,2 ms.
+  Sur 45 A et 60 B grosses soumissions parallèles échantillonnées, 8 morceaux en 4 → 8 groupes médians,
+  envois dans l’ordre, médiane du délai moyen prêt à envoyé 1,36 → 0,40 ms. Premier envoi après début
+  de soumission 5,26 → 5,54 ms. Sur les paires de présentations consécutives tracées (60 A, 78 B),
+  médianes depuis la présentation précédente, soumission CPU 61,12 → 58,69 ms, début GPU 66,24 → 64,07 ms,
+  queue GPU après dernier envoi 20,89 → 20,16 ms. Ne pas attribuer toute l’avance au premier envoi.
+  En B l’attente précédente finit vers 20,38 ms, premier submit à 20,73 ms, reports de 36,85 à 49,14 ms,
+  appel lourd à 57,90 ms. Prochaine mesure utile, décomposer le temps avant cet appel entre logique et attentes.
+  Aucun de ces réglages n’est activé par défaut. Ne pas additionner les gains de lancements différents.
+  Vérifier stabilité, visibilité et autres scènes avant toute promotion. Aucun test sur RTX 4080 ici.
+
 ## Transmettre une découverte
 
 Garder ici un résumé court et un lien vers la preuve ou la documentation détaillée. Ajouter une entrée
