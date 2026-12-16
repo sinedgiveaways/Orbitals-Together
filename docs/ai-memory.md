@@ -47,6 +47,19 @@ sur la branche voulue et lui donner cette consigne :
     presque rien. Hypothèse : GPU resté à basse fréquence. Demandé le 16/12 : « Performances maximales » dans le
     panneau NVIDIA et `nvidia-smi` pendant le jeu, puis l'ancien pilote. Les autres jeux Vulkan du joueur tournent
     normalement.
+  - **Chapitre 6, tache sombre de la vue de droite, toujours là avec `WB_MIRROR=wait`** (mainteneur, RTX 4080,
+    session `20261216-132145`, asset 890391858) : un quadrilatère sombre à bords droits sur la paroi de glace
+    derrière la rambarde et au sol, qui apparaît ou disparaît selon l'angle de la caméra (captures 1 et 5 : tache ;
+    2 et 4 : rien ; l'ombre ronde sous le joueur qui saute n'est pas en cause). Ce n'est donc pas le miroir, et pas le
+    draw `f20a4a93…` (absent des dumps 1-3). Dump-1 : la scène éclairée 0xf65a00000 est propre au début des lumières
+    (passe 0191), la tache est là au composite 0253 (fs `733f577246584487`). **Indice : `stats.txt` des dumps 1 et 2,
+    les 10 volumes de lumière (fs `8bb6806bdab876c7`) dessinés avec le test de profondeur (GEQUAL) ont 0 fragment
+    alors que leurs triangles passent le clipping ; ceux dessinés caméra dedans (test coupé) couvrent toute la vue.**
+    Une lumière « caméra dehors » n'éclaire donc jamais : quand l'angle fait passer la caméra hors d'un volume, sa
+    zone s'éteint. Suspect principal : le test de bornes de profondeur (`SetDepthBounds`, appliqué depuis c2495b0,
+    0.6.10) ; aussi possibles : stencil, culling. #137 (sur #132) ajoute ces états à `passes.txt` et
+    `ORBITALS_DEPTH_BOUNDS=0/ab`. Test demandé : `ORBITALS_DEPTH_BOUNDS=ab` + `ORBITALS_AB=5` là où la tache
+    apparaît (elle doit clignoter si c'est ça), puis Maj+F9 tache visible.
   - **Un seul bug visuel, selon le mainteneur (14/12) ; absent en `memory = import`** : les traînées du chapitre 8 (vue du canonnier), le ciel
     orange par moments et la tache claire au plafond du chapitre 12 sont la même chose. Le traiter comme un seul
     problème et ne plus chercher trois causes. Indices déjà réunis : tous dans des effets ou un éclairage calculés par
