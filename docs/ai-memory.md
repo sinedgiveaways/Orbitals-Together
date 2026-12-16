@@ -56,6 +56,15 @@ sur la branche voulue et lui donner cette consigne :
     (`PASS_TIMING=1`, frame 2400) : 120 ms de GPU par trame, dont 107 ms dans 112 passes 1920x1080 (environ 0,96 ms
     chacune) et seulement 0,17 ms de calcul. Demandé ensuite : `ORBITALS_PASS_TIMING=draw` (les 40 paires de shaders
     les plus chères), à comparer au même run sur la RTX 4080 du mainteneur.
+    **Trouvé (16/12, `PASS_TIMING=draw`, Pasty `l4` contre mainteneur `20261216-183852`)** : ce n'est pas uniforme.
+    Quelques paires de shaders sont 30 à 70 fois plus lentes sur la 5070 Ti, et les autres vont aussi vite ou plus
+    vite : `e5fe077c`/`93b54007` 74,8 ms contre 2,0 (en jeu), `3db7574f`/`d64e1b92` 29,7 contre 0,8 (menu, un seul
+    draw plein écran), `3db7574f`/`e2d9a1f0` 19,4 contre 0,26, `3c4623c2`/`9442790a` 10,0 contre 0,35,
+    `76e5a93b`/`675a6ab3` 5,2 contre 0,18 ; aussi `b2a46216`, `306d31e1`, `3c597925`. Total des paires : 107 ms
+    contre 5. Le pilote RTX 50 compile donc mal certains shaders traduits. `93b54007` et `e2d9a1f0` sont les deux
+    programmes dont la poignée de texture passe par un ULOP3 gardé (refusés jusqu'au 25/11). Hypothèses à vérifier
+    sur leur GLSL : `precise` sur tous les registres, boucles `do … while (g && ++loops < LOOP_CAP)`, branches de
+    choix de texture (Alternatives), `subgroupShuffle`. GLSL demandé au mainteneur (`spirv\` du jeu, release privée).
   - **Chapitre 6, tache sombre de la vue de droite, toujours là avec `WB_MIRROR=wait`** (mainteneur, RTX 4080,
     session `20261216-132145`, asset 890391858) : un quadrilatère sombre à bords droits sur la paroi de glace
     derrière la rambarde et au sol, qui apparaît ou disparaît selon l'angle de la caméra (captures 1 et 5 : tache ;
