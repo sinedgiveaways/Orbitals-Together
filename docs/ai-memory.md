@@ -41,6 +41,9 @@ sur la branche voulue et lui donner cette consigne :
     `instanceCount = firstInstance = 0xffffffff` à la mort (4,3 milliards d'instances, perte du périphérique).**
     Build `indw:` (#134, run 49758431109) envoyé à Samro le 16/12 : les lignes `indw:` après `indbad:` nommeront le
     compute qui écrit ces arguments. Voir l'entrée « AMD RX 6650 XT sur 0.6.19 ».
+  - **#133 corrigé par #139 (16/12 19:17, Pasty, RTX 5070 Ti, commentaire 7782738959)** : 30 fps au menu et en
+    jeu (le plafond du jeu), environ 30 ms par trame, contre 22 au menu et 4 en jeu avant. Cause confirmée : la
+    forme à drapeaux. Reste à vérifier : pas de régression AMD (#25).
   - **#133, cause probable et correction candidate (16/12, Kiro, non testée sur RTX 50)** : les 9 paires lentes
     (11 à 48 fois la RTX 4080) sont exactement les programmes en forme à drapeaux (`sm86/translate/flow_flags.py`) :
     34 à 255 phis booléens dans leur SPIR-V, au plus 16 dans les 58 autres paires mesurées (archive `spirv.7z` du
