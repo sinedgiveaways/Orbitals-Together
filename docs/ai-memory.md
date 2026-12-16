@@ -46,7 +46,11 @@ sur la branche voulue et lui donner cette consigne :
     lentes de façon uniforme, menu compris (environ 2 ms par passe 1080p), le calcul et les copies ne coûtent
     presque rien. Hypothèse : GPU resté à basse fréquence. Demandé le 16/12 : « Performances maximales » dans le
     panneau NVIDIA et `nvidia-smi` pendant le jeu, puis l'ancien pilote. Les autres jeux Vulkan du joueur tournent
-    normalement.
+    normalement. **Fréquence écartée (16/12)** : « Performances maximales » déjà réglé, `nvidia-smi` donne 3105-3120
+    MHz, P0, 87-100 % d'utilisation : le GPU travaille à plein. Types de mémoire, pool de textures (type 1),
+    fonctions Vulkan et liaison GPL identiques à la RTX 4080 du mainteneur (pipelines optimisés bien remplacés).
+    Écran 165 Hz. Demandé (commentaire 7779503179) : menu avec `ORBITALS_FEEDBACK=restart`, puis `ORBITALS_GPL=0`,
+    puis `ORBITALS_VK_SUBGROUP_PIN=0`, et vérifier que Smooth Motion, RTX HDR et les overlays sont coupés.
   - **Chapitre 6, tache sombre de la vue de droite, toujours là avec `WB_MIRROR=wait`** (mainteneur, RTX 4080,
     session `20261216-132145`, asset 890391858) : un quadrilatère sombre à bords droits sur la paroi de glace
     derrière la rambarde et au sol, qui apparaît ou disparaît selon l'angle de la caméra (captures 1 et 5 : tache ;
