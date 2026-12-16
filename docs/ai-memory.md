@@ -50,7 +50,7 @@ sur la branche voulue et lui donner cette consigne :
   - **Chapitre 6, tache sombre de la vue de droite, toujours là avec `WB_MIRROR=wait`** (mainteneur, RTX 4080,
     session `20261216-132145`, asset 890391858) : un quadrilatère sombre à bords droits sur la paroi de glace
     derrière la rambarde et au sol, qui apparaît ou disparaît selon l'angle de la caméra (captures 1 et 5 : tache ;
-    2 et 4 : rien ; l'ombre ronde sous le joueur qui saute n'est pas en cause). Ce n'est donc pas le miroir, et pas le
+    2 et 4 : rien ; l'ombre ronde sous le joueur qui saute n'est pas en cause). Ce n'est donc pas le trou que corrige `wait` (voir plus bas pour le miroir), et pas le
     draw `f20a4a93…` (absent des dumps 1-3). Dump-1 : la scène éclairée 0xf65a00000 est propre au début des lumières
     (passe 0191), la tache est là au composite 0253 (fs `733f577246584487`). **Indice : `stats.txt` des dumps 1 et 2,
     les 10 volumes de lumière (fs `8bb6806bdab876c7`) dessinés avec le test de profondeur (GEQUAL) ont 0 fragment
@@ -71,6 +71,14 @@ sur la branche voulue et lui donner cette consigne :
     présentes), `wait` actif, `ORBITALS_AB=5`, mais **`ORBITALS_DEPTH_BOUNDS` absent de l'environnement** et
     `DUMP_DRAWS=f20a4a93…` encore là. Le « rien ne clignote » du mainteneur ne disculpe donc pas les bornes de
     profondeur : le test `ab` n'a pas tourné. À refaire en vérifiant la ligne `sys:   ORBITALS_DEPTH_BOUNDS=ab`.
+  - **Correction candidate de la tache du chapitre 6 (17/12, Kiro, non testée en jeu)** : `ORBITALS_WB_UNSIZED`
+    passe de `vram` à `merge` par défaut (branche `fix/wb-unsized-merge`, sur #132). Raisonnement : le bug est absent
+    en `import`, donc il vient du miroir ; `wait` ne couvre que les recopies fusionnées, or les écritures des shaders
+    dans un storage buffer de taille inconnue restaient seulement en VRAM. Dès que le CPU écrit dans la même page de
+    4 Kio, la synchro suivante remonte la page entière depuis la mémoire du jeu, qui n'a jamais reçu les octets du GPU,
+    et les efface : intermittent selon ce que le CPU écrit. L'échec de `merge` du 17/11 (perte du périphérique) venait
+    de la fusion dans un compute shader, supprimée depuis. Test : jeu normal au chapitre 6 sans variable ; si la tache
+    revient, la piste est fausse. Coût à mesurer sur le 4790K avec `ORBITALS_WB_UNSIZED=ab`.
   - **Un seul bug visuel, selon le mainteneur (14/12) ; absent en `memory = import`** : les traînées du chapitre 8 (vue du canonnier), le ciel
     orange par moments et la tache claire au plafond du chapitre 12 sont la même chose. Le traiter comme un seul
     problème et ne plus chercher trois causes. Indices déjà réunis : tous dans des effets ou un éclairage calculés par

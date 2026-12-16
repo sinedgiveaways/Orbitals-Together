@@ -265,20 +265,30 @@ static int ssbo_slot(const GfxShaderRes *r, int st, int *ubo) {
 // cbuf_slot - 3, byte offset handle * 4). The Depths terrain reads its vertices through one, about 500 draws a frame;
 // with a zero buffer they collapse and the ground is missing. MacNativeGames resolves these the same way (NVN_RB_SBUFU,
 // games/totk/third_party/d2r_gfx/gfx/nvn/nvn_mtl.m @ b75be8cf).
-// ORBITALS_WB_UNSIZED (stores into a storage buffer of unknown size, an address from a uniform block): "vram"
-// (default) leaves them in the pool's VRAM mirror, where later GPU work reads them; "merge" merges them back to guest
-// memory by bytes; "whole" copies the binding back whole. With merge the RTX 4080 lost the device inside the merge
-// after the logos (read invalid at 0x20003a52b000 and 0x20003a585000), with whole the render graph read 0x104; with
-// no write-back at all (WB_MERGE=none) and with texel views alone merged, both runs played on (17/11/2026).
+// ORBITALS_WB_UNSIZED (stores into a storage buffer of unknown size, an address from a uniform block): "merge"
+// (default) merges them back to guest memory by bytes, on the CPU at the fence (vk_mem_gpu_wrote_merged), as the sized
+// ones; "vram" leaves them in the pool's VRAM mirror, where later GPU work reads them; "whole" copies the binding back
+// whole; "ab": merge in the B blocks, vram in the A blocks. On 17/11/2026 merge lost the device on the RTX 4080 inside
+// the merge after the logos (read invalid at 0x20003a52b000 and 0x20003a585000): that merge ran in a compute shader,
+// code since removed (vk_mem_mirror.c, ORBITALS_WB_MERGE); with whole the render graph read 0x104.
+// "vram" was the default until 17/12/2026. It breaks as soon as the CPU writes a page that holds such stores: the next
+// mirror sync uploads the whole 4 KiB page from guest memory, which never got the GPU's bytes, so they revert to old
+// ones in VRAM. That depends on what the CPU writes in which frame, so it comes and goes, and ORBITALS_MEMORY=import,
+// where the GPU stores into guest memory itself, never shows it: as the single visual bug that ORBITALS_WB_MIRROR=wait
+// left (chapter 6 dark patch, RTX 4080, runs 20261216-132145 to -142904, wait on). Merged, the GPU's bytes reach
+// guest memory, the merge marks the pages for ORBITALS_WB_MIRROR=wait, and a later upload carries them.
 static int unsized_mode(void) {
     static int m = -1;
     if (m < 0) {
         const char *e = cfg_get("ORBITALS_WB_UNSIZED");
-        m = e && !strcmp(e, "merge") ? 2 : e && !strcmp(e, "whole") ? 1 : 3;
+        m = e && !strcmp(e, "vram") ? 3 : e && !strcmp(e, "whole") ? 1 : e && !strcmp(e, "ab") ? 4 : 2;
         rt_log("vk: stores into storage buffers of unknown size: %s (ORBITALS_WB_UNSIZED)",
-               m == 2 ? "merged back by bytes" : m == 1 ? "copied back whole" : "kept in VRAM");
+               m == 4   ? "merged back by bytes in the B blocks, kept in VRAM in the A blocks"
+               : m == 2 ? "merged back by bytes"
+               : m == 1 ? "copied back whole"
+                        : "kept in VRAM");
     }
-    return m;
+    return m == 4 ? (rt_ab() ? 2 : 3) : m;
 }
 
 // The last storage bindings a shader writes (marked when unsized and kept in VRAM, unsized_mode 3), for the readback probe
