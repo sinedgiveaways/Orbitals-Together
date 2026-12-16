@@ -32,8 +32,9 @@ sur la branche voulue et lui donner cette consigne :
   un bug » du lanceur vers Orbitals-Together (#116), mémoire et docs. Rien de cela n'est publié.
 - **En attente d'un test, ne rien changer avant le résultat :**
   - Issue #25 (Samro2364, RX 6650 XT) : blocage GPU à la mort en écran partagé. VRAM non saturée, aucun draw seul en
-    cause ; mode mémoire écarté (15/12). Suspect : le draw indirect vs `b0bfec4affd163d9`, premier non fini dans 3 runs
-    sur 3. Test proposé : `ORBITALS_IND_READ=b0bfec4a`. Voir l'entrée
+    cause ; mode mémoire écarté (15/12). **16/12 : le draw indirect vs `b0bfec4affd163d9` reçoit du GPU
+    `instanceCount = firstInstance = 0xffffffff` à la mort (4,3 milliards d'instances, perte du périphérique).**
+    Reste à trouver le compute qui écrit ces arguments. Voir l'entrée
     « AMD RX 6650 XT sur 0.6.19 ».
   - **Un seul bug visuel, selon le mainteneur (14/12) ; absent en `memory = import`** : les traînées du chapitre 8 (vue du canonnier), le ciel
     orange par moments et la tache claire au plafond du chapitre 12 sont la même chose. Le traiter comme un seul
@@ -679,6 +680,18 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   de subgroup à 32 ne vaut que pour le compute (stages `0x20`) : les shaders graphiques tournent en 64. Test suivant :
   `ORBITALS_IND_READ=b0bfec4a` (+ `TRACE=perf`, `GPU_CRUMBS_DRAW=1`) : lignes `indd:` (instances CPU et GPU de ce
   draw à chaque frame) et `indbad:` au-delà d'un million.
+- **Résultat (16/12, ZIP `orbitals-diagnostic-20261215-232446`, `0.6.19-21-gd458417`, `memory = import`, RX 6650 XT,
+  pilote 26.11.2) : cause du blocage trouvée.** À f55271, le draw vs `b0bfec4a` (arguments à `0xf00ea8050`) a
+  **`instanceCount = 0xffffffff` et `firstInstance = 0xffffffff` côté GPU**. La guest memory disait 32 instances.
+  Ligne `indbad:` : les arguments ont été écrits par le GPU dans la même soumission (717411). Le GPU dessine donc
+  4,3 milliards d'instances, ne finit pas, et le pilote perd le périphérique (`FATAL: vk: upload submit failed (-4)`,
+  `VK_ERROR_DEVICE_LOST`). Les marques le confirment : `b0bfec4a` est entre la dernière marque finie et la dernière
+  commencée. Dans les 187 frames précédentes, le GPU y écrivait des comptes sains (32, 96, 128). Les deux mots à
+  `0xffffffff` en même temps ressemblent à un résultat « vide » (un minimum initialisé à ~0 que rien ne baisse, ou
+  un remplissage à -1 non réécrit). Le programme compute qui écrit ces arguments n'est pas encore identifié. Prochain
+  diagnostic à écrire : à l'apparition d'un `indbad:`, nommer les dispatches, copies et remplissages de la
+  soumission qui écrivent l'adresse, avec la clé du programme, puis relire ce compute dans le corpus SPIR-V (atomiques
+  min/max, REDUX/MATCH, voies sorties, subgroup 32 contre 64 sur AMD).
 
 ### 12-13 décembre 2026 — polygones noirs en coop avec 0.6.18 ; 0.6.19 revient à `rec`
 
