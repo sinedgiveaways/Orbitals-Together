@@ -1078,6 +1078,21 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   147 présentent deux paires de SET_RT consécutifs dans cette plage. Ne pas en déduire que les
   cibles sont identiques sans comparer les paramètres et les interruptions de passe.
 
+### 16 décembre 2026 — test de réouverture des passes en attente
+
+- **Compilé, pas encore mesuré en jeu** sur `test/ch6-occlusion-capacity`, `5383330`
+  ([Windows](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/49659407342)).
+  Le PC de test est devenu indisponible avant le lancement. Reprendre directement ce binaire,
+  sans refaire PAR_FINE ni le journal OPLOG. Archive de l'exécutable seul, SHA-256
+  `d16daa8893e3130cb8ed58a319cd7775907654e2e1c30ca72bd530e173078f52`.
+- Chapitre 6, configuration précédente sauf PAR_FINE désactivé et PAR_KEEP_RT=ab. Comparer les
+  fenêtres homogènes après f2940. Les lignes par-target donnent dans l'ordre la fence, le morceau,
+  l'activation, les paires consécutives, les cibles vides, les restaurations identiques, les passes
+  conservées, les fins par changement de cible, barrière explicite et autre commande.
+  Si aucune passe n'est conservée, ne pas interpréter les écarts de FPS comme un effet du réglage.
+  Vérifier la visibilité des écritures GPU et les deux vues avant tout changement de défaut.
+  Si le gain est reproductible, le valider sur les autres chapitres sans génération d'images.
+
 ## Transmettre une découverte
 
 Garder ici un résumé court et un lien vers la preuve ou la documentation détaillée. Ajouter une entrée
