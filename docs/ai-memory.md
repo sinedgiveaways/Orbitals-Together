@@ -41,6 +41,13 @@ sur la branche voulue et lui donner cette consigne :
     `instanceCount = firstInstance = 0xffffffff` à la mort (4,3 milliards d'instances, perte du périphérique).**
     Build `indw:` (#134, run 49758431109) envoyé à Samro le 16/12 : les lignes `indw:` après `indbad:` nommeront le
     compute qui écrit ces arguments. Voir l'entrée « AMD RX 6650 XT sur 0.6.19 ».
+  - **Nettoyage de `orbitals-analysis` (16/12/2026, après la 0.6.20)** : 53 assets supprimés (3,6 Gio, toutes les
+    captures et tous les diagnostics du 12 au 15/12 et les autres runs du 16/12) : leurs bugs sont corrigés et les
+    entrées ci-dessous citent encore leurs identifiants, qui n'existent plus. Gardés (0,84 Gio) : `20261216-132145` et
+    `20261216-142904` avec leurs diagnostics (tache du chapitre 6, avant correction), le diagnostic `20261216-202024`
+    (run propre de la 0.6.20), `all-programs.7z`, `chapitre.7z`, et la branche `diagnostic-20261216-ch8-after`.
+    `spirv.7z` n'était plus dans la release. Le workflow `migrate.yml` reste : l'accès GitHub de l'agent ne peut pas
+    modifier les workflows ; à supprimer à la main.
   - **0.6.20 publiée le 16/12/2026** (tag `v0.6.20`, run 49905252816) : #132 `wait`, #138 `WB_UNSIZED=merge`, #139 forme
     à index de bloc, plus les mesures déjà sur `main`. Non incluses : #134 (`indw:`), #135 (`OQ_LARGE`), #137 (diag
     des bornes de profondeur). À surveiller : AMD (#25, forme à index non testée), coût de `wait` et de la fusion
