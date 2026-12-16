@@ -67,6 +67,10 @@ sur la branche voulue et lui donner cette consigne :
     dans ces deux dumps, les 51 passes de lumière testées en profondeur ont toutes des fragments. Les bornes de
     profondeur restent à tester (`ab`), mais sans indice qui les désigne. Les bords diagonaux suivent le monde, pas
     l'écran : un volume de lumière, un cône ou la limite d'une carte d'ombre, pas des tuiles d'écran.
+    **Run du 16/12 14:29** (`20261216-142904`, assets 890658030 et 891113057) : exe de #137 (lignes `raster:`
+    présentes), `wait` actif, `ORBITALS_AB=5`, mais **`ORBITALS_DEPTH_BOUNDS` absent de l'environnement** et
+    `DUMP_DRAWS=f20a4a93…` encore là. Le « rien ne clignote » du mainteneur ne disculpe donc pas les bornes de
+    profondeur : le test `ab` n'a pas tourné. À refaire en vérifiant la ligne `sys:   ORBITALS_DEPTH_BOUNDS=ab`.
   - **Un seul bug visuel, selon le mainteneur (14/12) ; absent en `memory = import`** : les traînées du chapitre 8 (vue du canonnier), le ciel
     orange par moments et la tache claire au plafond du chapitre 12 sont la même chose. Le traiter comme un seul
     problème et ne plus chercher trois causes. Indices déjà réunis : tous dans des effets ou un éclairage calculés par
