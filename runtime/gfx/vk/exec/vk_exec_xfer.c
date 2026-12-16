@@ -77,6 +77,7 @@ static void note_gpu_write(VkExec *ex, uint64_t addr, uint64_t size) {
     vk_usnap_drop(addr, size);
     if (nvn_gpu_only(addr)) return;
     wpage_note(ex, addr, size, "copy, clear or counter");
+    vk_ind_writer_note(addr, size, NULL, 4);   // ORBITALS_IND_READ's indw: lines
     Range *r = malloc(sizeof *r);
     if (!r) rt_fatal("vk: out of memory");
     *r = (Range){addr, size};

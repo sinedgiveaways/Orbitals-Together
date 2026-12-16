@@ -21,4 +21,4 @@ and dispatches, descriptors, and their parallel recording.
 | `vk_exec_xfer.c` | Copies, texture clears, events, counters and conditional rendering |
 | `vk_exec_par.c` | `ORBITALS_REPLAY_PAR`: a submit recorded in chunks on several threads after a light walk that tracks the state (`ORBITALS_REPLAY_WALK` measures it) |
 | `vk_mesh_cs.c` | Task/mesh as compute without mesh shaders: VRAM buffers per submit, compaction pipeline and whether a draw takes that path (`ORBITALS_MESH_COMPUTE`) |
-| `vk_ind_read.c` | Diagnostics `ORBITALS_IND_READ` (indirect arguments the GPU used, copied at the end of each pass) and `ORBITALS_IND_BARRIER` (their barriers without copies) |
+| `vk_ind_read.c` | Diagnostics `ORBITALS_IND_READ` (indirect arguments the GPU used, copied at the end of each pass; with a VS list, `indw:` lines name the dispatches, draws, copies and clears that wrote absurd arguments) and `ORBITALS_IND_BARRIER` (their barriers without copies) |

@@ -231,6 +231,7 @@ static int csw_reports;
 void vk_cswatch_counts(uint64_t lo, uint64_t hi) { csw_cnt_lo = lo, csw_cnt_hi = hi; }
 
 void vk_cswatch_bindnote(uint64_t addr, uint64_t size, const uint8_t *key, int kind) {
+    vk_ind_writer_note(addr, size, key, kind);   // ORBITALS_IND_READ's indw: lines (vk_ind_read.c)
     if (!csw_cnt_hi || addr >= csw_cnt_hi || addr + size <= csw_cnt_lo) return;
     if (kind == 0 && key) csw_cnt_bound = 1, memcpy(csw_cur_key, key, 8);
     plat_mutex_lock(&csw_lock);
