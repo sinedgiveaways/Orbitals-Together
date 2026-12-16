@@ -41,6 +41,10 @@ sur la branche voulue et lui donner cette consigne :
     `instanceCount = firstInstance = 0xffffffff` à la mort (4,3 milliards d'instances, perte du périphérique).**
     Build `indw:` (#134, run 49758431109) envoyé à Samro le 16/12 : les lignes `indw:` après `indbad:` nommeront le
     compute qui écrit ces arguments. Voir l'entrée « AMD RX 6650 XT sur 0.6.19 ».
+  - **0.6.20 publiée le 16/12/2026** (tag `v0.6.20`, run 49905252816) : #132 `wait`, #138 `WB_UNSIZED=merge`, #139 forme
+    à index de bloc, plus les mesures déjà sur `main`. Non incluses : #134 (`indw:`), #135 (`OQ_LARGE`), #137 (diag
+    des bornes de profondeur). À surveiller : AMD (#25, forme à index non testée), coût de `wait` et de la fusion
+    sur le 4790K, retour des défauts des chapitres 2, 6, 8 et 12.
   - **#133 corrigé par #139 (16/12 19:17, Pasty, RTX 5070 Ti, commentaire 7782738959)** : 30 fps au menu et en
     jeu (le plafond du jeu), environ 30 ms par trame, contre 22 au menu et 4 en jeu avant. Cause confirmée : la
     forme à drapeaux. Reste à vérifier : pas de régression AMD (#25).
