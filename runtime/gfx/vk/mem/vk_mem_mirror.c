@@ -1023,10 +1023,21 @@ void vk_mem_mirror_begin(void) {
     mrep.presnap_t += qpc() - t0;
 }
 
-int vk_mem_mirror_pending(void) { return npend + nunbased + npages; }
+int vk_mem_mirror_pending(void) {
+    plat_mutex_lock(&use_lock);
+    int n = npend + nunbased + npages;
+    plat_mutex_unlock(&use_lock);
+    return n;
+}
 
 void vk_mem_mirror_prologue(VkCommandBuffer cb, uint64_t fence) {
-    if (!npend && !nunbased && !npages) return;
+    // Workers can discover a new pool while an earlier chunk is being submitted.
+    // Keep the ranges and the allocation/dispatch count stable until all copies are recorded.
+    plat_mutex_lock(&use_lock);
+    if (!npend && !nunbased && !npages) {
+        plat_mutex_unlock(&use_lock);
+        return;
+    }
     // A shadowed pool's mirror is copied from its shadow, which holds the writes stamped up to its sgen only. A pool
     // already synced for this submission (by the early thread or an earlier part) is not synced again, so the shadow
     // keeps the bytes of that sync, but the mirror sync's query stamps the writes made since and listed them, and its
@@ -1056,7 +1067,6 @@ void vk_mem_mirror_prologue(VkCommandBuffer cb, uint64_t fence) {
     // takes this part's copies too: the CPU's bytes they bring into the mirror are not the GPU's, and merged back they
     // reverted the CPU's later stores (the render graph's 0x104 read after the logos, 17/11/2026).
     if (nunbased || (npend && nwbm)) {
-        plat_mutex_lock(&use_lock);
         mbarrier(cb, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT,
                  VK_ACCESS_2_TRANSFER_READ_BIT);
         for (int i = 0; i < nwbm; i++) {
@@ -1078,12 +1088,12 @@ void vk_mem_mirror_prologue(VkCommandBuffer cb, uint64_t fence) {
         }
         nunbased = 0;
         if (wbm_closed) nwbm = 0, wbm_closed = 0;   // vk_mem_mirror_end recorded their merges already
-        plat_mutex_unlock(&use_lock);
     }
     mbarrier(cb, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
              VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
     vk_crumb_end(cb, VK_CRUMB_OP, crumb);
     npend = 0;
+    plat_mutex_unlock(&use_lock);
     mrep.prologues++;
 }
 
