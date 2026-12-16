@@ -130,7 +130,7 @@ Settings used to bisect (all in [environment-variables.md](environment-variables
 | Setting | Values |
 |---|---|
 | `WB_MERGE` | 1 (default) shader stores merged back by bytes on the CPU; 0 copied back whole; `none` not copied back |
-| `WB_UNSIZED` | `vram` (default), `merge`, `whole`: stores into storage buffers of unknown size |
+| `WB_UNSIZED` | `merge` (default), `vram`, `whole`, `ab`: stores into storage buffers of unknown size |
 | `TEXEL_VIEWS` | 1 (default); `read` storage texel buffers bind the zero view; 0 every texel buffer does |
 | `SPIRV_DUMP` | where programs without SPIR-V are dumped (default `<game>/spirv-dump`); 0 none |
 | `ASYNC_PREEMPT`, `FREEZE_IDLE`, `MEMORY` | 0 / 0 / `import`: preemption, page freezing, the VRAM mirror off |

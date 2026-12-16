@@ -41,15 +41,41 @@ sur la branche voulue et lui donner cette consigne :
     `instanceCount = firstInstance = 0xffffffff` à la mort (4,3 milliards d'instances, perte du périphérique).**
     Build `indw:` (#134, run 49758431109) envoyé à Samro le 16/12 : les lignes `indw:` après `indbad:` nommeront le
     compute qui écrit ces arguments. Voir l'entrée « AMD RX 6650 XT sur 0.6.19 ».
+  - **#133 corrigé par #139 (16/12 19:17, Pasty, RTX 5070 Ti, commentaire 7782738959)** : 30 fps au menu et en
+    jeu (le plafond du jeu), environ 30 ms par trame, contre 22 au menu et 4 en jeu avant. Cause confirmée : la
+    forme à drapeaux. Reste à vérifier : pas de régression AMD (#25).
+  - **#133, cause probable et correction candidate (16/12, Kiro, non testée sur RTX 50)** : les 9 paires lentes
+    (11 à 48 fois la RTX 4080) sont exactement les programmes en forme à drapeaux (`sm86/translate/flow_flags.py`) :
+    34 à 255 phis booléens dans leur SPIR-V, au plus 16 dans les 58 autres paires mesurées (archive `spirv.7z` du
+    14/12, `PASS_TIMING=draw` des deux cartes). Correction (branche `fix/flow-flags-index`) : les drapeaux émis comme un
+    seul index de bloc `uint fcur` (un seul drapeau est vrai à la fois, donc même exécution), vérifié par `flow_sim` sur
+    les deux formes ; tests et fuzz passent. `flow_check.py` sur le recensement pas lancé (pas de shaders du jeu ici).
+    Il faut refaire le setup (seuls les programmes à drapeaux sont recompilés). À vérifier : menu de Pasty à plus de
+    22 fps, et pas de régression AMD (#25, pour qui la forme à drapeaux avait remplacé le `switch (pc)`).
   - Issue #133 (Pasty6969, RTX 5070 Ti, pilote 621.47) : 4 fps en jeu, 24 dans le menu. Le GPU est le goulot
-    et tourne en P0 à environ 3,1 GHz. `ORBITALS_FEEDBACK=restart`, `ORBITALS_GPL=0` et `ORBITALS_VK_SUBGROUP_PIN=0`
-    n'améliorent pas le menu. Garder `mirror` pour les comparaisons, `import` aggrave le temps de trame en jeu.
-    Avec `PASS_TIMING=draw`, les paires VS/FS `3db7574f/d64e1b92` et `3c4623c2/9442790a` représentent ensemble
-    39,75 des 40,51 ms attribuées aux paires au menu (trame 1800), contre 1,14 des 3,77 ms sur RTX 4080
-    (pilote 616.92). Clés complètes identiques et un draw par paire par trame sur les deux cartes, avec des builds
-    distincts (0.6.19 et `be297db`). En jeu, `e5fe077c/93b54007` domine la fenêtre mesurée sur la 5070 Ti, avec un
-    nombre de draws différent sur la 4080. Les timestamps mesurent les intervalles de fin de draw.
-    [Mesures dans #133](https://github.com/sinedgiveaways/Orbitals-Together/issues/133#issuecomment-7780240830).
+    (184-242 ms par trame en `mirror`, plus lent en `import`). `PASS_TIMING` : toutes les passes plein écran sont
+    lentes de façon uniforme, menu compris (environ 2 ms par passe 1080p), le calcul et les copies ne coûtent
+    presque rien. Hypothèse : GPU resté à basse fréquence. Demandé le 16/12 : « Performances maximales » dans le
+    panneau NVIDIA et `nvidia-smi` pendant le jeu, puis l'ancien pilote. Les autres jeux Vulkan du joueur tournent
+    normalement. **Fréquence écartée (16/12)** : « Performances maximales » déjà réglé, `nvidia-smi` donne 3105-3120
+    MHz, P0, 87-100 % d'utilisation : le GPU travaille à plein. Types de mémoire, pool de textures (type 1),
+    fonctions Vulkan et liaison GPL identiques à la RTX 4080 du mainteneur (pipelines optimisés bien remplacés).
+    Écran 165 Hz. Demandé (commentaire 7779503179) : menu avec `ORBITALS_FEEDBACK=restart`, puis `ORBITALS_GPL=0`,
+    puis `ORBITALS_VK_SUBGROUP_PIN=0`, et vérifier que Smooth Motion, RTX HDR et les overlays sont coupés.
+    **Résultat (16/12 17:35)** : les trois essais donnent 22 fps (45 ms) au menu contre 24 avant, donc **aucun effet**
+    (écartés : feedback, GPL, épinglage du subgroup). Pas d'ancien pilote (il faudrait tout réinstaller). Dans `l3.log`
+    (`PASS_TIMING=1`, frame 2400) : 120 ms de GPU par trame, dont 107 ms dans 112 passes 1920x1080 (environ 0,96 ms
+    chacune) et seulement 0,17 ms de calcul. Demandé ensuite : `ORBITALS_PASS_TIMING=draw` (les 40 paires de shaders
+    les plus chères), à comparer au même run sur la RTX 4080 du mainteneur.
+    **Trouvé (16/12, `PASS_TIMING=draw`, Pasty `l4` contre mainteneur `20261216-183852`)** : ce n'est pas uniforme.
+    Quelques paires de shaders sont 30 à 70 fois plus lentes sur la 5070 Ti, et les autres vont aussi vite ou plus
+    vite : `e5fe077c`/`93b54007` 74,8 ms contre 2,0 (en jeu), `3db7574f`/`d64e1b92` 29,7 contre 0,8 (menu, un seul
+    draw plein écran), `3db7574f`/`e2d9a1f0` 19,4 contre 0,26, `3c4623c2`/`9442790a` 10,0 contre 0,35,
+    `76e5a93b`/`675a6ab3` 5,2 contre 0,18 ; aussi `b2a46216`, `306d31e1`, `3c597925`. Total des paires : 107 ms
+    contre 5. Le pilote RTX 50 compile donc mal certains shaders traduits. `93b54007` et `e2d9a1f0` sont les deux
+    programmes dont la poignée de texture passe par un ULOP3 gardé (refusés jusqu'au 25/11). Hypothèses à vérifier
+    sur leur GLSL : `precise` sur tous les registres, boucles `do … while (g && ++loops < LOOP_CAP)`, branches de
+    choix de texture (Alternatives), `subgroupShuffle`. GLSL demandé au mainteneur (`spirv\` du jeu, release privée).
     **Validation hors jeu de #139 par Codex** : les cinq programmes du commentaire passent de la forme à drapeaux
     à l'indice, compilent avec glslc et passent `spirv-val` Vulkan 1.3. Les cinq tests `test_flow_flags.py` passent.
     La clé de `d64e1b92` correspond directement au SPIR-V de base. Les quatre autres clés mesurées sont des
@@ -57,6 +83,51 @@ sur la branche voulue et lui donner cette consigne :
     de base. Mesurer d'abord `3db7574f/d64e1b92` au menu sur la 5070 Ti, à rendu identique. Vérifier ensuite une
     scène et le cas AMD #25.
     [PR #139](https://github.com/sinedgiveaways/Orbitals-Together/pull/139).
+  - **Chapitre 6, tache sombre de la vue de droite, toujours là avec `WB_MIRROR=wait`** (mainteneur, RTX 4080,
+    session `20261216-132145`, asset 890391858) : un quadrilatère sombre à bords droits sur la paroi de glace
+    derrière la rambarde et au sol, qui apparaît ou disparaît selon l'angle de la caméra (captures 1 et 5 : tache ;
+    2 et 4 : rien ; l'ombre ronde sous le joueur qui saute n'est pas en cause). Ce n'est donc pas le trou que corrige `wait` (voir plus bas pour le miroir), et pas le
+    draw `f20a4a93…` (absent des dumps 1-3). Dump-1 : la scène éclairée 0xf65a00000 est propre au début des lumières
+    (passe 0191), la tache est là au composite 0253 (fs `733f577246584487`). **Indice : `stats.txt` des dumps 1 et 2,
+    les 10 volumes de lumière (fs `8bb6806bdab876c7`) dessinés avec le test de profondeur (GEQUAL) ont 0 fragment
+    alors que leurs triangles passent le clipping ; ceux dessinés caméra dedans (test coupé) couvrent toute la vue.**
+    Une lumière « caméra dehors » n'éclaire donc jamais : quand l'angle fait passer la caméra hors d'un volume, sa
+    zone s'éteint. Suspect principal : le test de bornes de profondeur (`SetDepthBounds`, appliqué depuis c2495b0,
+    0.6.10) ; aussi possibles : stencil, culling. #137 (sur #132) ajoute ces états à `passes.txt` et
+    `ORBITALS_DEPTH_BOUNDS=0/ab`. Test demandé : `ORBITALS_DEPTH_BOUNDS=ab` + `ORBITALS_AB=5` là où la tache
+    apparaît (elle doit clignoter si c'est ça), puis Maj+F9 tache visible.
+    **Run du 16/12 14:05** (`20261216-140559`, assets 890550829 et vidéo 890551979) : lancé avec l'exe de #132, pas
+    celui de #137 (aucune ligne `raster:`, pas de `DEPTH_BOUNDS` dans le journal, `DUMP_DRAWS=f20a4a93…` toujours
+    dans l'environnement). La vidéo montre bien la tache (secondes 17 et 40-41 : zone sombre à bords droits, dont
+    une diagonale, sur la paroi de glace au-dessus du joueur de droite). **L'indice des 0 fragments ne tient pas** :
+    dans ces deux dumps, les 51 passes de lumière testées en profondeur ont toutes des fragments. Les bornes de
+    profondeur restent à tester (`ab`), mais sans indice qui les désigne. Les bords diagonaux suivent le monde, pas
+    l'écran : un volume de lumière, un cône ou la limite d'une carte d'ombre, pas des tuiles d'écran.
+    **Run du 16/12 14:29** (`20261216-142904`, assets 890658030 et 891113057) : exe de #137 (lignes `raster:`
+    présentes), `wait` actif, `ORBITALS_AB=5`, mais **`ORBITALS_DEPTH_BOUNDS` absent de l'environnement** et
+    `DUMP_DRAWS=f20a4a93…` encore là. Le « rien ne clignote » du mainteneur ne disculpe donc pas les bornes de
+    profondeur : le test `ab` n'a pas tourné. À refaire en vérifiant la ligne `sys:   ORBITALS_DEPTH_BOUNDS=ab`.
+  - **Correction candidate de la tache du chapitre 6 (17/12, Kiro, non testée en jeu)** : `ORBITALS_WB_UNSIZED`
+    passe de `vram` à `merge` par défaut (branche `fix/wb-unsized-merge`, sur #132). Raisonnement : le bug est absent
+    en `import`, donc il vient du miroir ; `wait` ne couvre que les recopies fusionnées, or les écritures des shaders
+    dans un storage buffer de taille inconnue restaient seulement en VRAM. Dès que le CPU écrit dans la même page de
+    4 Kio, la synchro suivante remonte la page entière depuis la mémoire du jeu, qui n'a jamais reçu les octets du GPU,
+    et les efface : intermittent selon ce que le CPU écrit. L'échec de `merge` du 17/11 (perte du périphérique) venait
+    de la fusion dans un compute shader, supprimée depuis. Test : jeu normal au chapitre 6 sans variable ; si la tache
+    revient, la piste est fausse. Coût à mesurer sur le 4790K avec `ORBITALS_WB_UNSIZED=ab`.
+    **Premier retour (17/12, mainteneur, RTX 4080, build 49842433239)** : « aucun problème » (ni tache ni plantage,
+    durée non précisée, pas de diag). Encourageant mais pas une preuve : le bug est intermittent et une session
+    du 16/12 sans correction n'avait rien montré non plus. À confirmer sur plusieurs sessions et aux chapitres 2,
+    8 et 12.
+    **Chapitre 2, 16/12 19:58 (`20261216-195830`)** : traînées encore là, mais avec le paquet de #139 (`1a00149`,
+    sur `main`) : `WB_MIRROR` à `after` et `WB_UNSIZED` à `vram` dans le journal, donc sans `wait` ni #138.
+    Attendu, ne dit rien sur #138. Paquet combiné #132 + #138 + #139 : branche `test/combined-0620`, run
+    49879968958 ; à tester aux chapitres 2, 6, 8 et 12.
+    **Résultat (16/12 20:14, mainteneur, RTX 4080, `20261216-201421`)** : « tout est ok », aucun défaut vu. Journal :
+    `0.6.19-105-gf8a0ed7`, `wait` actif, `WB_UNSIZED` fusionné, aucune variable, 9 321 trames sans erreur. Coût :
+    les fusions comparent environ 4,35 Gio par ligne de résumé contre 0,51 avec `vram` (run m11), sur le thread de
+    complétion ; intervalle moyen 18,2 ms (m11 : 23,7 ms, scène différente). À mesurer sur le 4790K avec
+    `ORBITALS_WB_UNSIZED=ab` avant d'en juger.
   - **Un seul bug visuel, selon le mainteneur (14/12) ; absent en `memory = import`** : les traînées du chapitre 8 (vue du canonnier), le ciel
     orange par moments et la tache claire au plafond du chapitre 12 sont la même chose. Le traiter comme un seul
     problème et ne plus chercher trois causes. Indices déjà réunis : tous dans des effets ou un éclairage calculés par
