@@ -60,6 +60,13 @@ sur la branche voulue et lui donner cette consigne :
     0.6.10) ; aussi possibles : stencil, culling. #137 (sur #132) ajoute ces états à `passes.txt` et
     `ORBITALS_DEPTH_BOUNDS=0/ab`. Test demandé : `ORBITALS_DEPTH_BOUNDS=ab` + `ORBITALS_AB=5` là où la tache
     apparaît (elle doit clignoter si c'est ça), puis Maj+F9 tache visible.
+    **Run du 16/12 14:05** (`20261216-140559`, assets 890550829 et vidéo 890551979) : lancé avec l'exe de #132, pas
+    celui de #137 (aucune ligne `raster:`, pas de `DEPTH_BOUNDS` dans le journal, `DUMP_DRAWS=f20a4a93…` toujours
+    dans l'environnement). La vidéo montre bien la tache (secondes 17 et 40-41 : zone sombre à bords droits, dont
+    une diagonale, sur la paroi de glace au-dessus du joueur de droite). **L'indice des 0 fragments ne tient pas** :
+    dans ces deux dumps, les 51 passes de lumière testées en profondeur ont toutes des fragments. Les bornes de
+    profondeur restent à tester (`ab`), mais sans indice qui les désigne. Les bords diagonaux suivent le monde, pas
+    l'écran : un volume de lumière, un cône ou la limite d'une carte d'ombre, pas des tuiles d'écran.
   - **Un seul bug visuel, selon le mainteneur (14/12) ; absent en `memory = import`** : les traînées du chapitre 8 (vue du canonnier), le ciel
     orange par moments et la tache claire au plafond du chapitre 12 sont la même chose. Le traiter comme un seul
     problème et ne plus chercher trois causes. Indices déjà réunis : tous dans des effets ou un éclairage calculés par
