@@ -5,6 +5,60 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.6.20] - 2026-12-16
+
+Fixes for the **streaks, red and orange screens and dark patches** that came and went in chapters 2, 6, 8 and 12 (they
+were absent with `memory = import`), and for the **4 fps on RTX 50 cards** (#133). **The first setup after this update
+translates the shaders again** (the shader translator changed) but compiles only those whose code changed. The game
+code does not build again.
+
+### Changes
+
+- A mirror page the CPU wrote while a merged write-back of the GPU's bytes was still to come now makes its part wait for
+  that write-back (`ORBITALS_WB_MIRROR=wait`, the default; `after` is the old behaviour). Before, the page was held back,
+  and the GPU's Niagara simulation read its old bytes and rewrote the CPU's particle data with garbage: the coloured
+  streaks and line of chapter 8 and chapter 2, the red and orange screens. It costs about 13.6 ms a frame on an
+  i7-4790K (measured); nothing visible on an RTX 4080, which keeps the 30 fps cap.
+- Shader stores into a storage buffer of unknown size (an address read from a uniform block) now go back to guest
+  memory, merged by bytes at the fence (`ORBITALS_WB_UNSIZED=merge`, the default; `vram` is the old behaviour). They
+  stayed only in the VRAM mirror, and the next sync of a page the CPU had also written copied the whole page from guest
+  memory over them. That depends on what the CPU writes in each frame, so it came and went, and it cannot happen with
+  `memory = import`. Suspected cause of the dark patch in chapter 6 (not proven). It makes the completion thread
+  compare more bytes; not measured on slow CPUs yet (`ORBITALS_WB_UNSIZED=ab` compares both inside one run).
+- Fragment shaders the translator writes with one flag per block (branches that cannot be nested) now use one block
+  index instead (`sm86/translate/flow_flags.py`). They run the same instructions, checked by the flow simulation, but
+  carry one variable instead of 34 to 255 boolean values, which the RTX 50 driver (621.47) ran 11 to 48 times slower
+  than an RTX 4080 did. On an RTX 5070 Ti the menu went from 22 to 30 fps and the first level from 4 to 30 fps (#133).
+- A draw reads each uniform texture handle word once (`ORBITALS_HANDLE_MEMO`, on by default); the breadcrumb ring
+  keeps 65,536 records when draws are marked (`ORBITALS_GPU_CRUMBS_DRAW`); measurement switches
+  `ORBITALS_MIRROR_RACE` and a texture descriptor reuse count in `ORBITALS_BIND_STATS`. Links point at
+  Orbitals-Together.
+
+### Tested
+
+- Windows, RTX 4080 (owner, 16/12/2026), the CI build of the three fixes together: one session of 9,321 frames
+  (about 6 minutes) with no variable set, no streak, dark patch, wrong texture or crash seen. The chapters played in it
+  are not recorded. The cause of these bugs is intermittent, so this is not a proof; a build with only the third fix
+  still showed the chapter 2 streaks.
+- Windows, RTX 5070 Ti (#133, 16/12/2026), the CI build of the third fix: 30 fps in the menu and in game, about 30 ms a
+  frame.
+- The translator tests pass, and the new block-index form runs the same instructions as the flags on 144 random flow
+  graphs.
+- Not run: an AMD GPU with this build (the flow form is the one AMD uses in place of the `switch (pc)`), the i7-4790K,
+  Linux, the translator's census over all programs (`flow_check.py`).
+- The Windows build passes in CI.
+
+### Known issues
+
+- Not yet confirmed on an AMD card that the white dots of 0.6.18 are gone (#25), nor that the new flow form is as fast
+  there as the old one.
+- The chapter 6 dark patch and the chapter 2, 8 and 12 defects may still come back; they were intermittent.
+- `ORBITALS_WB_MIRROR=wait` costs about 13.6 ms a frame on an i7-4790K; `ORBITALS_WB_MIRROR=after` brings the old
+  behaviour and its defects back.
+- As in 0.6.19: on CPUs with 4 cores the replay's recording is the limit; loading chapters one after another from the
+  F1 menu's **Level** tab can freeze the game; chapter 8 loaded from it starts without its cutscene; the sky turning
+  orange in one view (`occlusion = visible` works around it); 38 shaders not translated.
+
 ## [0.6.19] - 2026-12-13
 
 Fixes for **white dots and lines on surfaces with AMD graphics cards** and for **huge black polygons** seen once at the
