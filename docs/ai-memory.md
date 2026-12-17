@@ -41,6 +41,16 @@ sur la branche voulue et lui donner cette consigne :
     `instanceCount = firstInstance = 0xffffffff` à la mort (4,3 milliards d'instances, perte du périphérique).**
     Build `indw:` (#134, run 49758431109) envoyé à Samro le 16/12 : les lignes `indw:` après `indbad:` nommeront le
     compute qui écrit ces arguments. Voir l'entrée « AMD RX 6650 XT sur 0.6.19 ».
+  - **#25 AMD, run `indw:` de Samro (17/12 04:21, ZIP `20261216-232032`, build #134 `0b72463`, `memory = import`)** :
+    f7652, soumission 98406, le draw `b0bfec4a` lit `ic 0x3f888887` (le flottant 1,0667) et `fi 0xffffffff` en
+    `0xf25ccee04`, le CPU avait 58. Les écrivains dont la liaison couvre l'adresse dans cette soumission : le compute
+    `d0af38b78d71f25d` (texel buffer `[0xf25cced00, 0xf25cd0100)`, 6 `imageStore`, le plus étroit) et les computes
+    `e520a44d83a5a55a` et `41339f48ce93a680` (storage buffers `[0xf25c82e00, 0xf25cf0000)`, 31 atomiques chacun). Une
+    liaison n'est pas une écriture : lequel écrit la valeur n'est pas établi. `orbitals.3.log` du même ZIP est en
+    0.6.20 et meurt pareil (passe de profondeur) : la 0.6.20 ne corrige pas ce blocage. Test envoyé (commentaire
+    7798159164, branche `test/skip-dispatch-25` = 0.6.20 + `feat/skip-programs-dispatches`, run 49997162739) :
+    `ORBITALS_SKIP_PROGRAMS=d0af38b78d71f25d`, puis `e520a44d…,41339f48…` si le blocage persiste. À fusionner
+    ensuite : `feat/skip-programs-dispatches` (4 fichiers, `SKIP_PROGRAMS` saute aussi les dispatches).
   - **Nettoyage de `orbitals-analysis` (16/12/2026, après la 0.6.20)** : 53 assets supprimés (3,6 Gio, toutes les
     captures et tous les diagnostics du 12 au 15/12 et les autres runs du 16/12) : leurs bugs sont corrigés et les
     entrées ci-dessous citent encore leurs identifiants, qui n'existent plus. Gardés (0,84 Gio) : `20261216-132145` et
