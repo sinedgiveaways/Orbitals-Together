@@ -83,6 +83,11 @@ sur la branche voulue et lui donner cette consigne :
     `IND_READ=b0bfec4a`, `TRACE=perf`, `GPU_CRUMBS_DRAW=1` : `ORBITALS_SKIP_PROGRAMS=e520a44d83a5a55a` seul, puis
     `41339f48ce93a680` seul si le blocage persiste ; noter la mort en écran partagé, le blocage et les `indbad:`. Le
     relevé des octets d'`instanceCount` avant et après les écritures candidates n'est pas écrit (code à ajouter).
+    **Essai cloud Codex du même build (18/12).** Artefact `17208675019`, ZIP vérifié et `0.6.20-8-g3c95831`
+    confirmé dans l'exécutable. Sous Wine, le lancement s'arrête avant le jeu (`the game files are not set up`,
+    pas d'`orbitalgame.dll` préparée). Le seul périphérique Vulkan disponible après chargement du pilote logiciel
+    est llvmpipe, limité aux sous-groupes de 8. La RX 6650 XT de Samro fixe ceux du compute à 32. Aucun résultat de
+    reproduction en écran partagé sur ce cloud.
   - **Nettoyage de `orbitals-analysis` (16/12/2026, après la 0.6.20)** : 53 assets supprimés (3,6 Gio, toutes les
     captures et tous les diagnostics du 12 au 15/12 et les autres runs du 16/12) : leurs bugs sont corrigés et les
     entrées ci-dessous citent encore leurs identifiants, qui n'existent plus. Gardés (0,84 Gio) : `20261216-132145` et
