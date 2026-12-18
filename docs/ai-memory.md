@@ -59,6 +59,19 @@ sur la branche voulue et lui donner cette consigne :
     dispatchs actifs et relever les quatre octets d'`instanceCount` autour des écritures candidates et avant le
     draw. #134 renseigne les liaisons qui recouvrent l'adresse, donc une comparaison des octets reste nécessaire.
     [Retour et ZIP de Samro](https://github.com/sinedgiveaways/Orbitals-Together/issues/25#issuecomment-7830318713).
+    **Lecture du SPIR-V de `e520a44d` et `41339f48` (18/12, `spirv.7z`, analyse statique, rien exécuté)** : même
+    famille (40 Ko et 69 Ko ; `e520a44d` ajoute 11 écritures en mémoire partagée, 320 mots). Chacun a 15 buffers de
+    stockage (liaisons 3 à 17, l'adresse choisit le buffer : la lowering des buffers de taille inconnue de #138), un
+    tampon de texels R32Uint (liaison 20), 2 `Store` aux buffers 3 et 4 et 2 échelles de 15 `atomicAdd`. La 1re ajoute
+    un `OpPhi` (0 ou un compteur de boucle), la 2e `compteur × popcount(subgroupBallot(true).x)` (compte de voies
+    actives). Aucun `Bitcast` flottant n'a été vu dans ces valeurs (seules les valeurs des `atomicAdd` et le `Store`
+    du buffer 3 ont été suivis). Hypothèse non prouvée : les bits hauts de flottant (`0x3f800000`, `0xbf800000`,
+    `0xbe000000`, `0xff000000`) sont déjà dans le mot avant les ajouts, donc la remise à zéro du compteur n'est pas
+    visible du GPU (famille des bugs de miroir #132 et #138). Limite : à f3720 le CPU voit 104 et le GPU `0x…60` (96),
+    donc l'octet bas n'est pas celui du CPU ; il peut venir d'un calcul GPU plus récent. Le `.x` de
+    `subgroupBallot` suppose 32 voies : sur cette AMD le sous-groupe par défaut est 64, le log annonce « pinning 32
+    on 0x20 » (calcul), non vérifié sur ces deux pipelines. Prochains essais : `SKIP_PROGRAMS=e520a44d…` seul, puis
+    `41339f48…` seul, en notant la mort en écran partagé, le nombre d'`indbad:` et `fi`.
   - **Nettoyage de `orbitals-analysis` (16/12/2026, après la 0.6.20)** : 53 assets supprimés (3,6 Gio, toutes les
     captures et tous les diagnostics du 12 au 15/12 et les autres runs du 16/12) : leurs bugs sont corrigés et les
     entrées ci-dessous citent encore leurs identifiants, qui n'existent plus. Gardés (0,84 Gio) : `20261216-132145` et
