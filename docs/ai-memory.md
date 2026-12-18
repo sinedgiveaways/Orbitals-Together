@@ -59,19 +59,21 @@ sur la branche voulue et lui donner cette consigne :
     dispatchs actifs et relever les quatre octets d'`instanceCount` autour des écritures candidates et avant le
     draw. #134 renseigne les liaisons qui recouvrent l'adresse, donc une comparaison des octets reste nécessaire.
     [Retour et ZIP de Samro](https://github.com/sinedgiveaways/Orbitals-Together/issues/25#issuecomment-7830318713).
-    **Lecture du SPIR-V de `e520a44d` et `41339f48` (18/12, `spirv.7z`, analyse statique, rien exécuté)** : même
-    famille (40 Ko et 69 Ko ; `e520a44d` ajoute 11 écritures en mémoire partagée, 320 mots). Chacun a 15 buffers de
-    stockage (liaisons 3 à 17, l'adresse choisit le buffer : la lowering des buffers de taille inconnue de #138), un
-    tampon de texels R32Uint (liaison 20), 2 `Store` aux buffers 3 et 4 et 2 échelles de 15 `atomicAdd`. La 1re ajoute
-    un `OpPhi` (0 ou un compteur de boucle), la 2e `compteur × popcount(subgroupBallot(true).x)` (compte de voies
-    actives). Aucun `Bitcast` flottant n'a été vu dans ces valeurs (seules les valeurs des `atomicAdd` et le `Store`
-    du buffer 3 ont été suivis). Hypothèse non prouvée : les bits hauts de flottant (`0x3f800000`, `0xbf800000`,
-    `0xbe000000`, `0xff000000`) sont déjà dans le mot avant les ajouts, donc la remise à zéro du compteur n'est pas
-    visible du GPU (famille des bugs de miroir #132 et #138). Limite : à f3720 le CPU voit 104 et le GPU `0x…60` (96),
-    donc l'octet bas n'est pas celui du CPU ; il peut venir d'un calcul GPU plus récent. Le `.x` de
-    `subgroupBallot` suppose 32 voies : sur cette AMD le sous-groupe par défaut est 64, le log annonce « pinning 32
-    on 0x20 » (calcul), non vérifié sur ces deux pipelines. Prochains essais : `SKIP_PROGRAMS=e520a44d…` seul, puis
-    `41339f48…` seul, en notant la mort en écran partagé, le nombre d'`indbad:` et `fi`.
+    **Lecture du SPIR-V de `e520a44d` et `41339f48` (18/12, `spirv.7z`, validation Vulkan 1.3 hors jeu).** Même
+    famille (69 et 40 ko). `e520a44d` ajoute 11 écritures en mémoire partagée (320 mots). Chacun a 15 buffers de
+    stockage (liaisons 3 à 17, choisis selon l'adresse), un `atomicAdd(1)` sur un texel buffer R32Uint (liaison 20),
+    deux `OpStore` aux liaisons 3 et 4 et deux séries de 15 `atomicAdd`. La première série ajoute un `OpPhi` dans
+    les deux programmes. Pour la deuxième, `41339f48` multiplie son compteur par `popcount(subgroupBallot(true).x)`.
+    `e520a44d` utilise `OpGroupNonUniformIAdd Reduce` avec une contribution nulle sur certaines voies. Le code du
+    build `3e6198b` demande des sous-groupes de 32 pour ces deux modules s'ils sont ceux chargés. Le log confirme
+    que le pinning compute est actif. Les modules chargés par Samro restent à vérifier.
+    Les écritures directes construisent aussi des champs entiers dans les bits hauts (`<< 24` et `<< 28`), donc les
+    valeurs relevées ne prouvent ni une écriture flottante ni une remise à zéro manquée. Le run en `import` ne
+    met pas en jeu la fusion du miroir VRAM de #138 pour les pools importés. À f3938 (`orbitals.3.log` du même ZIP),
+    `d0af38b7` est la seule liaison couvrante signalée par `indw:`. Son SPIR-V calcule un index de texel depuis une
+    lecture et fait des écritures aux indices voisins, dont `index + 1`. Cette liaison ne prouve pas l'écriture
+    effective du mot. Comme sept corruptions subsistent avec les deux autres dispatchs sautés, relever les valeurs
+    GPU avant et après les écritures candidates, puis avant le draw, dans un seul run avec tous les dispatchs actifs.
   - **Nettoyage de `orbitals-analysis` (16/12/2026, après la 0.6.20)** : 53 assets supprimés (3,6 Gio, toutes les
     captures et tous les diagnostics du 12 au 15/12 et les autres runs du 16/12) : leurs bugs sont corrigés et les
     entrées ci-dessous citent encore leurs identifiants, qui n'existent plus. Gardés (0,84 Gio) : `20261216-132145` et
