@@ -47,8 +47,16 @@ sur la branche voulue et lui donner cette consigne :
     liaison n'est pas une écriture : lequel écrit la valeur n'est pas établi. `orbitals.3.log` du même ZIP est en
     0.6.20 et meurt pareil (passe de profondeur) : la 0.6.20 ne corrige pas ce blocage. Test envoyé (commentaire
     7798159164, branche `test/skip-dispatch-25` = 0.6.20 + `feat/skip-programs-dispatches`, run 49997162739) :
-    `ORBITALS_SKIP_PROGRAMS=d0af38b78d71f25d`, puis `e520a44d…,41339f48…` si le blocage persiste. À fusionner
-    ensuite : `feat/skip-programs-dispatches` (4 fichiers, `SKIP_PROGRAMS` saute aussi les dispatches).
+    `ORBITALS_SKIP_PROGRAMS=d0af38b78d71f25d`, puis `e520a44d…,41339f48…` si le blocage persiste.
+  - **#25 AMD, retour du 18/12 (`20261217-233244`, `3e6198b`, `import`)** : les deux essais où `d0af38b7` est sauté
+    perdent le périphérique (`-4`). En sautant `e520a44d` et `41339f48` (les deux skips sont confirmés), le jeu
+    quitte normalement après plusieurs réapparitions. Le log complet contient encore **sept `indbad:`** pour
+    `b0bfec4a` entre les trames 3720 et 4355. À f3720, le CPU voit 104 et la lecture GPU après la passe voit
+    `0x3f800060`. Les sept mots ont un octet faible de 31 à 96 et des bits hauts aberrants. Une trame atteint
+    8,16 s. Le test ne permet pas de désigner l'écrivain. Reprendre le build de diagnostic #134 avec tous les
+    dispatchs actifs et relever les quatre octets d'`instanceCount` autour des écritures candidates et avant le
+    draw. #134 renseigne les liaisons qui recouvrent l'adresse, donc une comparaison des octets reste nécessaire.
+    [Retour et ZIP de Samro](https://github.com/sinedgiveaways/Orbitals-Together/issues/25#issuecomment-7830318713).
   - **Nettoyage de `orbitals-analysis` (16/12/2026, après la 0.6.20)** : 53 assets supprimés (3,6 Gio, toutes les
     captures et tous les diagnostics du 12 au 15/12 et les autres runs du 16/12) : leurs bugs sont corrigés et les
     entrées ci-dessous citent encore leurs identifiants, qui n'existent plus. Gardés (0,84 Gio) : `20261216-132145` et
