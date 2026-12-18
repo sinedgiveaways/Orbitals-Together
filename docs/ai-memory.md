@@ -28,11 +28,14 @@ sur la branche voulue et lui donner cette consigne :
 
 À relire en premier par l'IA qui prend le relais ; mettre à jour quand un point change.
 
-- **Version publiée** : 0.6.20 (16/12, tag `v0.6.20`, voir plus bas). PR ouvertes hors 0.6.20 : #134 (diagnostic `indw:`
-  pour #25), #135 (`OQ_LARGE`, défaut 0 ; relecture proposée : défaut 1, commentaire de la variable à placer là où elle
-  est lue, `environment-variables.md` à régénérer), #137 (diagnostic des bornes de profondeur). La branche
-  `test/ch6-occlusion-capacity` (essais FPS de l'autre IA) n'est pas à fusionner telle quelle : elle change aussi
-  `build-windows.yml`.
+- **Version publiée** : 0.6.20 (16/12, tag `v0.6.20`, voir plus bas). Fusionnées sur `main` depuis (18/12, non publiées) :
+  #134 (diagnostic `indw:` pour #25), #137 (diagnostic des bornes de profondeur, `ORBITALS_DEPTH_BOUNDS`, défaut
+  comme la console ; CI verte sur la fusion avec `main`, pas lancé en jeu), docs (#142, #143, #146, #147). **#135
+  (`OQ_LARGE`) fermée sans fusion** (18/12, mainteneur) : seul gain sur le 4790K, travail arrêté ; branche
+  `perf/occlusion-capacity` gardée. Aucune PR ouverte. La branche `test/ch6-occlusion-capacity` (essais FPS de
+  l'autre IA) n'est pas à fusionner telle quelle : elle change aussi `build-windows.yml`.
+- **Règle du mainteneur (18/12)** : mettre à jour ce fichier à chaque étape (build lancé, message posté, PR fusionnée
+  ou fermée), pour ne rien oublier. Rappelé aussi dans `.kiro/steering/shared-memory.md`.
 - **En attente d'un test, ne rien changer avant le résultat :**
   - Issue #25 (Samro2364, RX 6650 XT) : blocage GPU à la mort en écran partagé. VRAM non saturée, aucun draw seul en
     cause ; mode mémoire écarté (15/12). **16/12 : le draw indirect vs `b0bfec4affd163d9` reçoit du GPU
@@ -72,6 +75,14 @@ sur la branche voulue et lui donner cette consigne :
     lecture et fait des écritures aux indices voisins, dont `index + 1`. Cette liaison ne prouve pas l'écriture
     effective du mot. Comme sept corruptions subsistent avec les deux autres dispatchs sautés, relever les valeurs
     GPU avant et après les écritures candidates, puis avant le draw, dans un seul run avec tous les dispatchs actifs.
+    **Suite (18/12, Kiro)** : correction postée sur #25 (commentaire 7834651018) : le test 2 (`e520a44d` et `41339f48`
+    sautés) n'est pas « zéro `indbad:` », il en a sept (f3720-f4355, `fi` toujours 0), alors que les quatre runs qui
+    bloquent ont aussi `fi` corrompu (`0xffffffff`, `0x800039a3`) : le blocage va avec `fi` corrompu, corrélation sur
+    5 runs seulement. Build envoyé : branche `test/skip-dispatch-25-indw` = `test/skip-dispatch-25` (0.6.20 + saut des
+    dispatchs) + #134, run CI 50254197954 (Windows, réussi, pas lancé en jeu). Demandé à Samro, en `import`, avec
+    `IND_READ=b0bfec4a`, `TRACE=perf`, `GPU_CRUMBS_DRAW=1` : `ORBITALS_SKIP_PROGRAMS=e520a44d83a5a55a` seul, puis
+    `41339f48ce93a680` seul si le blocage persiste ; noter la mort en écran partagé, le blocage et les `indbad:`. Le
+    relevé des octets d'`instanceCount` avant et après les écritures candidates n'est pas écrit (code à ajouter).
   - **Nettoyage de `orbitals-analysis` (16/12/2026, après la 0.6.20)** : 53 assets supprimés (3,6 Gio, toutes les
     captures et tous les diagnostics du 12 au 15/12 et les autres runs du 16/12) : leurs bugs sont corrigés et les
     entrées ci-dessous citent encore leurs identifiants, qui n'existent plus. Gardés (0,84 Gio) : `20261216-132145` et
