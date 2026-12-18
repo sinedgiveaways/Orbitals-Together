@@ -24,17 +24,15 @@ sur la branche voulue et lui donner cette consigne :
   supprimé le 14/12 : le port l'a dépassé, Lichii n'est plus une référence. Commandes dans
   [workflow](workflow.md#exchanging-data). L'IA doit avoir ce dépôt dans les dépôts autorisés de sa connexion GitHub.
 
-## Où on en est (16/12/2026, `main` après #131)
+## Où on en est (16/12/2026, `main` après la 0.6.20)
 
 À relire en premier par l'IA qui prend le relais ; mettre à jour quand un point change.
 
-- **Version publiée** : 0.6.19. Depuis, sur `main` : anneau de marques GPU agrandi (#112), liens et bouton « signaler
-  un bug » du lanceur vers Orbitals-Together (#116), mémoire et docs. Rien de cela n'est publié. PR ouvertes : #132
-  (`WB_MIRROR=wait` par défaut, corrige le bug visuel, +13,6 ms par trame sur le vieux PC ; choix du défaut pour la
-  0.6.20 en attente du mainteneur), #134 (diagnostic `indw:` pour #25), #135 (`OQ_LARGE`, défaut 0 ; relecture
-  proposée : défaut 1, commentaire de la variable à placer là où elle est lue, `environment-variables.md` à
-  régénérer). La branche `test/ch6-occlusion-capacity` (essais FPS de l'autre IA) n'est pas à fusionner telle quelle :
-  elle change aussi `build-windows.yml`.
+- **Version publiée** : 0.6.20 (16/12, tag `v0.6.20`, voir plus bas). PR ouvertes hors 0.6.20 : #134 (diagnostic `indw:`
+  pour #25), #135 (`OQ_LARGE`, défaut 0 ; relecture proposée : défaut 1, commentaire de la variable à placer là où elle
+  est lue, `environment-variables.md` à régénérer), #137 (diagnostic des bornes de profondeur). La branche
+  `test/ch6-occlusion-capacity` (essais FPS de l'autre IA) n'est pas à fusionner telle quelle : elle change aussi
+  `build-windows.yml`.
 - **En attente d'un test, ne rien changer avant le résultat :**
   - Issue #25 (Samro2364, RX 6650 XT) : blocage GPU à la mort en écran partagé. VRAM non saturée, aucun draw seul en
     cause ; mode mémoire écarté (15/12). **16/12 : le draw indirect vs `b0bfec4affd163d9` reçoit du GPU
@@ -270,12 +268,16 @@ sur la branche voulue et lui donner cette consigne :
     blocage du 02/12) restent intacts. Cela demande de garder le tampon de base de la recopie vivant jusqu'à la fence
     de la partie suivante. Pour une page avec plusieurs recopies en attente, on garde `wait` pour cette page seulement.
 - **FPS sur le vieux PC (i7-4790K + RTX 2060 Super) : travail arrêté (mainteneur, 16/12).** Trop de temps passé pour
-  des gains de 2-3 %. Ne pas relancer d'optimisation pour ce PC sans demande du mainteneur. Bilan : 12-13 fps au
+  des gains de 2-3 %. Ne pas relancer d'optimisation pour ce PC sans demande du mainteneur. **Étendu le 16/12 (mainteneur) :
+  plus aucun test sur ce PC, ni mesure, ni A/B, ni run de validation, car les 30 fps n'y seront jamais atteints. Les
+  « à mesurer sur le 4790K » plus bas sont abandonnés ; ne pas en demander de nouveaux.** Bilan : 12-13 fps au
   chapitre 6, 14-20 fps ailleurs ; plafond mesuré sans aucun dessin (`SKIP_DRAWS`) 28,6-34,2 ms par trame, donc le
   jeu seul prend déjà presque tout le budget de 33 ms. Restent en options, désactivées : `OQ_LARGE` (PR #135, gain
   seulement quand la réserve sature), `PAR_KEEP_RT` et `PAR_EARLY` (+2,6-2,8 %), `WB_GPU` (pas plus rapide que
   `wait`), `WB_BITS`, `WB_SIMD`, `WB_SPLIT`, `OQ_BATCH`, `PIPE_RECENT`, `COMP_PRIO`. Détails dans les entrées du 15
   et 16/12 plus bas.
+- **Linux : pas une cible (mainteneur, 16/12).** Seuls des builds Windows sont publiés et Linux n'a jamais été testé ;
+  ne pas proposer de test ni de travail Linux, ni le citer en « non testé ». Linux reste l'hôte de compilation de la CI.
 - **Autres bugs ouverts** : aucun hors #25 et #133. Polygones noirs en coop : **plus revus en 0.6.19** (mainteneur,
   16/12), considérés corrigés par le retour à `SUBMIT_CATCHUP=rec`. Ultrawide (#38) clos le 14/12 : en place
   depuis 0.6.16 (`ultrawide = 1`), confirmé en 21:9 ; la branche `feat/ultrawide-experiment` (première tentative,

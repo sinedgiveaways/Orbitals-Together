@@ -473,7 +473,12 @@ int vk_exec_state_op(VkExec *ex, uint32_t op, const void *a) {
     case OP_DEPTH_BOUNDS: {   // Vulkan wants the bounds in [0, 1] (without VK_EXT_depth_range_unrestricted), as NVN's are
         const p_depth_bounds *b = a;
         float lo = b->lo < 0.0f ? 0.0f : b->lo > 1.0f ? 1.0f : b->lo, hi = b->hi < 0.0f ? 0.0f : b->hi > 1.0f ? 1.0f : b->hi;
-        ex->pipe.depth_bounds_on = b->enable != 0;
+        // ORBITALS_DEPTH_BOUNDS=0 leaves the test off, =ab only in the A/B blocks' B (rt_knob); default on, as the console.
+        // A diagnostic: chapter 6's depth-tested light volumes reached their fragment shader 0 times (m9, 16/12/2026), and
+        // a patch of floor and ice wall goes dark or lit with the camera; =ab with ORBITALS_AB=5 shows whether the test is it.
+        static int bounds_mode = -1;
+        if (bounds_mode < 0) bounds_mode = rt_knob("DEPTH_BOUNDS", "1");
+        ex->pipe.depth_bounds_on = b->enable != 0 && RT_KNOB_ON(bounds_mode);
         ex->pipe.depth_bounds[0] = lo, ex->pipe.depth_bounds[1] = hi;
         break;
     }
