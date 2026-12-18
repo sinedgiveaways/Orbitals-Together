@@ -19,8 +19,12 @@ def program(n: int, branches: dict) -> list[str]:
 
 
 def same(stmts: list[str], branches: dict, seeds: int = 64) -> bool:
+    """The flag lines and their block-index form (flow_flags.to_index) both run as the branch graph does."""
     mk, nb = flow_sim.markers(stmts), flow_sim.named(branches)
-    return flow_sim.diff(mk, nb, flow_flags.structure(mk, nb), seeds) is None
+    lines = flow_flags.structure(mk, nb)
+    return (
+        flow_sim.diff(mk, nb, lines, seeds) is None and flow_sim.diff(mk, nb, flow_flags.to_index(lines), seeds) is None
+    )
 
 
 def test_branches_that_cross():
@@ -36,7 +40,8 @@ def test_branches_that_cross():
         lines = flow.structure(stmts, branches)
     finally:
         flow_flags.structure = real
-    assert used and any(x.strip() == "g3 = true;" for x in lines)
+    assert used and any(x.strip() == "fcur = 3u;" for x in lines)  # what the translator emits: one block index
+    assert not any("fb[" in x or "g3" in x for x in lines)
     assert same(stmts, branches)
 
 
@@ -80,3 +85,28 @@ def test_random_graphs():
         except flow.Fail:
             pass
     assert accepted > 200
+
+
+def test_index_form_follows_the_flags():
+    # exactly one flag is set at any time, so the block index runs the same instructions as the flags, also where the
+    # flag form itself differs from the branch graph (flow.structure refuses those)
+    rng = random.Random(11)
+    checked = 0
+    for _ in range(200):
+        n = rng.randint(4, 30)
+        branches = {}
+        for k in range(n):
+            if rng.random() < 0.25:
+                t = rng.randint(0, n) if rng.random() < 0.8 else rng.randint(max(0, k - 6), k)
+                branches[k] = (t, None if rng.random() < 0.3 else f"c{k}")
+        stmts = ["" if k in branches else (f"if (e{k}) return;" if rng.random() < 0.05 else f"x{k};") for k in range(n)]
+        mk = flow_sim.markers(stmts)
+        try:
+            lines = flow_flags.structure(mk, flow_sim.named(branches))
+        except flow.Fail:
+            continue
+        a, b = flow_sim.parse(lines), flow_sim.parse(flow_flags.to_index(lines))
+        for seed in range(8):
+            assert flow_sim.run_structured(a, seed) == flow_sim.run_structured(b, seed)
+        checked += 1
+    assert checked > 50

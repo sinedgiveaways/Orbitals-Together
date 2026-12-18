@@ -23,8 +23,11 @@ flag past the loop, so nothing more inside runs and the loop ends. Exactly one f
 switch stays) for loops that overlap without nesting and for a jump into a loop other than at its head.
 
 flow.structure checks the result with flow_sim like its own, on the lines it parses: `if (!(!(gK))) {` for a block's
-guard, `if (!(cond)) { ... } else { ... }` for a branch, `gK = true;` and `gK = false;`.
+guard, `if (!(cond)) { ... } else { ... }` for a branch, `gK = true;` and `gK = false;`; then on what the translator
+emits, the same lines with the flags as one block index (to_index).
 """
+
+import re
 
 from flow import Fail
 
@@ -110,4 +113,37 @@ def structure(stmts: list[str], branches: dict[int, tuple[int, str | None]]) -> 
 
     inner_loop: dict[int, bool] = {}
     emit(0, n)
+    return out
+
+
+# The GLSL the translator emits: the flags as one block index. Exactly one flag is set at any time (above), so
+# `fcur == K` says what gK says: a block's guard and a loop's test compare it, `gK = true;` stores K, `gK = false;` stores
+# no block (~0u, the end). With a bool per block, glslang and spirv-opt -O turn the flags into SSA booleans, a phi for
+# every flag live across each join: 34 to 255 boolean phis in the nine pixel programs of this form seen in play, at most
+# 16 in the others. The RTX 50 driver runs exactly those nine 11 to 48 times slower than an RTX 4080 does, while the
+# other programs run as fast or faster (issue #133, RTX 5070 Ti 621.47 against RTX 4080 616.92, ORBITALS_PASS_TIMING=draw,
+# 16/12/2026: 93b54007 74.8 ms a frame against 2.0, d64e1b92 29.7 against 0.8, the menu at 22 fps). One index is one
+# variable, one phi per join. flow_sim parses this form too, and flow.structure checks it as well as the flag lines.
+_GUARD = re.compile(r"(\s*)if \(!\(!\(g(\d+)\)\)\) \{")
+_LOOP_END = re.compile(r"(\s*)\} while \(\(g(\d+)\) && \+\+loops < LOOP_CAP\);")
+_SET = re.compile(r"(\s*)g(\d+) = (true|false);")
+
+
+def to_index(lines: list[str]) -> list[str]:
+    """structure's lines with the flags as one uint block index, fcur."""
+    out = []
+    for line in lines:
+        s = line.strip()
+        if s.startswith("bool fb["):
+            out.append("    uint fcur = ~0u;")
+        elif s.startswith("for (int i = 0; i <") or s.startswith("#define g"):
+            continue
+        elif m := _GUARD.fullmatch(line):
+            out.append(f"{m[1]}if (!(!(fcur == {m[2]}u))) {{")
+        elif m := _LOOP_END.fullmatch(line):
+            out.append(f"{m[1]}}} while ((fcur == {m[2]}u) && ++loops < LOOP_CAP);")
+        elif m := _SET.fullmatch(line):
+            out.append(f"{m[1]}fcur = {m[2] + 'u' if m[3] == 'true' else '~0u'};")
+        else:
+            out.append(line)
     return out

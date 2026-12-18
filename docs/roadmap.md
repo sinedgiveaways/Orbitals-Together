@@ -266,9 +266,10 @@ The structure was corrupted earlier; the code reading it is right.
 
 ## 2. Known trade-offs in the code
 
-- Shader stores into storage buffers of unknown size (an address read from a uniform block) stay in the pool's VRAM
-  mirror and are never copied to guest memory (`ORBITALS_WB_UNSIZED`, default `vram`): GPU work after them reads them,
-  the CPU does not. Both ways back to guest memory failed (merged on the GPU: device lost; copied whole: corruption).
+- Shader stores into storage buffers of unknown size (an address read from a uniform block) go back to guest memory
+  merged by bytes on the CPU, over at most 16 MiB from the address (`ORBITALS_WB_UNSIZED`, default `merge` since
+  17/12/2026); past that they stay in the VRAM mirror. Kept in VRAM (`vram`, the old default), a CPU write to their
+  page made the next mirror sync upload the page over them (suspected cause of the chapter 6 dark patch).
 - Other shader stores go back merged by bytes on the CPU at the fence (`ORBITALS_WB_MERGE`, default 1). A merge in a
   compute shader lost the device inside its own dispatches four times; the cause was not found and that code is gone.
 - Texel buffer views are cached (4096) and evicted least recently bound first.
