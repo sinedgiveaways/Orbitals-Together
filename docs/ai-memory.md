@@ -150,12 +150,7 @@ sur la branche voulue et lui donner cette consigne :
     8 et 12.
     **Chapitre 2, 16/12 19:58 (`20261216-195830`)** : traînées encore là, mais avec le paquet de #139 (`1a00149`,
     sur `main`) : `WB_MIRROR` à `after` et `WB_UNSIZED` à `vram` dans le journal, donc sans `wait` ni #138.
-    La capture des passes de la trame 5415 montre les traînées dès la sortie 0415, avant le composite 0419
-    (`dc8d901c`). Les sprites Niagara `c7b43b7f/f620a9ab` des passes 0405 et 0410 lisent deux texel buffers de
-    particules que `7be4efdf` lie en images de stockage dans 0070 et 0072 (soumission 71146, draws dans 71148).
-    Ces deux buffers sont des points de comparaison pour une capture avec la correction active. Le dump contient
-    plusieurs draws du même programme, donc leur présence seule ne désigne pas le draw fautif.
-    Paquet combiné #132 + #138 + #139 : branche `test/combined-0620`, run
+    Attendu, ne dit rien sur #138. Paquet combiné #132 + #138 + #139 : branche `test/combined-0620`, run
     49879968958 ; à tester aux chapitres 2, 6, 8 et 12.
     **Résultat (16/12 20:14, mainteneur, RTX 4080, `20261216-201421`)** : « tout est ok », aucun défaut vu. Journal :
     `0.6.19-105-gf8a0ed7`, `wait` actif, `WB_UNSIZED` fusionné, aucune variable, 9 321 trames sans erreur. Coût :
