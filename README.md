@@ -148,7 +148,7 @@ no Steam, no port to open.
 2. A few seconds later a message says the link is copied: an address `https://<words>.trycloudflare.com`. **Send it
    to your friend** (Discord, chat...).
 3. Your friend opens it and presses **Sound: on**. Their gamepad, their keyboard (WASD to move, J/K/U/I = A/B/Y/X,
-   Q/E = L/R, Enter = +) or, on a phone, the touch controls are player 2. A message tells you when they are in.
+   Q/E = L/R, 1/3 = ZL/ZR, Enter = +) or, on a phone, the touch controls (with ZL/ZR) are player 2. A message tells you when they are in.
 4. Start a **Local play** game for 2 players.
 
 - **One friend**: with two controllers plugged into your PC there is no free player; unplug the second one.

@@ -151,7 +151,7 @@ votre côté : pas de Steam, pas de port à ouvrir.
 2. Quelques secondes plus tard, un message dit que le lien est copié : une adresse `https://<mots>.trycloudflare.com`.
    **Envoyez-la à votre ami** (Discord, messagerie…).
 3. Votre ami l'ouvre et clique sur **Sound: on**. Sa manette, son clavier (ZQSD pour bouger et A/E = L/R sur un
-   clavier AZERTY, WASD et Q/E sur un QWERTY ; J/K/U/I = A/B/Y/X, Entrée = +) ou, sur téléphone, les commandes tactiles sont le joueur 2. Un message vous
+   clavier AZERTY, WASD et Q/E sur un QWERTY ; J/K/U/I = A/B/Y/X, 1/3 = ZL/ZR, Entrée = +) ou, sur téléphone, les commandes tactiles (avec ZL/ZR) sont le joueur 2. Un message vous
    prévient quand il est connecté.
 4. Lancez une **Partie locale** à 2 joueurs.
 

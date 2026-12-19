@@ -326,8 +326,10 @@ sur la branche voulue et lui donner cette consigne :
   *ZL/ZR navigateur* (`runtime/stream/stream_win.c`, page) : la manette les a (LT/RT = boutons 6/7 en mapping
   `standard` seulement ; une manette exposée en mapping non standard, triggers en axes, ne les envoie pas), le clavier
   aussi (touches 1 et 3, bits 256 et 512) mais l'aide de la page et `docs/remote-play.md` ne le disent pas ; **les
-  commandes tactiles n'ont ni ZL ni ZR** (X, Y, A, B, L, R, -, + seulement). Correctif proposé, pas fait : boutons
-  ZL/ZR tactiles, « 1/3 = ZL/ZR » dans l'aide et la doc. *Vitesse* : le log ne couvre que les logos, le menu titre et
+  commandes tactiles n'ont ni ZL ni ZR** (X, Y, A, B, L, R, -, + seulement). **Corrigé (19/12, branche
+  `feat/browser-touch-zl-zr`)** : boutons tactiles ZL/ZR (bits 8 et 9) sous L et R, « 1/3 = ZL/ZR » dans l'aide de la
+  page, `docs/remote-play.md` et les deux README. Pas encore testé sur un téléphone. Reste ouvert : une manette en
+  mapping non standard (gâchettes en axes) n'envoie toujours pas ZL/ZR. *Vitesse* : le log ne couvre que les logos, le menu titre et
   le menu F1 (pas de partie) ; 29,2 fps de moyenne sur 60 s pour un plafond de 30, donc pleine vitesse dans ce qu'il
   montre. La génération d'images a été activée pendant la session (F1, 4x puis 2x, présentation passée en `fifo`).
   Le disque ne joue que sur les chargements. Suspects si la partie est plus lente qu'en 0.6.19 : `WB_MIRROR=wait`
