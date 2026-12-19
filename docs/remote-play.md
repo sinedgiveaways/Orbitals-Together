@@ -149,7 +149,7 @@ browser through Cloudflare (`runtime/stream/`). Steam Remote Play Together, abov
    to the log: it is the room's secret). Send it to
    your friend (chat, Discord...). Nothing else to set up: no Steam, no port to open.
 3. Your friend opens it in Chrome, Edge or Firefox and presses **Sound: on**. Their gamepad, their keyboard (WASD,
-   J/K/U/I, Q/E, 1/3 for ZL/ZR, Enter, Backspace) or, on a phone, the touch controls (stick, A/B/X/Y, L/R, ZL/ZR, -/+)
+   J/K/U/I, Q/E, 1/3 for ZL/ZR, Enter, Backspace) or, on a phone, the touch controls (two sticks, the right one for the camera, A/B/X/Y, L/R, ZL/ZR, -/+)
    are player 2. Their gamepad follows your F1 > Controls >
    Button layout: in Automatic an Xbox or PlayStation pad goes by its labels, a Nintendo one by position.
 4. Start a **Local Play** game for 2 players.
