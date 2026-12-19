@@ -321,6 +321,19 @@ sur la branche voulue et lui donner cette consigne :
   et 16/12 plus bas.
 - **Linux : pas une cible (mainteneur, 16/12).** Seuls des builds Windows sont publiés et Linux n'a jamais été testé ;
   ne pas proposer de test ni de travail Linux, ni le citer en « non testé ». Linux reste l'hôte de compilation de la CI.
+- **Rapport RecompLauncher 216824 (19/12, 0.6.20, i5-9600K 6 cœurs sans HT, RTX 4060, pilote 621.24, `mirror`,
+  RomFS sur `E:`)** : « pas de ZL/ZR pour le joueur navigateur » et « la version d'avant tournait à pleine vitesse ».
+  *ZL/ZR navigateur* (`runtime/stream/stream_win.c`, page) : la manette les a (LT/RT = boutons 6/7 en mapping
+  `standard` seulement ; une manette exposée en mapping non standard, triggers en axes, ne les envoie pas), le clavier
+  aussi (touches 1 et 3, bits 256 et 512) mais l'aide de la page et `docs/remote-play.md` ne le disent pas ; **les
+  commandes tactiles n'ont ni ZL ni ZR** (X, Y, A, B, L, R, -, + seulement). Correctif proposé, pas fait : boutons
+  ZL/ZR tactiles, « 1/3 = ZL/ZR » dans l'aide et la doc. *Vitesse* : le log ne couvre que les logos, le menu titre et
+  le menu F1 (pas de partie) ; 29,2 fps de moyenne sur 60 s pour un plafond de 30, donc pleine vitesse dans ce qu'il
+  montre. La génération d'images a été activée pendant la session (F1, 4x puis 2x, présentation passée en `fifo`).
+  Le disque ne joue que sur les chargements. Suspects si la partie est plus lente qu'en 0.6.19 : `WB_MIRROR=wait`
+  (+13,6 ms par trame mesurés sur un 4790K) et `WB_UNSIZED=merge` (ici 48 Mio comparés par trame au menu,
+  57 748 Mio sur 1 200 trames ; coût jamais mesuré sur un CPU lent). Test possible chez le joueur : un A/B dans un run
+  en partie (`ORBITALS_AB=30`, `ORBITALS_WB_MIRROR=ab`, puis `ORBITALS_WB_UNSIZED=ab`).
 - **Autres bugs ouverts** : aucun hors #25 et #133. Polygones noirs en coop : **plus revus en 0.6.19** (mainteneur,
   16/12), considérés corrigés par le retour à `SUBMIT_CATCHUP=rec`. Ultrawide (#38) clos le 14/12 : en place
   depuis 0.6.16 (`ultrawide = 1`), confirmé en 21:9 ; la branche `feat/ultrawide-experiment` (première tentative,
