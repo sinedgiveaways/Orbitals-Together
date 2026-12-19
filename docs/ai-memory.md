@@ -32,7 +32,7 @@ sur la branche voulue et lui donner cette consigne :
   #134 (diagnostic `indw:` pour #25), #137 (diagnostic des bornes de profondeur, `ORBITALS_DEPTH_BOUNDS`, défaut
   comme la console ; CI verte sur la fusion avec `main`, pas lancé en jeu), docs (#142, #143, #146, #147). **#135
   (`OQ_LARGE`) fermée sans fusion** (18/12, mainteneur) : seul gain sur le 4790K, travail arrêté ; branche
-  `perf/occlusion-capacity` gardée. Aucune PR ouverte. La branche `test/ch6-occlusion-capacity` (essais FPS de
+  `perf/occlusion-capacity` gardée. PR ouverte : #150 (diagnostic `indcs:` pour #25, à fusionner ou fermer selon le résultat). La branche `test/ch6-occlusion-capacity` (essais FPS de
   l'autre IA) n'est pas à fusionner telle quelle : elle change aussi `build-windows.yml`.
 - **Règle du mainteneur (18/12)** : mettre à jour ce fichier à chaque étape (build lancé, message posté, PR fusionnée
   ou fermée), pour ne rien oublier. Rappelé aussi dans `.kiro/steering/shared-memory.md`.
@@ -103,6 +103,18 @@ sur la branche voulue et lui donner cette consigne :
     `d0af38b7` met à 0) veut dire que l'enregistrement n'a pas été réécrit avant le draw ou l'a été après.
     **Prochain pas, du code** : relever les 5 mots de l'enregistrement du draw `b0bfec4a` avant `d0af38b7`, entre
     `d0af38b7` et les compteurs, et avant le draw (lecture GPU, comme `IND_READ`). Plus de test par saut de programme.
+    **Vérifié dans les logs (19/12)** : l'adresse fautive est toujours la base du texel buffer de `d0af38b7` plus un
+    multiple de 20 octets (`0xf21a31b28` = `0xf21a31b00` + 2 × 20 ; `0x…bdc` = + 11 × 20 ; `0xf2532312c` = + 15 × 20) :
+    les arguments du draw sont bien ses enregistrements de 5 mots.
+    **Build envoyé (19/12, Kiro)** : PR #150 (branche `diag/25-record-words`, `v0.6.20-28-g2d9e317`, run CI 50462867766,
+    vérification syntaxique clang, pas lancé en jeu). Avec `ORBITALS_SHADOW_WATCH_CS=d0af38b78d71f25d`, les texel
+    buffers de `d0af38b7` sont copiés avant et après chacun de ses dispatchs (indirects compris), et après tout autre
+    dispatch compute qui les écrit (texel ou storage buffer) ; à chaque `indbad:`, des lignes `indcs:` donnent les
+    5 mots de l'enregistrement dans chaque copie des deux dernières trames, dans l'ordre. Demandé à Samro (commentaire
+    7863596917) : un run sans `SKIP_PROGRAMS`, `import`, avec `SHADOW_WATCH_CS`, `IND_READ=b0bfec4a`, `TRACE=perf`,
+    `GPU_CRUMBS_DRAW=1`. Lecture attendue : la première copie où les mots deviennent absurdes nomme le dispatch
+    fautif ; si même la copie juste après `d0af38b7` est propre et le draw lit du faux, l'écriture vient d'ailleurs
+    (un draw, une copie, ou un ordre GPU non garanti entre les dispatchs).
   - **Nettoyage de `orbitals-analysis` (16/12/2026, après la 0.6.20)** : 53 assets supprimés (3,6 Gio, toutes les
     captures et tous les diagnostics du 12 au 15/12 et les autres runs du 16/12) : leurs bugs sont corrigés et les
     entrées ci-dessous citent encore leurs identifiants, qui n'existent plus. Gardés (0,84 Gio) : `20261216-132145` et
