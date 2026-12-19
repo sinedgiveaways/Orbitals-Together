@@ -222,6 +222,13 @@ static const char k_page[] =
 "let ws=null,vdec=null,adec=null,actx=null,audioOn=false,nextPlay=0,needKf=true,hostLayout=0;const keys={};"
 "const XB=[0,1,2,3,10,11,4,5,6,7,9,8,14,12,15,13],NIN=[1,0,3,2,10,11,4,5,6,7,9,8,14,12,15,13];"
 "function padMap(gp){return hostLayout===1||(hostLayout===0&&/057e|nintendo|pro controller|joy-con/i.test(gp.id))?NIN:XB;}"
+// A pad the browser does not map as "standard" (Firefox, some DirectInput and Linux pads) gives its triggers as axes,
+// not as buttons 6 and 7: no ZL/ZR, and the right stick read from axes 2-3 could be a trigger stuck at -1 (report
+// 216824, 19/12/2026). A trigger axis rests at -1 and a stick axis at 0: the first sample of each axis says which, the
+// first two resting low are ZL and ZR, and the sticks are the first four others.
+"const rest={};addEventListener('gamepaddisconnected',e=>{delete rest[e.gamepad.index];});"
+"function trigAxes(gp){if(gp.mapping==='standard')return null;const r=rest[gp.index]||(rest[gp.index]=gp.axes.slice());"
+"const t=[];for(let i=0;i<r.length&&t.length<2;i++)if(r[i]<-0.5)t.push(i);return t;}"
 "addEventListener('keydown',e=>{keys[e.code]=1;if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();});"
 "addEventListener('keyup',e=>{keys[e.code]=0;});"
 "document.getElementById('btnFs').onclick=()=>{const st=document.getElementById('stage');"
@@ -276,10 +283,11 @@ static const char k_page[] =
 "if(keys.KeyA)lx=-32767;if(keys.KeyD)lx=32767;if(keys.KeyW)ly=32767;if(keys.KeyS)ly=-32767;"
 "if(keys.ArrowLeft)rx=-32767;if(keys.ArrowRight)rx=32767;if(keys.ArrowUp)ry=32767;if(keys.ArrowDown)ry=-32767;"
 "for(const gp of(navigator.getGamepads?navigator.getGamepads():[])){if(!gp)continue;"
-"const map=padMap(gp);"
+"const map=padMap(gp),tr=trigAxes(gp),ax=tr?[...gp.axes.keys()].filter(i=>!tr.includes(i)):[0,1,2,3];"
 "for(let i=0;i<map.length;i++)if(gp.buttons[map[i]]&&gp.buttons[map[i]].pressed)b|=1<<i;"
-"if(gp.axes.length>=2){const x=gp.axes[0],y=-gp.axes[1];if(Math.abs(x)>0.08)lx=(x*32767)|0;if(Math.abs(y)>0.08)ly=(y*32767)|0;}"
-"if(gp.axes.length>=4){const x=gp.axes[2],y=-gp.axes[3];if(Math.abs(x)>0.08)rx=(x*32767)|0;if(Math.abs(y)>0.08)ry=(y*32767)|0;}break;}"
+"if(tr){if(tr.length>0&&gp.axes[tr[0]]>-0.5)b|=256;if(tr.length>1&&gp.axes[tr[1]]>-0.5)b|=512;}"
+"if(ax.length>=2&&ax[1]<gp.axes.length){const x=gp.axes[ax[0]],y=-gp.axes[ax[1]];if(Math.abs(x)>0.08)lx=(x*32767)|0;if(Math.abs(y)>0.08)ly=(y*32767)|0;}"
+"if(ax.length>=4&&ax[3]<gp.axes.length){const x=gp.axes[ax[2]],y=-gp.axes[ax[3]];if(Math.abs(x)>0.08)rx=(x*32767)|0;if(Math.abs(y)>0.08)ry=(y*32767)|0;}break;}"
 "return[b,lx,ly,rx,ry];}"
 "setInterval(()=>{if(!ws||ws.readyState!==1)return;const[b,lx,ly,rx,ry]=readInput(),buf=new ArrayBuffer(13),dv=new DataView(buf);"
 "dv.setUint8(0,0x11);dv.setUint32(1,b>>>0,true);dv.setInt16(5,lx,true);dv.setInt16(7,ly,true);dv.setInt16(9,rx,true);dv.setInt16(11,ry,true);ws.send(buf);},8);"
