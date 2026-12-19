@@ -337,7 +337,9 @@ sur la branche voulue et lui donner cette consigne :
   aux axes avant le premier mouvement fait prendre la gâchette pour un stick. **Stick droit tactile (caméra) ajouté
   (19/12)** : il manquait aussi ; un second stick à gauche des boutons A/B/X/Y (au-dessus en portrait), même code que
   le gauche. Vérifié dans Chromium sans interface à 844x390 et 390x844 : glisser le stick droit donne rx/ry (23169,
-  23169 en haut à droite), le gauche lx, relâcher remet à 0 ; aucun chevauchement. *Vitesse* : le log ne couvre que les logos, le menu titre et
+  23169 en haut à droite), le gauche lx, relâcher remet à 0 ; aucun chevauchement.
+  **Testé par le mainteneur le 19/12 : tout fonctionne** (ZL/ZR tactiles, manette non standard, stick droit) ;
+  PR #153 fusionnée. *Vitesse* : le log ne couvre que les logos, le menu titre et
   le menu F1 (pas de partie) ; 29,2 fps de moyenne sur 60 s pour un plafond de 30, donc pleine vitesse dans ce qu'il
   montre. La génération d'images a été activée pendant la session (F1, 4x puis 2x, présentation passée en `fifo`).
   Le disque ne joue que sur les chargements. Suspects si la partie est plus lente qu'en 0.6.19 : `WB_MIRROR=wait`
