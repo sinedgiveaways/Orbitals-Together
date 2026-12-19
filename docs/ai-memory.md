@@ -83,6 +83,26 @@ sur la branche voulue et lui donner cette consigne :
     `IND_READ=b0bfec4a`, `TRACE=perf`, `GPU_CRUMBS_DRAW=1` : `ORBITALS_SKIP_PROGRAMS=e520a44d83a5a55a` seul, puis
     `41339f48ce93a680` seul si le blocage persiste ; noter la mort en écran partagé, le blocage et les `indbad:`. Le
     relevé des octets d'`instanceCount` avant et après les écritures candidates n'est pas écrit (code à ajouter).
+    **Résultat des deux sauts séparés (19/12, Samro, ZIP `20261218-222601`, build `0.6.20-8-g3c95831`, `import`,
+    commentaire 7860093954)** : `SKIP_PROGRAMS=e520a44d83a5a55a` seul (`orbitals.1.log`) et `41339f48ce93a680` seul
+    (`orbitals.log`) **bloquent tous les deux** (`upload submit failed (-4)`), avec 8 `indbad:` chacun. Ni l'un ni
+    l'autre n'est donc la cause ; le « pas de blocage » avec les deux sautés (run du 17/12, 4 426 trames, un seul run)
+    n'est pas une preuve. Dans les deux runs, les 7 premiers `indbad:` ont `fi 0` et ne bloquent pas ; **le dernier a
+    `fi` corrompu et précède le blocage** (`ic 0x4229a534 fi 0xbed24024` ; `ic 0xff000000 fi 0xff000000`). Les 8
+    lignes `indw:` de chaque run ne nomment que `d0af38b78d71f25d` (texel buffer en écriture sur la plage).
+    **Lecture du SPIR-V de `d0af38b7` (19/12, statique)** : c'est lui qui écrit les enregistrements de 5 mots
+    (indices `5i` à `5i+4`) : mot 0 lu dans un texel buffer, mot 1 `Shl(…)` d'une valeur issue d'un `Phi` (index
+    calculé, texel lu ou **relecture de l'image de stockage elle-même**), mot 2 lu dans un texel buffer, mots 3 et 4
+    à 0. Cinq mots, c'est la forme d'un `VkDrawIndexedIndirectCommand` (`indexCount`, `instanceCount`, `firstIndex`,
+    `baseVertex`, `firstInstance`). Et `e520a44d` comme `41339f48` font `atomicAdd(1)` sur le même type de texel buffer
+    à l'indice `5i+1`, soit `instanceCount`. Lecture : `d0af38b7` initialise les arguments, les deux autres
+    incrémentent `instanceCount`. Cela explique que sauter `d0af38b7` bloque plus tôt (rien ne remet les compteurs à
+    zéro) et que sauter un seul des deux autres ne change rien (l'autre, ou un troisième, incrémente encore). **Non
+    prouvé** : l'identité du mot 1 avec l'`instanceCount` du draw, et d'où vient la valeur aberrante. Pistes : la
+    valeur initiale du mot 1 dépend d'une relecture de l'enregistrement lui-même ; un `fi` aberrant (mot 4, que
+    `d0af38b7` met à 0) veut dire que l'enregistrement n'a pas été réécrit avant le draw ou l'a été après.
+    **Prochain pas, du code** : relever les 5 mots de l'enregistrement du draw `b0bfec4a` avant `d0af38b7`, entre
+    `d0af38b7` et les compteurs, et avant le draw (lecture GPU, comme `IND_READ`). Plus de test par saut de programme.
   - **Nettoyage de `orbitals-analysis` (16/12/2026, après la 0.6.20)** : 53 assets supprimés (3,6 Gio, toutes les
     captures et tous les diagnostics du 12 au 15/12 et les autres runs du 16/12) : leurs bugs sont corrigés et les
     entrées ci-dessous citent encore leurs identifiants, qui n'existent plus. Gardés (0,84 Gio) : `20261216-132145` et
