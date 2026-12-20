@@ -115,6 +115,33 @@ sur la branche voulue et lui donner cette consigne :
     `GPU_CRUMBS_DRAW=1`. Lecture attendue : la première copie où les mots deviennent absurdes nomme le dispatch
     fautif ; si même la copie juste après `d0af38b7` est propre et le draw lit du faux, l'écriture vient d'ailleurs
     (un draw, une copie, ou un ordre GPU non garanti entre les dispatchs).
+    **Résultat `indcs:` (20/12, Samro, ZIP `20261219-225342`, `0.6.20-28-g2d9e317`, `import`, commentaire
+    7880075369)** : un blocage, un seul `indbad:` (f5024, `0xf39871d04`). Enregistrement du draw dans les copies :
+    `6 6 0 0 0` avant et après `d0af38b7` aux frames 5023 et 5024, puis **`6 ff000020 0 0 0` juste après `d0af38b7`
+    au dispatch 2470** (f5024) : `d0af38b7` écrit lui-même l'`instanceCount` absurde. Les mots lus à la fin de la passe
+    (`ic 0xa5eabcd4 fi 0x73ae9cd3`) viennent après le draw qui a perdu le périphérique : ne pas s'y fier.
+    **SPIR-V de `d0af38b7` décompilé (spirv-cross)** : c'est le `DrawIndirectArgsGen` de Niagara. Pour chaque tâche de 5
+    mots (texel buffer lié en 2/4) : `dest = t[0]`, `instanceCount = compteurs[t[1]]` (image `r32ui` liaison 6, le
+    tampon des compteurs d'instances GPU ; ou une indirection liaison 3/5 si `t[4] & 1`), décalé de 1 si `t[4] & 2`,
+    écrit avec `t[2]`, `t[3]`, 0, 0 dans les arguments (liaison 7) ; les invocations suivantes remettent à 0 les
+    compteurs listés après les tâches. `d0af38b7` ne fait que recopier : **le compteur valait déjà `0xff000020`**.
+    Correction de l'entrée du 19/12 : `e520a44d`/`41339f48` n'ajoutent pas au mot `5i+1` des arguments, ils font
+    `atomicAdd` sur ce tampon des compteurs, comme toutes les simulations Niagara.
+    **Le contrôle `cswatch` (déjà dans le runtime) l'a vu** : compteurs `[0xf397ea000, 0xf397ec000)`, case `0xb3` passée de
+    0 à `0xff000020` entre la copie après `abb2ff6c199dd8fa` et la copie après `efffe9fb9ccaa380` (f5023), dans la même
+    soumission. Écrivains compute de ce tampon dans la frame : `9e06e132` (x2), `5c2871db`, `abb2ff6c`, `efffe9fb`,
+    `c7f08c8e` (x2), `4c96b100` (x2), `d0af38b7`. `efffe9fb` (simulation, 64 invocations par groupe) compte ses
+    particules vivantes par un arbre de sommes en mémoire partagée puis un `imageAtomicAdd` du total (au plus 64) par
+    groupe ; barrières `OpControlBarrier(Workgroup, Workgroup, 0x108)` correctes ; rien ne peut y ajouter
+    `0xff000000`. Donc les bits hauts (`0xff000000`, comme `0xbf800000`, `0x3f800000`, `0xbe000000` = -1,0, 1,0, -0,125 :
+    des flottants) sont entrés dans la case sans passer par un dispatch compute : écriture CPU (en `import` la mémoire
+    est partagée, une écriture CPU arrive à tout moment), copie ou clear GPU (pas suivis par le ring `cswatch`), ou
+    draw. Signature : un flottant écrit dans une case de compteur, puis le compte ajouté par-dessus.
+    **Test suivant, sans nouveau build** (même exe, run 50462867766) : ajouter `ORBITALS_WRITE_WATCH=cs` (outil du
+    26/11, `nvn2.c`) : les pages du tampon des compteurs passent en lecture seule à chaque présentation et chaque
+    première écriture CPU par page et par frame donne une ligne `write watch: frame N write at ... from host rip`.
+    Une ligne à la frame du basculement `cswatch` désigne le CPU (le rip donne la fonction du jeu) ; aucune ligne
+    désigne une copie ou un clear GPU.
   - **Nettoyage de `orbitals-analysis` (16/12/2026, après la 0.6.20)** : 53 assets supprimés (3,6 Gio, toutes les
     captures et tous les diagnostics du 12 au 15/12 et les autres runs du 16/12) : leurs bugs sont corrigés et les
     entrées ci-dessous citent encore leurs identifiants, qui n'existent plus. Gardés (0,84 Gio) : `20261216-132145` et
