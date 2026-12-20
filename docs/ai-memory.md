@@ -142,6 +142,8 @@ sur la branche voulue et lui donner cette consigne :
     première écriture CPU par page et par frame donne une ligne `write watch: frame N write at ... from host rip`.
     Une ligne à la frame du basculement `cswatch` désigne le CPU (le rip donne la fonction du jeu) ; aucune ligne
     désigne une copie ou un clear GPU.
+    **Envoyé à Samro le 20/12** (commentaire 7883526219) : ce test, avec `SHADOW_WATCH_CS`, `IND_READ`, `TRACE=perf`
+    et `GPU_CRUMBS_DRAW` comme avant. En attente.
   - **Nettoyage de `orbitals-analysis` (16/12/2026, après la 0.6.20)** : 53 assets supprimés (3,6 Gio, toutes les
     captures et tous les diagnostics du 12 au 15/12 et les autres runs du 16/12) : leurs bugs sont corrigés et les
     entrées ci-dessous citent encore leurs identifiants, qui n'existent plus. Gardés (0,84 Gio) : `20261216-132145` et
