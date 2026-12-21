@@ -375,6 +375,12 @@ sur la branche voulue et lui donner cette consigne :
   (+13,6 ms par trame mesurés sur un 4790K) et `WB_UNSIZED=merge` (ici 48 Mio comparés par trame au menu,
   57 748 Mio sur 1 200 trames ; coût jamais mesuré sur un CPU lent). Test possible chez le joueur : un A/B dans un run
   en partie (`ORBITALS_AB=30`, `ORBITALS_WB_MIRROR=ab`, puis `ORBITALS_WB_UNSIZED=ab`).
+  **Issue #156 (21/12, boxiiekick, sans doute le même joueur : `E:\orbitals-together`, i5-9600K)** : 14-16 fps et son
+  en retard dans les cinématiques ; il écrit « RTX 4090 » alors que le log du rapport 216824 montre une RTX 4060
+  (question posée). Son essai de l'A/B a échoué sur une erreur PowerShell : les deux lignes collées sur une seule, sans
+  `;` avant `.\orbitals-together.exe`. Réponse (commentaire 7905842362) : une ligne par run avec `;`, frame
+  generation coupée, envoyer `orbitals.log` et `orbitals.1.log`. En attente. Leçon : donner les commandes PowerShell
+  sur une seule ligne avec `;`, prêtes à coller.
 - **Autres bugs ouverts** : aucun hors #25 et #133. Polygones noirs en coop : **plus revus en 0.6.19** (mainteneur,
   16/12), considérés corrigés par le retour à `SUBMIT_CATCHUP=rec`. Ultrawide (#38) clos le 14/12 : en place
   depuis 0.6.16 (`ultrawide = 1`), confirmé en 21:9 ; la branche `feat/ultrawide-experiment` (première tentative,
