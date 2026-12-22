@@ -53,7 +53,17 @@ sur la branche voulue et lui donner cette consigne :
   même build, `ORBITALS_RENDER_SCALE_VIA=cmdline` : `-DPCVars=` ajouté à `UECommandLine.txt`. Ligne
   `render scale: N% ...` dans le log. Test : même scène à `stock` puis 50 %, comparer image (plus floue) et fps ;
   si rien ne change, refaire avec `VIA=cmdline` ; preuve finale par un dump Shift+F9 (taille des cibles 3D). Build de
-  test `test-e165137`. [Documentation Epic sur la résolution dynamique](https://dev.epicgames.com/documentation/en-us/unreal-engine/dynamic-resolution-in-unreal-engine).
+  test `test-e165137`.
+  **Résultat (22/12, mainteneur, diagnostic `20261222-144421` + `captures.7z`, deux dumps Shift+F9 à 50 %)** :
+  **aucun effet, par les deux chemins.** Le jeu lit bien l'`Engine.ini` ajouté (`fs entry ... -> 0`, puis ouvert) et
+  la ligne de commande, mais les passes 3D avec test de profondeur gardent des viewports pleine taille :
+  `vp 0,0 960x1080` et `vp 960,0 960x1080` (deux vues de l'écran partagé) dans le dump `ini` (143948) comme dans le
+  dump `cmdline` (144218), cibles 1920x1080. À 50 % on attendrait 480x540 par vue. Hypothèses : le jeu ou le
+  device profile Switch 2 imposent le pourcentage par code ou à plus haute priorité, ou un build Shipping ignore
+  `-DPCVars`. PR #172 laissée ouverte, à ne pas fusionner (un réglage sans effet). Pistes : trouver dans `main` qui
+  écrit `r.ScreenPercentage` / `r.DynamicRes.*` (`tools/analisis/q.py` sur la chaîne, sur une machine avec le jeu) ;
+  sinon une mise à l'échelle côté runtime des passes 3D, bien plus lourde. Le log appelait l'ouverture de ce
+  fichier « lan: game opened » même hors LAN : étiquette à corriger. [Documentation Epic sur la résolution dynamique](https://dev.epicgames.com/documentation/en-us/unreal-engine/dynamic-resolution-in-unreal-engine).
 
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
