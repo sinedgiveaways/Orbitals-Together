@@ -111,7 +111,7 @@ static const CfgMeta metas[] = {
     // Graphics: the console's look by default
     {"QUALITY", "console", "low|medium|console|high|ultra|custom", RESTART},   // the menu's presets; nothing reads it
     {"ANISO", "game", "game|2|4|8|16", RESTART}, {"TEX_QUALITY", "full", "full|half|quarter", RESTART},
-    {"RENDER_SCALE", "stock", "stock|100|75|67|50", RESTART},   // Unreal's 3D resolution (core/boot/render_scale.c)
+    {"RENDER_SCALE", "stock", "stock|100|75|67|50", RESTART},   // Unreal's 3D resolution (sdk/fs/romfs.c render_scale_init)
     // Sound, Controls, Menu
     {"VOLUME", "100", "0..100", LIVE}, {"AUDIO_CHANNELS", "auto", "auto|2|6", RESTART}, {"BACKGROUND_MUTE", "0", "0|1", LIVE},
     {"MOTION", "1", "0|1", LIVE}, {"RUMBLE_STRENGTH", "130", "0..300", LIVE}, {"RUMBLE_CURVE", "0.6", "0.2..1.5", LIVE},

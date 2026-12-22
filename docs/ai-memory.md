@@ -149,6 +149,16 @@ sur la branche voulue et lui donner cette consigne :
   **Candidat le plus solide**, mais pas de build Windows/essai Unreal dans notre environnement ;
   pas de test demandé à Sined. Validation future : mêmes passes 3D, deux vues et HUD, stock vs 50 % ;
   les allocations peuvent être alignées, vérifier aussi les rectangles actifs, temps GPU hors capture.
+  **Intégré (22/12, Kiro, `feat/render-scale`, demandé par le mainteneur)** : hook TSR retiré (`render_scale.c`,
+  slot +0x128, site de `patches-v1.txt` : `recomp/` et `runtime/core/boot` identiques à `main`, le setup régénère
+  encore une fois la DLL). `romfs.c render_scale_init` écrit seulement
+  `[SystemSettings] r.SecondaryScreenPercentage.GameViewport=50|66.6667|75|100` à la fin d'un overlay de
+  `Saved/Config/Switch2/Engine.ini`, par-dessus celui du LAN ; stock = rien. Correctif `added_init` de ChatGPT repris
+  (entrées perdantes retirées de `overlays[]`), nécessaire ici : LAN et résolution ajoutent tous deux ce fichier.
+  Écrit dans le style du dépôt plutôt que le diff dense ci-dessous (pas de remplacement d'une clé déjà présente : la
+  dernière section l'emporte). Vérifié : `clang -fsyntax-only` sans avertissement dans `romfs.c`. À tester : log
+  `render scale: r.SecondaryScreenPercentage.GameViewport=50 in …`, puis dump Shift+F9 à 50 % (≈480x540 par vue
+  attendu) et HUD net.
 
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà

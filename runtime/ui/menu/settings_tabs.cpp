@@ -232,7 +232,7 @@ static void tab_graphics(float scale) {
     }
     static const UiTextId texq[] = {UI_MENU_TEX_QUALITY_FULL, UI_MENU_TEX_QUALITY_HALF, UI_MENU_TEX_QUALITY_QUARTER};
     opt_choice("ORBITALS_TEX_QUALITY", UI_MENU_TEX_QUALITY, texq, 3, UI_MENU_TEX_QUALITY_DESC);
-    {   // Unreal's 3D resolution (core/boot/render_scale.c), read at start
+    {   // Unreal's 3D resolution (sdk/fs/romfs.c render_scale_init), read at start
         static const char *const vals[] = {"stock", "100", "75", "67", "50"};
         const char *names[5] = {menu_text(UI_MENU_RENDER_SCALE_STOCK), "100 %", "75 %", "67 %", "50 %"};
         opt_choice_list("ORBITALS_RENDER_SCALE", UI_MENU_RENDER_SCALE, vals, names, 5, UI_MENU_RENDER_SCALE_DESC);
