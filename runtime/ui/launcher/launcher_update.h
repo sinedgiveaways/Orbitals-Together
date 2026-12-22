@@ -21,6 +21,13 @@ int update_by_recomplauncher(void);
 void update_check_start(const char *exe_dir);   // at start: nothing unless ORBITALS_UPDATE_CHECK and a packaged install
 void update_fetch_start(const char *exe_dir);   // the offered release, once UPDATE_OFFER
 UpdateState update_state(void);                 // a copy, any time
+// The test channel (ORBITALS_UPDATE_TEST, Windows, not under RecompLauncher): the maintainer's test builds are offered
+// too, with a key that reads their private repository (update.py). The key is kept encrypted next to the program.
+enum { TEST_KEY_UNKNOWN, TEST_KEY_OK, TEST_KEY_REFUSED };
+int update_test_key_saved(void);            // 1: a key is saved for this Windows account
+int update_test_key_set(const char *token); // 1: a GitHub token's shape, saved; 0: not a token or not saved
+void update_test_key_forget(void);
+int update_test_key_status(void);           // TEST_KEY_*: what the last check said of it
 // UPDATE_READY: the new files in place of the old ones (renamed to *.old, removed at the next start). 1: done, start the
 // program again with update_relaunch once the window is gone; 0: nothing changed, the error is in the state.
 int update_apply(const char *exe_dir);

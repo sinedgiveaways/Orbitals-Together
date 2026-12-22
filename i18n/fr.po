@@ -1923,6 +1923,57 @@ msgstr ""
 "Au démarrage, demande à GitHub s'il existe une version plus récente du portage et la propose sur "
 "l'écran d'accueil (quelques secondes au plus, rien hors ligne)."
 
+msgctxt "UI_MENU_UPDATE_TEST"
+msgid "Test builds"
+msgstr "Builds de test"
+
+msgctxt "UI_MENU_UPDATE_TEST_DESC"
+msgid ""
+"Also offers the maintainer's test builds as updates, before they are final. They need the test "
+"builds key below. Checked at the next start of the launcher."
+msgstr ""
+"Propose aussi en mise à jour les builds de test du mainteneur, avant leur version finale. Il faut "
+"la clé des builds de test ci-dessous. Vérifié au prochain démarrage du lanceur."
+
+msgctxt "UI_MENU_TEST_KEY"
+msgid "Test builds key"
+msgstr "Clé des builds de test"
+
+msgctxt "UI_MENU_TEST_KEY_DESC"
+msgid ""
+"Copy the key, then select this row: it is taken from the clipboard, which is then emptied, and "
+"kept encrypted for this Windows account next to the program. It is never shown, logged or put in "
+"the diagnostic. Select it again with another key to replace it."
+msgstr ""
+"Copiez la clé, puis choisissez cette ligne : elle est prise dans le presse-papiers, qui est "
+"ensuite vidé, et gardée chiffrée pour ce compte Windows à côté du programme. Elle n'est jamais "
+"affichée, écrite dans le journal ni mise dans le diagnostic. Choisissez la ligne avec une autre "
+"clé pour la remplacer."
+
+msgctxt "UI_MENU_TEST_KEY_NONE"
+msgid "not set"
+msgstr "non enregistrée"
+
+msgctxt "UI_MENU_TEST_KEY_SAVED"
+msgid "saved"
+msgstr "enregistrée"
+
+msgctxt "UI_MENU_TEST_KEY_REFUSED"
+msgid "refused by GitHub"
+msgstr "refusée par GitHub"
+
+msgctxt "UI_MENU_TEST_KEY_NOT_KEY"
+msgid "no key in the clipboard"
+msgstr "pas de clé dans le presse-papiers"
+
+msgctxt "UI_MENU_TEST_KEY_FORGET"
+msgid "Forget the key"
+msgstr "Oublier la clé"
+
+msgctxt "UI_MENU_TEST_KEY_FORGET_DESC"
+msgid "Removes the saved key: only final releases are offered then."
+msgstr "Supprime la clé enregistrée : seules les versions finales sont alors proposées."
+
 msgctxt "UI_MENU_SKIP_LOGOS"
 msgid "Skip the startup logos"
 msgstr "Passer les logos de démarrage"

@@ -27,6 +27,15 @@ work branches were deleted, its `orbitals-port` branch and `v0.3.0`-`v0.5.0` tag
   hand. The artifact is `kiro-orbitals-together-windows-x64`; the run's page
   (`https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/<id>`) is the link to give the player.
 - The player copies it over their `orbitals-together` folder, keeping `spirv/`, `spirv-dump/` and `aoc/`.
+- **Test builds for the owner** (from 22/12/2026): `gh api -X POST
+  repos/sinedgiveaways/Orbitals-Together/actions/workflows/publish-test.yml/dispatches -f ref=<branch>` builds the same
+  package and publishes it as the release `test-<commit>` of the private `sinedgiveaways/orbitals-analysis` (the 5
+  newest kept). With F1 or the start screen's Settings > Menu > **Test builds** on and the **Test builds key** saved, the
+  start screen offers it as an update (`tools/prepare/update.py`, test channel). Not under RecompLauncher. Two
+  fine-grained tokens, made once by the owner on GitHub (Settings > Developer settings > Fine-grained tokens), each with
+  access to `orbitals-analysis` only: **Contents: Read and write** as the secret `TEST_BUILDS_TOKEN` of Orbitals-Together
+  (Settings > Secrets and variables > Actions), and **Contents: Read-only** as the key pasted in the launcher. An
+  assistant never sees or keeps either. The first build with the option is installed by hand once.
 - The game code (`orbitalgame.dll`) is generated and compiled on the player's machine by the setup. Its key is
   `recomp/*.py`, `runtime/cpu/*.h`, `tools/build/build.py` and `tools/prepare/gamecode.py`
   (`tools/prepare/prepare.py` `COMPILER`): a change there recompiles the game at the next start (minutes), a change

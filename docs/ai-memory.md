@@ -88,6 +88,18 @@ sur la branche voulue et lui donner cette consigne :
   pour un hôte à 27 fps ; le plus bas (17-19) en 1080p. Piste si besoin : le téléphone peine à décoder du VP8 1080p
   en logiciel ; on pourrait baisser le débit ou proposer 720p quand les fps reçues restent loin des fps envoyées.
   PR #162 fusionnée.
+- **Builds de test par le lanceur (22/12, Kiro, branche `feat/test-channel`, choix A du mainteneur)** : workflow
+  `publish-test.yml` (lancé sur une branche) qui publie le paquet en release `test-<commit>` du dépôt **privé**
+  `orbitals-analysis` (5 gardées), avec le secret `TEST_BUILDS_TOKEN` (jeton fin, Contents lecture/écriture sur
+  `orbitals-analysis` seul). Lanceur : Réglages > Menu > **Builds de test** (`ORBITALS_UPDATE_TEST`, Windows, pas sous
+  RecompLauncher) et **Clé des builds de test** prise dans le presse-papiers (vidé ensuite), chiffrée DPAPI dans
+  `test-builds.key` à côté du programme (crypt32 chargé dynamiquement : `build.py` et l'id du code du jeu inchangés),
+  jamais dans `orbitals.ini`, le log, l'environnement ni le diagnostic ; transmise à `update.py` par stdin. Choix
+  (`pick`, testé par `tests/test_update_channel.py`) : le build de test le plus récent s'il n'est pas celui-ci ni plus
+  ancien, une release finale de version supérieure, la plus récente des deux. Téléchargement d'un asset privé par
+  l'API avec l'en-tête d'auth non transmis à la redirection. **Règle : l'assistant ne voit ni ne garde aucun des deux
+  jetons** ; le mainteneur les crée (étapes dans `docs/workflow.md`, Builds). Le premier build avec l'option s'installe
+  à la main une fois. Textes : anglais et français (les autres langues montrent l'anglais).
 - **Version publiée** : **0.7.0** (22/12, tag `v0.7.0`) : LAN Windows (#158), commandes du navigateur (#153), diagnostics
   #134 et #137 ; pas de nouveau setup (code du jeu et shaders inchangés). Avant : 0.6.20 (16/12, tag `v0.6.20`, voir plus bas). Fusionnées sur `main` depuis (18/12, non publiées) :
   #134 (diagnostic `indw:` pour #25), #137 (diagnostic des bornes de profondeur, `ORBITALS_DEPTH_BOUNDS`, défaut

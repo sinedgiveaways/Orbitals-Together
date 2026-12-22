@@ -54,7 +54,7 @@ static const char *const known[] = {
     "SHADER_MEMO", "SHADERS_AUTO", "SHARED_FONTS", "SHARPNESS", "SHOTS", "SHOTS_DIR", "SHOTS_FULL", "SPARSE_IMAGES", "SPARSE_MIB", "SPARSE_NO_BUFFER", "SPIN", "SPIN_HANDOFF_US", "SPLIT_DRAWS", "SPLIT_US", "STEAM_APPID", "STEAM_APPIDS", "STEAM_INVITE", "STICK_DEADZONE", "SWITCH2", "SWKBD_ANSWER",
     "SKIP_LOGOS", "SKIP_PROGRAMS", "STREAM_QUALITY", "SWKBD_TEST", "ZONE_FOLLOW", "ZONE_LOAD", "TEX_ALIAS", "TEX_MEMO", "TEX_QUALITY", "TEX_RELEASED_MIB", "TEXEL_GPU_COPY", "TEXEL_VIEWS", "TIMER_1MS", "TRACE", "TRACE_3D", "TRACE_REFUSED", "TRACE_STALE", "QUALITY", "TRACE_UBO", "TRACE_UBO_OUT", "UBO_SNAPSHOT", "ULTRAWIDE", "UPSCALER", "VK_DYN_VERTEX", "VK_NO_FLOAT64",
     "VK_PRESENT", "VK_RECORDER", "WB_CONFLICT", "WB_MIRROR", "VK_SSBO_ALIGN", "VK_SUBGROUP", "VK_SUBGROUP_PIN", "VK_TEX_POOL_MIN", "VK_VALIDATION", "VOLUME", "VRAM_HEADROOM", "VRAM_LOG", "VRAM_MARGIN", "VS_OUTS",
-    "UPDATE_AS", "VATTR_MAX", "WB_MERGE", "WB_UNSIZED", "SHADOW_CPU_WINS", "PUSH_CS", "UPDATE_CHECK", "UPDATE_REPO", "WINDOW_SIZE",
+    "UPDATE_AS", "VATTR_MAX", "WB_MERGE", "WB_UNSIZED", "SHADOW_CPU_WINS", "PUSH_CS", "UPDATE_CHECK", "UPDATE_REPO", "UPDATE_TEST", "WINDOW_SIZE",
 };
 
 // The orbitals.ini section a key cfg_set may write goes to when the file lacks it (orbitals.ini.example's sections).
@@ -81,7 +81,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"PUSH_SKIP", "performance"}, {"SPLIT_DRAWS", "performance"}, {"SPLIT_US", "performance"}, {"VK_VALIDATION", "performance"},
     {"VK_DYN_VERTEX", "performance"}, {"VK_SUBGROUP_PIN", "performance"},
     {"TRACE", "diagnostics"}, {"DIAGNOSTIC", "diagnostics"}, {"FLIGHT", "diagnostics"}, {"FLIGHT_SPIKE_MS", "diagnostics"},
-    {"UPDATE_CHECK", "launcher"}, {"GAME_DIR", "launcher"}, {"PLAYER", "launcher"},
+    {"UPDATE_CHECK", "launcher"}, {"UPDATE_TEST", "launcher"}, {"GAME_DIR", "launcher"}, {"PLAYER", "launcher"},
     {"STEAM_APPID", "steam"}, {"STEAM_APPIDS", "steam"}, {"STEAM_INVITE", "steam"},
 };
 
@@ -118,6 +118,7 @@ static const CfgMeta metas[] = {
     {"BUTTON_ICONS", "auto", "auto|nintendo|xbox|playstation|keyboard", LIVE},
     {"MOUSE_SENS", "1", "0..10", LIVE}, {"STICK_DEADZONE", "8", "0..40", LIVE}, {"SWITCH2", "0", "0|1|2", RESTART},
     {"MENU_LANG", "", "en|ja|fr|de|it|es|nl|pt|pt-BR|ru|zh-Hans|zh-Hant|ko|es-419|ca|gl|eu|pl|tr|uk|th", LIVE}, {"UPDATE_CHECK", "1", "0|1", LIVE},
+    {"UPDATE_TEST", "0", "0|1", LIVE},   // the test channel (ui/launcher/launcher_update.cpp), at the launcher's next start
     {"SKIP_LOGOS", "0", "0|1", RESTART},   // sdk/fs/romfs.c: the boot logos movie replaced by an empty file
     {"GAME_DIR", "", NULL, RESTART},   // unset: beside the executable; the launcher remembers the selection there
     // Advanced: scheduling

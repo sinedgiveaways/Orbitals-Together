@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <SDL3/SDL.h>
+
 #include "imgui.h"
 #include "ui/menu/binds_page.h"
 #include "ui/menu/option_rows.h"
@@ -401,6 +403,34 @@ static void tab_controls(float scale) {
     binds_after_page();
 }
 
+// The test channel (ui/launcher/launcher_update.h): Windows only, not under RecompLauncher. The key is taken from the
+// clipboard, which is emptied then: no text field, and the key is never shown.
+static void rows_test_builds(void) {
+#ifdef _WIN32
+    if (update_by_recomplauncher()) return;
+    opt_toggle("ORBITALS_UPDATE_TEST", UI_MENU_UPDATE_TEST, UI_MENU_UPDATE_TEST_DESC);
+    if (!cfg_bool("ORBITALS_UPDATE_TEST")) return;
+    static UiTextId said;   // what the last paste did, shown 3 s
+    static uint64_t said_until;
+    bool saved = update_test_key_saved();
+    int st = update_test_key_status();
+    UiTextId v = plat_now_ns() < said_until ? said
+               : !saved                     ? UI_MENU_TEST_KEY_NONE
+               : st == TEST_KEY_REFUSED     ? UI_MENU_TEST_KEY_REFUSED
+                                            : UI_MENU_TEST_KEY_SAVED;
+    if (opt_button("##test_key", UI_MENU_TEST_KEY, UI_MENU_TEST_KEY_DESC, menu_text(v))) {
+        char *clip = SDL_GetClipboardText();
+        int ok = clip && update_test_key_set(clip);
+        if (ok) SDL_SetClipboardText("");   // the key does not stay where any program can read it
+        if (clip) SDL_free(clip);
+        said = ok ? UI_MENU_TEST_KEY_SAVED : UI_MENU_TEST_KEY_NOT_KEY, said_until = plat_now_ns() + 3000000000ull;
+    }
+    if (!saved) opt_disable_next(UI_MENU_TEST_KEY_NONE);
+    if (opt_button("##test_key_forget", UI_MENU_TEST_KEY_FORGET, UI_MENU_TEST_KEY_FORGET_DESC, "") && saved)
+        update_test_key_forget();
+#endif
+}
+
 static void tab_menu(float scale) {
     opt_begin("##menu", scale);
     // the order of cfg.c's MENU_LANG values, after Automatic
@@ -415,6 +445,7 @@ static void tab_menu(float scale) {
     opt_choice("ORBITALS_MENU_LANG", UI_MENU_MENU_LANG, langs, sizeof langs / sizeof *langs, UI_MENU_MENU_LANG_DESC);
     // ui/launcher/launcher_update.cpp; not offered under RecompLauncher, which updates the game itself
     if (!update_by_recomplauncher()) opt_toggle("ORBITALS_UPDATE_CHECK", UI_MENU_UPDATE_CHECK, UI_MENU_UPDATE_CHECK_DESC);
+    rows_test_builds();
     opt_toggle("ORBITALS_SKIP_LOGOS", UI_MENU_SKIP_LOGOS, UI_MENU_SKIP_LOGOS_DESC);   // sdk/fs/romfs.c, at the next start
     opt_end();
 }

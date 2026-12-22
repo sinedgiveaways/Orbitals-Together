@@ -1,0 +1,89 @@
+# A test build: the Windows package of a branch, as publish.yml builds a release, published as the release
+# test-<commit> of the private repository sinedgiveaways/orbitals-analysis. The start screen's Test builds option offers
+# it as an update with the maintainer's key (tools/prepare/update.py, test channel): each test no longer means fetching
+# a CI artifact by hand, which needs a GitHub login (22/12/2026). Only the 5 newest test builds are kept.
+# Needs the repository secret TEST_BUILDS_TOKEN: a fine-grained token with Contents read and write on orbitals-analysis
+# only (docs/workflow.md, Builds). Run it from the Actions tab (Run workflow, the branch) or with
+#   gh api -X POST repos/sinedgiveaways/Orbitals-Together/actions/workflows/publish-test.yml/dispatches -f ref=<branch>
+name: Publish test build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ICON_URL: https://cdn2.steamgriddb.com/thumb/1973ddb8a87e4da50befa772a5a1474d.png
+  ICON_SHA256: daefe63212606dc82a4ad0412883d1a2c95e549de8cb9bd8009719908001e13a
+  TEST_REPO: sinedgiveaways/orbitals-analysis
+  KEEP: 5
+
+jobs:
+  windows:
+    if: github.repository == 'sinedgiveaways/Orbitals-Together'
+    runs-on: ubuntu-latest
+    # as publish.yml: the official Arch image from AWS's public mirror of Docker Hub
+    container: public.ecr.aws/docker/library/archlinux:latest
+    steps:
+      - name: The secret is set
+        env:
+          GH_TOKEN: ${{ secrets.TEST_BUILDS_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::TEST_BUILDS_TOKEN is not set (docs/workflow.md, Builds)"
+            exit 1
+          fi
+      - name: Tools
+        run: pacman -Syu --noconfirm --needed git ccache ninja cmake binutils uv python curl github-cli
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Git trusts the checkout (build.py's version comes from git describe)
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Icon
+        run: |
+          mkdir -p assets/icon
+          curl -fsSL "$ICON_URL" -o assets/icon/orbitals_logo.png
+          echo "$ICON_SHA256  assets/icon/orbitals_logo.png" | sha256sum -c -
+          uv run tools/build/make_ico.py
+      - name: llvm-mingw and the Windows libraries
+        run: uv run tools/build/windeps.py
+      - name: The executable
+        run: uv run tools/build/build.py --target windows --dist --runtime-only
+      - name: Setup tools
+        run: uv run tools/build/dist.py --target windows
+      - name: Steam's steam_api64.dll for Remote Play Together (pinned sha256, docs/remote-play.md)
+        run: uv run tools/build/steamlib.py --target windows
+      - name: Zip
+        id: zip
+        run: |
+          v=$(git describe --tags --match 'v[0-9]*' --dirty | sed 's/^v//')
+          sha=$(git rev-parse --short=7 HEAD)
+          echo "package version $v, commit $sha"
+          uv run tools/build/release.py --target windows --version "$v"
+          sha256sum build/release/*.zip
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=test-$sha" >> "$GITHUB_OUTPUT"
+      - name: Publish to the test builds' repository
+        env:
+          GH_TOKEN: ${{ secrets.TEST_BUILDS_TOKEN }}
+          TAG: ${{ steps.zip.outputs.tag }}
+          VERSION: ${{ steps.zip.outputs.version }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          notes="Test build $VERSION, branch $BRANCH, commit $GITHUB_SHA, run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh release view "$TAG" -R "$TEST_REPO" >/dev/null 2>&1 \
+            || gh release create "$TAG" -R "$TEST_REPO" --prerelease --title "Test $VERSION ($BRANCH)" --notes "$notes"
+          gh release upload "$TAG" build/release/*.zip -R "$TEST_REPO" --clobber
+          echo "published $TAG ($VERSION, $BRANCH)"
+      - name: Keep the newest test builds only
+        env:
+          GH_TOKEN: ${{ secrets.TEST_BUILDS_TOKEN }}
+        run: |
+          gh release list -R "$TEST_REPO" --limit 100 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | startswith("test-"))] | sort_by(.createdAt) | reverse | .[env.KEEP | tonumber:] | .[].tagName' |
+          while read -r old; do
+            echo "removing $old"
+            gh release delete "$old" -R "$TEST_REPO" --cleanup-tag -y
+          done
