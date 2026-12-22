@@ -122,9 +122,22 @@ sur la branche voulue et lui donner cette consigne :
   **Testé (22/12, mainteneur, téléphone en 4G, diagnostic `20261222-060633`, `0.7.0-7-g97d48cd`)** : « ça
   fonctionne ». 21 lignes `stream: link:` : aller-retour 41-73 ms (repos 41-52), aucune image sautée, aucune baisse
   de débit (normal : la 4G n'a pas saturé, à 1080p comme ailleurs). Observation : le navigateur décode 17-28 fps
-  pour un hôte à 27 fps ; le plus bas (17-19) en 1080p. Piste si besoin : le téléphone peine à décoder du VP8 1080p
-  en logiciel ; on pourrait baisser le débit ou proposer 720p quand les fps reçues restent loin des fps envoyées.
-  PR #162 fusionnée.
+  pour un hôte à 27 fps ; le plus bas (17-19) en 1080p. PR #162 fusionnée.
+  **Précision (22/12, 10:27 UTC, ChatGPT)** : ce résultat ne localise pas le goulot. Dans `stream_win.c`
+  (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`), la capture la plus récente peut écraser une image
+  encore en attente dans le thread encodeur, sans incrémenter `g_drops` (socket). Le JS incrémente
+  `framesRx` seulement après `drawImage`, et le rapport 1 s n'est pas normalisé selon le temps réel.
+  Simulation du JS : 18 images soumises/18 dessinées et 27/18 donnent toutes deux 18 dans le rapport.
+  Avant de désigner VP8 ou le téléphone : compter captures acceptées/écrasées, images encodées/envoyées,
+  messages reçus, soumis au décodeur puis dessinés, par temps écoulé ; temps de conversion/encodage
+  et taille de file du décodeur ; réinitialiser ou identifier les fenêtres aux changements de profil
+  et reconnexions. Une absence de drops socket ne prouve pas l'absence de pertes ailleurs.
+  Le packaging Windows se fait sur Ubuntu ; l'étape native Media Foundation (transform logiciel
+  s'il est présent sur un runner Windows) peut vérifier API/bitstream sans jeu et sans le PC du
+  mainteneur ; une vraie mesure GPU reste distincte. Pour la résolution interne, le dump Vulkan
+  Shift+F9 existant donne déjà viewport/scissor et dimensions des attachments (`vk_dump.c`) : comparer
+  les mêmes passes 3D des deux vues entre stock et 50 %, pas seulement les allocations ou la capture
+  finale. Mesurer le temps GPU hors capture. Aucune nouvelle demande de test au mainteneur.
 - **Builds de test par le lanceur (22/12, Kiro, branche `feat/test-channel`, choix A du mainteneur)** : workflow
   `publish-test.yml` (lancé sur une branche) qui publie le paquet en release `test-<commit>` du dépôt **privé**
   `orbitals-analysis` (5 gardées), avec le secret `TEST_BUILDS_TOKEN` (jeton fin, Contents lecture/écriture sur
