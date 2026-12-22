@@ -57,7 +57,8 @@ sur la branche voulue et lui donner cette consigne :
   marche toujours sur l'hôte (un navigateur joueur 2, deux sessions). Le client tourne à 12-21 fps : c'est le 4790K,
   hors sujet (règle du 16/12). « Tout fonctionne » selon le mainteneur. PR #158 fusionnée.
 
-- **Version publiée** : 0.6.20 (16/12, tag `v0.6.20`, voir plus bas). Fusionnées sur `main` depuis (18/12, non publiées) :
+- **Version publiée** : **0.7.0** (22/12, tag `v0.7.0`) : LAN Windows (#158), commandes du navigateur (#153), diagnostics
+  #134 et #137 ; pas de nouveau setup (code du jeu et shaders inchangés). Avant : 0.6.20 (16/12, tag `v0.6.20`, voir plus bas). Fusionnées sur `main` depuis (18/12, non publiées) :
   #134 (diagnostic `indw:` pour #25), #137 (diagnostic des bornes de profondeur, `ORBITALS_DEPTH_BOUNDS`, défaut
   comme la console ; CI verte sur la fusion avec `main`, pas lancé en jeu), docs (#142, #143, #146, #147). **#135
   (`OQ_LARGE`) fermée sans fusion** (18/12, mainteneur) : seul gain sur le 4790K, travail arrêté ; branche
