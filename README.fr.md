@@ -205,11 +205,10 @@ moins puissants. Les réglages « tout de suite » s'appliquent en jouant, les a
 
 | Réglage | Choix (par défaut en premier) | Ce qu'il fait |
 |---|---|---|
-| Mise à l'échelle de la fenêtre | AMD FSR 1, Bilinéaire | Comment l'image est agrandie quand la fenêtre est plus grande que l'image du jeu. FSR garde les bords plus nets. Tout de suite. |
+| Mise à l'échelle de la fenêtre | AMD FSR 1 | Comment l'image est agrandie quand la fenêtre est plus grande que l'image du jeu. Tout de suite. |
 | Netteté FSR | 80 % (0 à 100) | Accentuation après FSR ; 0 la désactive. Tout de suite. |
-| Qualité | Console, Basse, Moyenne, Haute, Très haute, Personnalisée | Règle d'un coup le filtrage et la qualité des textures. Changer l'un des deux passe en Personnalisée. |
+| Qualité | Console, Haute, Très haute | Règle d'un coup le filtrage des textures : Haute 8x, Très haute 16x. |
 | Filtrage des textures | Jeu, 2x, 4x, 8x, 16x | Netteté des textures vues de loin ou sous un angle rasant. « Jeu » utilise ce que demande chaque texture. Peu d'effet sur les images par seconde. Prochain démarrage. |
-| Qualité des textures | Complète, Moitié, Quart | Moitié et Quart sautent les niveaux les plus fins des textures : moins de travail pour la mémoire de la carte graphique, des surfaces plus floues de près. Peu d'effet sur les images par seconde. Prochain démarrage. |
 | Résolution 3D | Origine, 100 %, 75 %, 67 %, 50 % | La part de chaque vue à laquelle le jeu calcule sa 3D, avant de l'agrandir ; l'interface reste nette. À 50 %, une vue de l'écran partagé est calculée en 480x540 au lieu de 960x1080. Plus léger pour la carte graphique, plus flou ; n'aide pas un PC limité par son processeur. Prochain démarrage. |
 
 ## 8. En cas de problème

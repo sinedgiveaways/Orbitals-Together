@@ -199,11 +199,10 @@ Open the menu with **F1**. Every setting starts at what the console does; the li
 
 | Setting | Choices (default first) | What it does |
 |---|---|---|
-| Scaling to the window | AMD FSR 1, Bilinear | How the picture is enlarged when the window is bigger than the game's picture. FSR keeps edges sharper. At once. |
+| Scaling to the window | AMD FSR 1 | How the picture is enlarged when the window is bigger than the game's picture. At once. |
 | FSR sharpness | 80 % (0 to 100) | Sharpening after FSR; 0 turns it off. At once. |
-| Quality | Console, Low, Medium, High, Very high, Custom | Sets texture filtering and texture quality at once. Changing one of them makes it Custom. |
+| Quality | Console, High, Very high | Sets texture filtering at once: High 8x, Very high 16x. |
 | Texture filtering | Game, 2x, 4x, 8x, 16x | Sharpness of textures seen far away or at a low angle. Game uses what each texture asks for. Small effect on the frame rate. Next start. |
-| Texture quality | Full, Half, Quarter | Half and Quarter skip the textures' finest levels: less work for the graphics card's memory, blurrier surfaces up close. Small effect on the frame rate. Next start. |
 | 3D resolution | Stock, 100 %, 75 %, 67 %, 50 % | The share of each view the game renders its 3D at, then scales up; the HUD stays sharp. At 50 % a split-screen view renders at 480x540 instead of 960x1080. Lighter for the graphics card, blurrier; it does not help a PC held back by its processor. Next start. |
 
 ## 8. If something goes wrong

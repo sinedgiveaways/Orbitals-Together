@@ -231,6 +231,9 @@ sur la branche voulue et lui donner cette consigne :
   réduction du coût de `wait` ni profil du reste sans nouvelle demande. Pistes gardées : n'attendre que pour les pages
   qui posent problème (~12 ms possibles), profil du chapitre 6 pour les ~10 ms restantes. Traînées non vérifiables
   pendant le test (personnage immobile) ; elles venaient des chapitres 2 et 8.
+  **README publié sans les options non vérifiées (22/12, mainteneur)** : pas de Bilinéaire, pas de ligne Qualité des
+  textures, Qualité limitée à Console / Haute / Très haute (Basse et Moyenne changent la qualité des textures). À
+  rajouter une fois testées.
 
   **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
   et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.
