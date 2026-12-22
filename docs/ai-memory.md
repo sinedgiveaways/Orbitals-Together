@@ -68,6 +68,23 @@ sur la branche voulue et lui donner cette consigne :
   écrit `r.ScreenPercentage` / `r.DynamicRes.*` (`tools/analisis/q.py` sur la chaîne, sur une machine avec le jeu) ;
   sinon une mise à l'échelle côté runtime des passes 3D, bien plus lourde. Le log appelait l'ouverture de ce
   fichier « lan: game opened » même hors LAN : étiquette à corriger. [Documentation Epic sur la résolution dynamique](https://dev.epicgames.com/documentation/en-us/unreal-engine/dynamic-resolution-in-unreal-engine).
+  **Cause trouvée dans `main` (22/12, Kiro, `exefs` de la release privée, build `d6efcc0a51c1c792`)** : les noms de
+  CVars sont en UTF-16, absents de la table `str` de `bindb` ; on les retrouve par la table `ref` (cible
+  `ADRP+ADD` = adresse de la chaîne). `r.ScreenPercentage` (`main+0x73a97c4`) est référencé par trois fonctions :
+  `main+0x2f389a0` (enregistrement des CVars du `LegacyScreenPercentageDriver`), `main+0x32c9b40` (scalabilité,
+  `sg.ResolutionQuality` -> `r.ScreenPercentage`) et **`main+0x410e5a0`**, réglage du jeu « Upscaler »
+  (`UKeplerGameSetting_Upscaler`, entrée `FTSRUpscaler` « TSR » à quatre niveaux `TSR_Low/Medium/High/Epic`,
+  vtable `main+0x8749d70` emplacement 6, appel indirect). Cette fonction `(this, idx)` fait
+  `sg.AntiAliasingQuality->Set("%d" idx)` puis, si `idx < [this+0x10]`,
+  `r.ScreenPercentage->Set(Printf("%g", float [this+8][idx]), GetFlags() & 0xff000000)` : elle réécrit la valeur
+  **avec la priorité que la CVar a déjà**, donc elle passe par-dessus l'INI comme par-dessus `-DPCVars`. C'est
+  l'explication la plus directe de « aucun effet ». Le tableau de pourcentages (TArray de float à `this+8`) n'est pas
+  écrit en dur dans le constructeur `main+0x410e0b0` ; valeur réelle à lire en jeu. Correctif proposé (pas encore
+  fait) : un site de patch (`recomp/patches-v1.txt`, comme `ultrawide`) sur le `bl main+0x66280` de
+  `main+0x410e6c8` (le `Printf("%g")`, `d0` = pourcentage) vers une fonction hôte qui journalise `idx` et la valeur
+  du jeu puis remplace `d0` par `ORBITALS_RENDER_SCALE` quand il n'est pas `stock`. Autres CVars repérées :
+  `r.DynamicRes.OperationMode` lu seulement par `main+0x35cfe00`, `r.DynamicRes.Min/MaxScreenPercentage` par
+  `main+0x2d3a710`, `+0x45eaaa0`, `+0x45eb990`.
 
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
