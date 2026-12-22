@@ -370,6 +370,11 @@ sur la branche voulue et lui donner cette consigne :
   utilisés (mainteneur) : **Firefox, puis Chrome, puis Edge**, tous trois en H.264. Qualité d'image : **pareille**
   qu'en VP8. Le gain est donc le calcul retiré au CPU (l'encodage), pas l'image. Restent : un essai en 720p, et si
   possible une carte AMD ou Intel.
+  **720p et 480p (22/12 ~23:50, diagnostic `20261222-235301`)** : changement de qualité en marche 1080p -> 720p ->
+  480p, l'encodeur H.264 rouvert à chaque taille (`avc1.42C028`, puis `avc1.42C01F`), 30 images/s de bout en bout,
+  aucune perdue, aucune erreur ; « encoded » 2,1–2,7 ms par image. **Fusionné sans essai AMD ni Intel** (personne pour
+  tester, décision du mainteneur) : une erreur de leur encodeur repasse en VP8 pour le reste du partage. À vérifier
+  dès qu'un joueur AMD ou Intel envoie un diagnostic (`stream: H.264 ... hardware encoder "..."` ou `failed`).
 
 - **22/12/2026 — deux nouvelles pistes CPU, tests indépendants hors jeu (ChatGPT).** Ne pas refaire les
   mesures WB_SIMD/WB_BITS/COMP_PRIO/OQ_BATCH du 15/12, ni l'import sélectif écarté sur `test/ch6-wb-pool-trace`
