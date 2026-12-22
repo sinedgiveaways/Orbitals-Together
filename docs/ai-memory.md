@@ -28,6 +28,25 @@ sur la branche voulue et lui donner cette consigne :
 
 À relire en premier par l'IA qui prend le relais ; mettre à jour quand un point change.
 
+- **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
+  Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
+  les profils 480p/720p/1080p, débit adaptatif et statistiques RTT/FPS. Ne pas les réimplémenter.
+  Piste : H.264 matériel via Media Foundation (énumération des MFT matériels, NV12, faible latence),
+  VP8 en secours si pilote ou navigateur incompatible, sans toucher à Cloudflare, Opus, commandes ou LAN.
+  Tests synthétiques locaux, pas de code intégré : conversion BGRA/RGBA → NV12 comparée à l'I420 actuel
+  (20 cas, y compris les 3 résolutions, stride avec/sans padding, Y et UV identiques après entrelacement,
+  ASan/UBSan sans erreur, détection de fuites désactivée car incompatible avec le sandbox).
+  H.264 Constrained Baseline 720p30 Annex B produit par libx264 : 60/60 images décodées par FFmpeg
+  après insertion/extraction de l'en-tête vidéo existant, 30/30 à partir de la seconde image IDR ; SPS/PPS
+  présents sur chaque IDR de cet échantillon. Démonstration W3C dans Chrome cloud :
+  `avc1.64001f @ 1280x720` décodé et rendu (MP4, pas le flux brut Orbitals).
+  Pas de GPU matériel disponible, pas de Windows, téléchargement du compilateur interrompu par timeout :
+  ni compilation Media Foundation ni mesure d'encodage matériel validée. Ne pas confondre ceci avec
+  un gain de FPS. Les tests autonomes ont été préparés pour le mainteneur ; aucun fichier du jeu nécessaire.
+  Prochaine étape : prototype MFT + négociation WebCodecs du codec, tests CI Windows, vérification
+  réelle sur GPU plus tard seulement. [MFTEnumEx](https://learn.microsoft.com/en-us/windows/win32/api/mfapi/nf-mfapi-mftenumex),
+  [WebCodecs AVC](https://www.w3.org/TR/webcodecs-avc-codec-registration/).
+
 - **22/12/2026 — LAN natif Windows : correctif de test validé par le mainteneur, intégration Git encore à faire.**
   Base : [`5a4e9f7`](https://github.com/sinedgiveaways/Orbitals-Together/commit/5a4e9f702216113e92b3043424718b41a6d54954)
   sur `codex/windows-lan-ip`. Le LAN connecté déclenchait encore l'applet demandant une seconde manette
