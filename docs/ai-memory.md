@@ -320,6 +320,9 @@ sur la branche voulue et lui donner cette consigne :
   Avant suppression, `20261222-163113` (build `94a8782`, PR #176) : `tunnel registered 5.0 s after start`, puis
   `the tunnel's name still does not resolve after 60 s; giving the link anyway` : le correctif du lien marche en jeu
   et la panne Cloudflare y est visible.
+- **Étiquette du log corrigée (22/12, Kiro, branche `fix/overlay-log-label`)** : l'ouverture d'un overlay texte par le
+  jeu s'écrivait `lan: game opened …` même hors LAN (overlay de la résolution 3D). Elle devient
+  `romfs: the game opened <fichier> (<LAN session|render scale> overlay)`. Aucun outil ne lisait l'ancienne ligne.
 
 - **22/12/2026 — deux nouvelles pistes CPU, tests indépendants hors jeu (ChatGPT).** Ne pas refaire les
   mesures WB_SIMD/WB_BITS/COMP_PRIO/OQ_BATCH du 15/12, ni l'import sélectif écarté sur `test/ch6-wb-pool-trace`
