@@ -309,6 +309,17 @@ sur la branche voulue et lui donner cette consigne :
   mirrorés, 421 Mio), donc le coût PCIe. Pas d'erreur dans ce log (fin normale à l'image 2344).
   Le code de trace reste sur la branche `test/ch6-wb-pool-trace` (non fusionnée). **Décision du mainteneur (22/12)** :
   il attend les tests de l'autre IA ; si elle ne trouve rien, le chantier du chapitre 6 s'arrête là.
+- **Nettoyage de `orbitals-analysis` (22/12/2026, demandé par le mainteneur)** : 29 assets supprimés (956 Mo) : tous
+  les diagnostics du 22/12 de 02:45 à 17:16, `20261222-183116`, `setup.7z` et les captures `captures.7z`,
+  `20261222-154700.7z`, `20261222-165432.7z`, `20261222-170118.7z`, `capturesvieux.7z` (leurs résultats sont dans les
+  entrées ci-dessus ; leurs identifiants n'existent plus). **Gardés** (14 fichiers, 1,16 Go) : `exefs.7z` (mainteneur),
+  `spirv.7z` (#25), `20261222-180905` et `-190306` (plantage GPU au démarrage), `-185038` et `-204144` (chapitre 6,
+  tests de l'autre IA), et les 8 fichiers de la tache du chapitre 6 du 16/12 (`20261216-132145.7z`,
+  `20261216-142904.7z`, diagnostics `133101`, `133105`, `144039`, `202024`, `all-programs.7z`, `chapitre.7z` ; choix du
+  mainteneur). Copies locales de Kiro supprimées aussi.
+  Avant suppression, `20261222-163113` (build `94a8782`, PR #176) : `tunnel registered 5.0 s after start`, puis
+  `the tunnel's name still does not resolve after 60 s; giving the link anyway` : le correctif du lien marche en jeu
+  et la panne Cloudflare y est visible.
 
 - **22/12/2026 — deux nouvelles pistes CPU, tests indépendants hors jeu (ChatGPT).** Ne pas refaire les
   mesures WB_SIMD/WB_BITS/COMP_PRIO/OQ_BATCH du 15/12, ni l'import sélectif écarté sur `test/ch6-wb-pool-trace`
