@@ -191,6 +191,11 @@ sur la branche voulue et lui donner cette consigne :
   **README : section 7 « Réglages graphiques » / « Graphics settings » (22/12, Kiro, branche `docs/readme-graphics`,
   demandé par le mainteneur)** : onglets Écran et Graphismes de F1, choix, défaut et moment d'application tirés de
   `settings_tabs.cpp`, `cfg.c` et `fr.po` ; sections suivantes renumérotées (8 à 10). Montré au mainteneur avant fusion.
+  Exemple Steam Deck retiré (pas de version Steam Deck). Vérifiées par le mainteneur (22/12) : génération d'images,
+  présentation VSync et Immédiate, carte graphique, indicateur de performances, forme de l'image, HDR automatique ;
+  déjà vues : résolution 3D, Ultrawide FOV, plein écran, taille de fenêtre, Mailbox, FSR 80, textures Complète,
+  mode TV. Restent à vérifier : Bilinéaire, filtrage des textures 2x-16x, qualité des textures Moitié/Quart, mode
+  portable.
 
   **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
   et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.
