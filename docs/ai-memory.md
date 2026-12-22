@@ -902,6 +902,11 @@ diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
   WebRTC, protection contre abus, TURN maintenu et chiffré selon besoin. Vérifier deux réseaux réels
   (direct et relais forcé), reconnection, latence et coop en jeu avant release. Pas d'installation chez
   le mainteneur ni de service publié par ChatGPT.
+  **Répartition (22/12, mainteneur)** : ChatGPT fait toute l'intégration du LAN par Internet ; Kiro la vérifie quand
+  le mainteneur la lui donne. Kiro ne commence rien de ce chantier de lui-même. Points que Kiro regardera : build
+  Windows de libdatachannel et de ses dépendances dans la CI (licences, sans binaire non vérifié), gardes du LAN actuel
+  inchangées, seul le pair authentifié accepté par `ov_socket.c`, comportement sans relais (CGNAT, 4G) et message clair
+  en cas d'échec, essai réel entre deux réseaux et en jeu.
 
 - **22/12/2026 — LAN natif Windows : correctif de test validé par le mainteneur, intégration Git encore à faire.**
   Base : [`5a4e9f7`](https://github.com/sinedgiveaways/Orbitals-Together/commit/5a4e9f702216113e92b3043424718b41a6d54954)
