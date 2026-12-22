@@ -292,6 +292,23 @@ sur la branche voulue et lui donner cette consigne :
   une courte trace de chapitre 6 fixe avec le défaut wait; identifier les classes limitantes, désactiver la trace,
   tester la classe la plus prometteuse en import et contrôler scènes à traînées. Si nombreuses égalités,
   abandonner filtre, profiler callbacks et GPU/fences. Ne pas exiger de nouveau test du mainteneur maintenant.
+  **Intégré pour un test (22/12, Kiro, demandé par le mainteneur, branche `test/ch6-wb-pool-trace`)** : le prototype
+  ci-dessus appliqué à la main (le diff n'a pas les lignes `+++`), avec deux écarts : le second appel de
+  `vk_mem_wb_mirror_upload` garde `vk_exec_recording_fence()` comme avant (pas le `fence` gardé en début de fonction),
+  et `wb_wait` lit `vk_sync_fence_done()` une seule fois. Clés `WB_POOL_TRACE` et `MIRROR_IMPORT_CLASS` ajoutées à la
+  liste de `cfg.c` (l'ini les accepte). Pas compilé localement (pas d'en-têtes Vulkan) : build CI. Test 1 :
+  `wb_pool_trace = 1` seul, chapitre 6 immobile ~1 min, réglages normaux (sans `wb_mirror = ab`).
+  **Résultat de la trace (22/12, mainteneur, diagnostic `20261222-204144`, `test-f416f7e`, RTX 4080, chapitre 6
+  immobile, `wb_pool_trace = 1` seul)** : 44 764 parts, 1 038 ont attendu, 7,48 s d'attente en tout (chapitre 6 à
+  54–61 ms par image). 39 472 lignes `wbpool`, aucune `wbshadow`, aucun groupe incomplet. Toutes les classes ont les
+  mêmes flags `0x64` (taille seule différente) : 0x64:4194304 (18 pools) limitante sur 1 006 parts, 0x64:11534336
+  (1 pool) 1 005, 0x64:524288 (5) 1 005, 0x64:2097152 (44) 984, 0x64:16777216 (1). **Quatre classes limitent presque
+  chaque attente ensemble** : en retirer une seule supprime au plus 0,26 s des 7,48 s (0x64:2097152 seule limitante
+  32 fois), les autres 0 à 5 ms. C'est le cas « nombreuses égalités » : **filtre par classe abandonné**, ne pas tester
+  `MIRROR_IMPORT_CLASS`. Tout importer en flags 0x64 reviendrait presque à `memory = import` (69 pools tracés sur 143
+  mirrorés, 421 Mio), donc le coût PCIe. Pas d'erreur dans ce log (fin normale à l'image 2344).
+  Le code de trace reste sur la branche `test/ch6-wb-pool-trace` (non fusionnée). **Décision du mainteneur (22/12)** :
+  il attend les tests de l'autre IA ; si elle ne trouve rien, le chantier du chapitre 6 s'arrête là.
 
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
