@@ -50,6 +50,7 @@
 extern "C" {
 #include "cfg.h"
 #include "gamelib.h"
+#include "ov_landisco.h"
 #include "ov_lansession.h"
 #include "platform/platform.h"
 #include "ui_text.h"
@@ -59,6 +60,9 @@ void app_icon_set(SDL_Window *w);   // build/obj/rt/app_icon.c, drawn by tools/b
 }
 
 enum Page { PAGE_MAIN, PAGE_SETTINGS, PAGE_FILES, PAGE_PLAYERS, PAGE_LAN };
+#ifdef _WIN32
+static void lan_scan(bool on);   // the LAN page's search, below
+#endif
 
 static struct {
     SDL_Window *win;
@@ -87,7 +91,7 @@ static struct {
     char updated[96];               // the release the previous run installed (launcher_update.h)
     int relaunch;                   // an update is in place: start the new program when the window is gone
 #ifdef _WIN32
-    char lan_local[16], lan_peer[64];
+    char lan_local[16], lan_peer[64], lan_refused[256];
     UiTextId lan_error;
 #endif
     double intro_t0;                // when the main page was first shown (its intro, once a run); 0 not yet
@@ -401,6 +405,7 @@ static void page_main(float w, float h) {
         L.lan_error = UI_TEXT_COUNT;
         ov_lansession_candidate("host", L.lan_local);
         L.page = PAGE_LAN;
+        lan_scan(true);
     }
     intro_apply(dl, v0, intro(2));
 #endif
@@ -494,6 +499,42 @@ static bool panel_back_row(UiTextId label = UI_LAUNCH_BACK) {
 }
 
 #ifdef _WIN32
+// The LAN page's search (sdk/ov/ov_landisco.h): a thread scans while the page is shown, every 2 s, and leaves its last
+// list here.
+static struct {
+    SDL_Mutex *lock;
+    SDL_AtomicInt run, alive;
+    LanGame games[16];
+    int n, scans;
+} LS;
+
+static int SDLCALL lan_scan_thread(void *) {
+    while (SDL_GetAtomicInt(&LS.run)) {
+        LanGame found[16];
+        int n = ov_landisco_scan(found, 16, 1200);
+        SDL_LockMutex(LS.lock);
+        memcpy(LS.games, found, sizeof found), LS.n = n, LS.scans++;
+        SDL_UnlockMutex(LS.lock);
+        for (int i = 0; i < 8 && SDL_GetAtomicInt(&LS.run); i++) SDL_Delay(100);
+    }
+    SDL_SetAtomicInt(&LS.alive, 0);
+    return 0;
+}
+
+static void lan_scan(bool on) {
+    if (!LS.lock) LS.lock = SDL_CreateMutex();
+    SDL_SetAtomicInt(&LS.run, on);
+    if (on && !SDL_GetAtomicInt(&LS.alive)) {
+        SDL_SetAtomicInt(&LS.alive, 1);
+        SDL_LockMutex(LS.lock);
+        LS.n = 0, LS.scans = 0;
+        SDL_UnlockMutex(LS.lock);
+        SDL_Thread *t = SDL_CreateThread(lan_scan_thread, "lan search", nullptr);
+        if (t) SDL_DetachThread(t);
+        else SDL_SetAtomicInt(&LS.alive, 0);
+    }
+}
+
 static void lan_play(const char *request) {
     char local[16];
     switch (ov_lansession_candidate(request, local)) {
@@ -521,11 +562,53 @@ static void page_lan(float w, float h) {
     if (ImGui::InputText(menu_text(UI_LAUNCH_LAN_IP), L.lan_peer, sizeof L.lan_peer,
                          ImGuiInputTextFlags_CharsDecimal)) L.lan_error = UI_TEXT_COUNT;
     ImGui::BeginDisabled(!L.lan_peer[0]);
-    if (ImGui::Button(menu_text(UI_LAUNCH_LAN_JOIN), ImVec2(0, item_height()))) lan_play(L.lan_peer);
+    if (ImGui::Button(menu_text(UI_LAUNCH_LAN_JOIN), ImVec2(0, item_height()))) {
+        // the host's version first: another one is refused; no answer (not started yet, or a version before this
+        // search) joins as before
+        LanGame g;
+        if (ov_landisco_probe(L.lan_peer, &g, 700) && !g.compatible) {
+            snprintf(L.lan_refused, sizeof L.lan_refused, menu_text(UI_LAUNCH_LAN_VERSION_REFUSED), g.version,
+                     rt_port_version);
+        } else {
+            L.lan_refused[0] = 0;
+            lan_play(L.lan_peer);
+        }
+    }
     ImGui::EndDisabled();
     if (L.lan_error != UI_TEXT_COUNT) ImGui::TextColored(col4(LOOK_BAD), "%s", menu_text(L.lan_error));
+    if (L.lan_refused[0]) ImGui::TextColored(col4(LOOK_BAD), "%s", L.lan_refused);
+
+    // the hosts the search found: Join on one sets its address and joins (Join by IP stays above, for a network where
+    // the search gets no answer)
+    ImGui::Spacing();
+    ImGui::SeparatorText(menu_text(UI_LAUNCH_LAN_FOUND));
+    LanGame games[16];
+    int n, scans;
+    SDL_LockMutex(LS.lock);
+    memcpy(games, LS.games, sizeof games), n = LS.n, scans = LS.scans;
+    SDL_UnlockMutex(LS.lock);
+    if (!n) ImGui::TextDisabled("%s", menu_text(scans ? UI_LAUNCH_LAN_NONE_FOUND : UI_LAUNCH_LAN_SEARCHING));
+    for (int i = 0; i < n; i++) {
+        ImGui::PushID(i);
+        ImGui::BeginDisabled(!games[i].compatible);
+        if (ImGui::Button(menu_text(UI_LAUNCH_LAN_JOIN_FOUND), ImVec2(0, item_height()))) {
+            snprintf(L.lan_peer, sizeof L.lan_peer, "%s", games[i].ip);
+            L.lan_refused[0] = 0;
+            lan_play(games[i].ip);
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("%s  (%s)", games[i].name, games[i].ip);
+        if (!games[i].compatible) {
+            ImGui::SameLine();
+            ImGui::TextColored(col4(LOOK_BAD), menu_text(UI_LAUNCH_LAN_OTHER_VERSION), games[i].version);
+        }
+        ImGui::PopID();
+    }
     bool back = panel_back_row() || (!ImGui::GetIO().WantTextInput && back_pressed());
     ImGui::End();
+    if (back || L.page != PAGE_LAN || L.result == LAUNCHER_PLAY) lan_scan(false);
     if (back) go_main();
 }
 #endif

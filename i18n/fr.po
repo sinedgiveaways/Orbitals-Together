@@ -2331,3 +2331,31 @@ msgstr "Vérifiez que les deux PC sont sur le même réseau local."
 msgctxt "UI_LAUNCH_LAN_START_FAILED"
 msgid "Could not start the LAN session."
 msgstr "Impossible de démarrer la session LAN."
+
+msgctxt "UI_LAUNCH_LAN_FOUND"
+msgid "Games on this network"
+msgstr "Parties sur ce réseau"
+
+msgctxt "UI_LAUNCH_LAN_SEARCHING"
+msgid "Searching..."
+msgstr "Recherche..."
+
+msgctxt "UI_LAUNCH_LAN_NONE_FOUND"
+msgid "No game found yet. The host must choose Host first; Join by IP above still works."
+msgstr ""
+"Aucune partie trouvée pour l'instant. L'hôte doit d'abord choisir Héberger ; Rejoindre par IP "
+"ci-dessus marche toujours."
+
+msgctxt "UI_LAUNCH_LAN_JOIN_FOUND"
+msgid "Join"
+msgstr "Rejoindre"
+
+#. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_LAUNCH_LAN_OTHER_VERSION"
+msgid "other version: %s"
+msgstr "autre version : %s"
+
+#. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+msgstr "Cet hôte a Orbitals Together %s et ce PC %s : mettez les deux à la même version."

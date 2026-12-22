@@ -168,6 +168,19 @@ sur la branche voulue et lui donner cette consigne :
   **Validé de bout en bout (22/12, mainteneur)** : `test-20053a2` proposé au démarrage, téléchargé et installé « sans
   aucun problème ». **Pour chaque test désormais** : lancer `publish-test.yml` sur la branche (commande dans
   `docs/workflow.md`, Builds) au lieu de donner un artefact CI ; le mainteneur n'a qu'à ouvrir le lanceur.
+- **Détection des parties LAN (22/12, Kiro, branche `feat/lan-discovery`)** : port **7777** (choix du mainteneur). Le
+  lanceur (page Coop en LAN, un thread toutes les 2 s) envoie une sonde texte `OTLAN1?<nonce>` en broadcast et, sur un
+  réseau d'au plus 1022 adresses, à chaque adresse (au cas où Windows ne remet pas les broadcasts à un socket lié à
+  une adresse) ; le jeu de l'hôte, seulement s'il héberge, répond depuis **son propre socket de jeu** (`ov_socket.c`
+  `socket_receive` appelle `ov_landisco_answer`, la sonde n'arrive jamais au jeu) avec version, `RT_GAME_ID` et nom du
+  PC ; 32 réponses/s au plus. Compatible = même `rt_port_version` et même `RT_GAME_ID` (sinon grisé « autre
+  version »). Rejoindre par IP sonde d'abord : autre version refusée, pas de réponse = rejoint comme avant. Vérifié
+  ici : banc C sur la boucle locale (sonde, balayage, un paquet de jeu et un `OTLAN1` trop court passent au jeu),
+  tests i18n. Pas testé : deux PC Windows (le socket de l'hôte n'existe qu'après les logos, ligne `bind ... :7777`).
+  **Testé par le mainteneur (22/12, build de test `test-8cb2df4`, diagnostics `20261222-133225` hôte i7-13700KF et
+  `20261222-133255` client i7-4790K)** : « ça fonctionne ». L'hôte a répondu 8 fois à la recherche du client
+  (`lan: answered a search from 192.168.x.170`), le client a rejoint `192.168.x.192:7777`, aucune ligne `FATAL`.
+  Les logs ne disent pas si la réponse venait du broadcast ou du balayage d'adresses. PR #169 fusionnée.
 - **Version publiée** : **0.7.0** (22/12, tag `v0.7.0`) : LAN Windows (#158), commandes du navigateur (#153), diagnostics
   #134 et #137 ; pas de nouveau setup (code du jeu et shaders inchangés). Avant : 0.6.20 (16/12, tag `v0.6.20`, voir plus bas). Fusionnées sur `main` depuis (18/12, non publiées) :
   #134 (diagnostic `indw:` pour #25), #137 (diagnostic des bornes de profondeur, `ORBITALS_DEPTH_BOUNDS`, défaut

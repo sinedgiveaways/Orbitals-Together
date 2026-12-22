@@ -60,6 +60,7 @@ typedef int HostSock;
 #include "cfg.h"
 #include "host.h"
 #include "ov.h"
+#include "ov_landisco.h"
 #include "ov_lansession.h"
 #include "platform/platform.h"
 
@@ -546,7 +547,9 @@ static void socket_receive(Cpu *c, int with_address) {
     ssize_t n = recvfrom(sl.s, arg_p(c, 1), (size_t)arg_x(c, 2), hf | MSG_DONTWAIT, (struct sockaddr *)&a, &alen);
 #endif
     if (n < 0) fail(host_errno());
-    else if (a.sin_family == AF_INET && !ov_lansession_accept((const uint8_t *)&a.sin_addr)) {
+    else if ((a.sin_family == AF_INET && !ov_lansession_accept((const uint8_t *)&a.sin_addr)) ||
+             (ov_lansession_local() && a.sin_family == AF_INET &&
+              ov_landisco_answer((intptr_t)sl.s, arg_p(c, 1), (size_t)n, &a))) {   // a LAN search, answered here
         if (hf & MSG_PEEK) {
             char discard;
             recvfrom(sl.s, &discard, 1, 0, NULL, NULL);
