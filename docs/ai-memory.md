@@ -185,6 +185,9 @@ sur la branche voulue et lui donner cette consigne :
   zip, notes), phrase « En test : peut n'avoir aucun effet » retirée de la description de l'option (pot + fr ; les
   autres langues montrent l'anglais). Code du jeu et shaders identiques à v0.7.0 : pas de nouveau setup. PR #176
   (lien navigateur) hors de la version. Tag `v0.7.1` à poser après accord du mainteneur.
+  **Publiée (22/12, demandé par le mainteneur)** : PR #179 fusionnée, tag `v0.7.1` sur `d958ea9`, run publish
+  51113970826 réussi, `orbitals-together-0.7.1-windows-x64.zip` (177,6 Mo), notes posées avec `tools/build/notes.py`,
+  release « latest ».
 
   **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
   et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.
