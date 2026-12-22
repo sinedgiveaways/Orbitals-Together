@@ -44,7 +44,26 @@ sur la branche voulue et lui donner cette consigne :
   Premier test en jeu plus tard : vérifier rectangles/tailles des cibles 3D et temps GPU stock vs 50 % sur
   même scène, deux vues et HUD corrects. Si le jeu ignore/réécrit les CVars, aucun gain établi.
   Si confirmé, envisager mode dynamique à 33,3 ms. Le mainteneur demande de ne rien tester de son côté
-  pour l'instant. Ne pas reprendre les mesures du 4790K. [Documentation Epic sur la résolution dynamique](https://dev.epicgames.com/documentation/en-us/unreal-engine/dynamic-resolution-in-unreal-engine).
+  pour l'instant. Ne pas reprendre les mesures du 4790K.
+  **Intégré (22/12, Kiro, branche `feat/render-scale`, demandé par le mainteneur)** : Graphisme > **Résolution 3D**
+  (`ORBITALS_RENDER_SCALE`, `stock` par défaut = rien ajouté, 100/75/67/50, au démarrage). `romfs.c render_scale_init`
+  ajoute `[SystemSettings] r.ScreenPercentage=N, r.DynamicRes.OperationMode=0` à `Saved/Config/Switch2/Engine.ini`
+  (couche de config du joueur, le fichier ajouté que le LAN utilise déjà et que le jeu lit), par-dessus l'overlay LAN
+  (`romfs_read_top`). Risque connu : les CVars d'un device profile priment sur l'INI ; d'où un second chemin dans le
+  même build, `ORBITALS_RENDER_SCALE_VIA=cmdline` : `-DPCVars=` ajouté à `UECommandLine.txt`. Ligne
+  `render scale: N% ...` dans le log. Test : même scène à `stock` puis 50 %, comparer image (plus floue) et fps ;
+  si rien ne change, refaire avec `VIA=cmdline` ; preuve finale par un dump Shift+F9 (taille des cibles 3D). Build de
+  test `test-e165137`.
+  **Résultat (22/12, mainteneur, diagnostic `20261222-144421` + `captures.7z`, deux dumps Shift+F9 à 50 %)** :
+  **aucun effet, par les deux chemins.** Le jeu lit bien l'`Engine.ini` ajouté (`fs entry ... -> 0`, puis ouvert) et
+  la ligne de commande, mais les passes 3D avec test de profondeur gardent des viewports pleine taille :
+  `vp 0,0 960x1080` et `vp 960,0 960x1080` (deux vues de l'écran partagé) dans le dump `ini` (143948) comme dans le
+  dump `cmdline` (144218), cibles 1920x1080. À 50 % on attendrait 480x540 par vue. Hypothèses : le jeu ou le
+  device profile Switch 2 imposent le pourcentage par code ou à plus haute priorité, ou un build Shipping ignore
+  `-DPCVars`. PR #172 laissée ouverte, à ne pas fusionner (un réglage sans effet). Pistes : trouver dans `main` qui
+  écrit `r.ScreenPercentage` / `r.DynamicRes.*` (`tools/analisis/q.py` sur la chaîne, sur une machine avec le jeu) ;
+  sinon une mise à l'échelle côté runtime des passes 3D, bien plus lourde. Le log appelait l'ouverture de ce
+  fichier « lan: game opened » même hors LAN : étiquette à corriger. [Documentation Epic sur la résolution dynamique](https://dev.epicgames.com/documentation/en-us/unreal-engine/dynamic-resolution-in-unreal-engine).
 
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
