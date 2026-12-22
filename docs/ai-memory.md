@@ -137,6 +137,12 @@ sur la branche voulue et lui donner cette consigne :
   l'API avec l'en-tête d'auth non transmis à la redirection. **Règle : l'assistant ne voit ni ne garde aucun des deux
   jetons** ; le mainteneur les crée (étapes dans `docs/workflow.md`, Builds). Le premier build avec l'option s'installe
   à la main une fois. Textes : anglais et français (les autres langues montrent l'anglais).
+  **En place (22/12)** : secret `TEST_BUILDS_TOKEN` ajouté par le mainteneur, PR #163 fusionnée, premier build de
+  test publié par `publish-test.yml` (run 50984428380) : release `test-9e98d65` de `orbitals-analysis`
+  (`0.7.0-14-g9e98d65`, sha256 fourni par GitHub). Vérifié ici : une clé refusée (404) donne `testkey refused` et le
+  canal final, sans erreur. Pas vérifiable ici : le téléchargement avec la vraie clé (le `gh` de l'assistant passe par
+  une passerelle, son jeton ne vaut pas sur api.github.com). Test de bout en bout : le mainteneur installe
+  `test-9e98d65` à la main, enregistre la clé, puis un build de test suivant doit être proposé au démarrage.
 - **Version publiée** : **0.7.0** (22/12, tag `v0.7.0`) : LAN Windows (#158), commandes du navigateur (#153), diagnostics
   #134 et #137 ; pas de nouveau setup (code du jeu et shaders inchangés). Avant : 0.6.20 (16/12, tag `v0.6.20`, voir plus bas). Fusionnées sur `main` depuis (18/12, non publiées) :
   #134 (diagnostic `indw:` pour #25), #137 (diagnostic des bornes de profondeur, `ORBITALS_DEPTH_BOUNDS`, défaut
