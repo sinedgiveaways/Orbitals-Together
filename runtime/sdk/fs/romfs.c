@@ -308,6 +308,7 @@ static void added_init(void) {
             free(list[kept - 1]->path);
             free(list[kept - 1]->name);
             free(list[kept - 1]->text);
+            list[kept - 1]->name = NULL;   // dropped from overlays[] below: a lookup must not read the freed name
             list[kept - 1] = list[k];
         } else {
             list[kept++] = list[k];
@@ -321,6 +322,12 @@ static void added_init(void) {
         added[k] = list[k]->name;
     }
     free(list);
+    // the losers' entries go: their strings are freed, and romfs_read_top and the lookups walk every entry by name
+    // (heap use after free with ASan when the LAN session and the 3D resolution both add Engine.ini; ChatGPT, 22/12/2026)
+    size_t live = 0;
+    for (size_t k = 0; k < noverlay; k++)
+        if (overlays[k].name) overlays[live++] = overlays[k];
+    noverlay = live;
     rt_log("RomFS overlay: %zu files added to the RomFS", nadded);
 }
 
@@ -390,6 +397,20 @@ static void skip_logos_init(void) {
     rt_log("skip logos: %s replaced by an empty file", STARTUP_LOGOS);
 }
 
+// An overlay made in memory for this process (text, taken over), on top of those loaded so far. i: the RomFS index of
+// name, or ADDED for a file the RomFS lacks.
+static void text_overlay(const char *name, uint64_t i, char *text, const char *label) {
+    char *path = strdup(label), *relative = strdup(name);
+    need(path && relative, "text overlay path");
+    if (noverlay == overlay_cap) {
+        overlay_cap = overlay_cap ? overlay_cap * 2 : 16;
+        overlays = realloc(overlays, overlay_cap * sizeof *overlays);
+        need(overlays != NULL, "overlay table");
+    }
+    overlays[noverlay++] = (Overlay){.index = i, .size = strlen(text), .path = path, .name = relative,
+                                    .ord = ++load_seq, .text = text};
+}
+
 static void lan_overlay(const char *name) {
     uint64_t size = 0, i = lower(name);
     if (i >= file_count || strcmp(entry_name(entry(i)), name)) i = ADDED;
@@ -399,16 +420,53 @@ static void lan_overlay(const char *name) {
     char *text = ov_lansession_file(name, original, (size_t)size);
     free(original);
     if (!text) rt_fatal("lan: could not prepare %s", name);
-    char *label = strdup("LAN session"), *relative = strdup(name);
-    need(label && relative, "LAN overlay path");
-    if (noverlay == overlay_cap) {
-        overlay_cap = overlay_cap ? overlay_cap * 2 : 16;
-        overlays = realloc(overlays, overlay_cap * sizeof *overlays);
-        need(overlays != NULL, "overlay table");
-    }
-    overlays[noverlay++] = (Overlay){.index = i, .size = strlen(text), .path = label, .name = relative,
-                                    .ord = ++load_seq, .text = text};
+    text_overlay(name, i, text, "LAN session");
     rt_log("lan: RomFS session overlay ready for %s", name);
+}
+
+// ORBITALS_RENDER_SCALE (Graphics tab, "stock" by default: nothing added): the percentage of the game's view Unreal
+// renders the 3D at, the HUD staying at full size; FSR (ORBITALS_UPSCALER) only scales the finished picture. Through
+// r.SecondaryScreenPercentage.GameViewport in [SystemSettings] of Saved/Config/Switch2/Engine.ini, on top of the LAN
+// session's overlay of the same file (romfs_read_top). Not r.ScreenPercentage: with it in that file or in -DPCVars, a
+// Shift+F9 dump at 50 % kept 960x1080 per split-screen view (22/12/2026), and the game's upscaler setting that writes it
+// (main+0x410e5a0) never ran (patch set tried, build 2f995e1). The secondary CVar is the one another port of this game
+// reports working (Liftoff GRAPHICS_SETTINGS.md, aeb9c5e: ~640x720 per view at 720p, HUD at 1920x1080), found by
+// ChatGPT; the idea only, no code from it. 67 is written 66.6667 (two thirds).
+static void render_scale_init(void) {
+    const char *v = cfg_value("ORBITALS_RENDER_SCALE");
+    const char *pct = !strcmp(v, "50") ? "50" : !strcmp(v, "67") ? "66.6667" : !strcmp(v, "75") ? "75"
+                    : !strcmp(v, "100") ? "100" : NULL;
+    if (!pct) return;   // stock, or a value the menu does not offer
+    const char *name = OV_LAN_ENGINE;   // Orbitals/Saved/Config/Switch2/Engine.ini, the player's config layer
+    uint64_t size = 0, i = lower(name);
+    if (i >= file_count || strcmp(entry_name(entry(i)), name)) i = ADDED;
+    int prior = 0;   // an earlier overlay (the LAN session's) has this file
+    for (size_t k = 0; k < noverlay; k++)
+        if (!strcmp(overlays[k].name, name)) prior = 1;
+    uint8_t *old = romfs_read_top(name, &size);
+    // The file exists but could not be read: an overlay of the CVar alone would hide its settings (the LAN session's
+    // among them), so nothing goes on it. Guard from ChatGPT's review of ea08336 (22/12/2026, simulated read failures).
+    if (!old && (i != ADDED || prior)) {
+        rt_log("render scale: cannot read the existing %s; the game's own resolution", name);
+        return;
+    }
+    size_t n = old ? (size_t)size : 0;
+    if (n > 64 * 1024 || (old && memchr(old, 0, n))) {
+        free(old);
+        rt_log("render scale: %s is not a small text file; the game's own resolution", name);
+        return;
+    }
+    size_t cap = n + 128;
+    char *text = malloc(cap);
+    need(text != NULL, "render scale text");
+    const char *was = old ? (const char *)old : "";
+    // a [SystemSettings] section of its own at the end: Unreal merges a repeated section, the last value wins
+    int len = snprintf(text, cap, "%.*s%s[SystemSettings]\nr.SecondaryScreenPercentage.GameViewport=%s\n", (int)n, was,
+                       n && was[n - 1] != '\n' ? "\n" : "", pct);
+    free(old);
+    need(len > 0 && (size_t)len < cap, "render scale text");
+    text_overlay(name, i, text, "render scale");
+    rt_log("render scale: r.SecondaryScreenPercentage.GameViewport=%s in %s", pct, name);
 }
 
 static void overlay_init(void) {
@@ -435,6 +493,7 @@ static void overlay_init(void) {
         lan_overlay(OV_LAN_COMMAND);
         lan_overlay(OV_LAN_ENGINE);
     }
+    render_scale_init();
     added_init();
     if (noverlay) qsort(overlays, noverlay, sizeof *overlays, overlay_order);
     // two dirs replacing one file: the later dir wins (MODS order); the loser's strings are freed
@@ -738,9 +797,11 @@ uint32_t romfs_open(uint64_t *out, const char *path, int mode) {
         const Overlay *o = &overlays[ov - 1];
         if (o->text) {
             mem = (uint8_t *)strdup(o->text);
-            need(mem != NULL, "LAN overlay bytes");
+            need(mem != NULL, "text overlay bytes");
+            // A text overlay is the LAN session's or the 3D resolution's (o->path is its label); the log said "lan:"
+            // for both, also outside a LAN session (22/12/2026).
             static volatile int32_t opened;
-            if (plat_inc32(&opened) <= 8) rt_log("lan: game opened %s", p);
+            if (plat_inc32(&opened) <= 8) rt_log("romfs: the game opened %s (%s overlay)", p, o->path);
         } else {
             f = open_read(o->path);
             Identity id;

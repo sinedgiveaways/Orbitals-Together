@@ -5,6 +5,54 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.7.1] - 2026-12-22
+
+A **3D resolution** setting for weaker graphics cards, **LAN games found on their own**, and a browser stream that keeps
+up better with the connection. The game code and the shaders do not change: no new setup is needed after this update.
+
+### Changes
+
+- **3D resolution** (F1 > **Graphics**, read at start): **Stock** (the default, nothing changes), 100, 75, 67 or
+  50 %. The game renders its 3D at that share of each view and scales it up; the HUD stays sharp. At 50 % a
+  split-screen view renders at 480x540 instead of 960x1080. Done through Unreal's
+  `r.SecondaryScreenPercentage.GameViewport` in the player's Switch 2 `Engine.ini`, on top of the LAN session's
+  settings; `r.ScreenPercentage` has no effect in this game. It lowers the graphics card's work (about a fifth of the
+  GPU time at 50 % on an RTX 2060 SUPER), not the processor's.
+- **LAN co-op**: the page lists the games hosted on this network (**Games on this network**, **Join** next to each);
+  **Join by IP** stays. The search uses the game's own UDP port 7777. A host of another version shows greyed out with
+  its version, and Join by IP refuses it instead of failing later.
+- **Online play in a browser**:
+  - **Browser stream quality** (F1 > **Game**, applies at once): 480p (about 1.5 Mb/s), 720p (4.5 Mb/s, the default,
+    as before) or 1080p (8 Mb/s).
+  - The rate now follows the connection: it goes down when the browser's round trip rises above its resting value or
+    frames are dropped, and back up when the link is clean. The page's **Stats** button and F1 show the round trip,
+    the frames a second and the rate.
+  - The picture is captured on a steady 30 fps cadence: before, a frame shown early after a late one was skipped, so
+    the browser got about 22 frames a second for 25 shown by the game.
+  - The log counts the frames at each step, from the capture to the browser's screen, every 10 seconds.
+- A fix in the RomFS overlays: when two of them added the same file, the loser's entry stayed after its strings were
+  freed, so a later read could use freed memory. The LAN session and the 3D resolution both add `Engine.ini`.
+
+### Tested
+
+- 3D resolution, Windows, RTX 4080 (owner, 22/12/2026, test builds of this code): at 50 % a Vulkan dump of split
+  screen has 480x540 per view and the HUD at 1920x1080; at Stock 960x1080 per view, same place. Windows, i7-4790K and
+  RTX 2060 SUPER (owner, `test-2be0ba0`): 480x540 per view at 50 %, GPU time 6.0-6.7 ms instead of 7.6-8.4 ms; the
+  slow stretch of that PC (7-8 fps) does not get faster.
+- LAN game search, two Windows PCs on the same network (owner, 22/12/2026): the host answered every search and the
+  join worked.
+- Browser stream (owner, 22/12/2026): the three qualities switched during play, the rate and stats over 4G, the frame
+  counters, and captures matching the game's frames a second after the cadence change.
+- The Windows build passes in CI.
+
+### Known issues
+
+- Online play in a browser: since the afternoon of 22/12/2026 the links of Cloudflare's quick tunnels do not resolve
+  (`ERR_NAME_NOT_RESOLVED` / "address not found" in the browser), from any network; reproduced outside the game. The
+  game cannot fix it; try again later.
+- The GPU hang at a death in split screen on some AMD cards (#25) is not fixed yet.
+- LAN co-op is for two PCs on the same local network only, not over the internet.
+
 ## [0.7.0] - 2026-12-22
 
 **LAN co-op** between two Windows PCs on the same local network: one PC hosts from the start screen, the other joins

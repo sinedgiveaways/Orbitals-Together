@@ -52,7 +52,7 @@ static const char *const known[] = {
     "REPLAY_CHECK", "RESOLVE_CHECK", "ROMFS", "RTSTATS", "ROMFS_MODS", "ROMFS_PATCHES",
     "RUMBLE", "RUMBLE_CURVE", "RUMBLE_STRENGTH", "RUMBLE_TRIGGERS",
     "SHADER_MEMO", "SHADERS_AUTO", "SHARED_FONTS", "SHARPNESS", "SHOTS", "SHOTS_DIR", "SHOTS_FULL", "SPARSE_IMAGES", "SPARSE_MIB", "SPARSE_NO_BUFFER", "SPIN", "SPIN_HANDOFF_US", "SPLIT_DRAWS", "SPLIT_US", "STEAM_APPID", "STEAM_APPIDS", "STEAM_INVITE", "STICK_DEADZONE", "SWITCH2", "SWKBD_ANSWER",
-    "SKIP_LOGOS", "SKIP_PROGRAMS", "STREAM_QUALITY", "SWKBD_TEST", "ZONE_FOLLOW", "ZONE_LOAD", "TEX_ALIAS", "TEX_MEMO", "TEX_QUALITY", "TEX_RELEASED_MIB", "TEXEL_GPU_COPY", "TEXEL_VIEWS", "TIMER_1MS", "TRACE", "TRACE_3D", "TRACE_REFUSED", "TRACE_STALE", "QUALITY", "TRACE_UBO", "TRACE_UBO_OUT", "UBO_SNAPSHOT", "ULTRAWIDE", "UPSCALER", "VK_DYN_VERTEX", "VK_NO_FLOAT64",
+    "SKIP_LOGOS", "SKIP_PROGRAMS", "STREAM_QUALITY", "RENDER_SCALE", "SWKBD_TEST", "ZONE_FOLLOW", "ZONE_LOAD", "TEX_ALIAS", "TEX_MEMO", "TEX_QUALITY", "TEX_RELEASED_MIB", "TEXEL_GPU_COPY", "TEXEL_VIEWS", "TIMER_1MS", "TRACE", "TRACE_3D", "TRACE_REFUSED", "TRACE_STALE", "QUALITY", "TRACE_UBO", "TRACE_UBO_OUT", "UBO_SNAPSHOT", "ULTRAWIDE", "UPSCALER", "VK_DYN_VERTEX", "VK_NO_FLOAT64",
     "VK_PRESENT", "VK_RECORDER", "WB_CONFLICT", "WB_MIRROR", "VK_SSBO_ALIGN", "VK_SUBGROUP", "VK_SUBGROUP_PIN", "VK_TEX_POOL_MIN", "VK_VALIDATION", "VOLUME", "VRAM_HEADROOM", "VRAM_LOG", "VRAM_MARGIN", "VS_OUTS",
     "UPDATE_AS", "VATTR_MAX", "WB_MERGE", "WB_UNSIZED", "SHADOW_CPU_WINS", "PUSH_CS", "UPDATE_CHECK", "UPDATE_REPO", "UPDATE_TEST", "WINDOW_SIZE",
 };
@@ -62,7 +62,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"FULLSCREEN", "display"}, {"WINDOW_SIZE", "display"}, {"PERF_OVERLAY", "display"}, {"VK_PRESENT", "display"},
     {"GPU_INDEX", "display"}, {"UPSCALER", "display"}, {"HDR", "display"}, {"SHARPNESS", "display"}, {"PICTURE_FIT", "display"},
     {"DEVICE_PROFILE", "display"}, {"FRAMEGEN", "display"}, {"ULTRAWIDE", "display"},
-    {"QUALITY", "graphics"}, {"ANISO", "graphics"}, {"TEX_QUALITY", "graphics"},
+    {"QUALITY", "graphics"}, {"ANISO", "graphics"}, {"TEX_QUALITY", "graphics"}, {"RENDER_SCALE", "graphics"},
     {"MENU_LANG", "language"}, {"LANG", "language"}, {"OPERATION_MODE", "language"}, {"LAN", "language"}, {"STREAM_QUALITY", "language"},
     {"VOLUME", "audio"}, {"AUDIO_CHANNELS", "audio"}, {"BACKGROUND_MUTE", "audio"},
     {"MOTION", "input"}, {"RUMBLE_STRENGTH", "input"}, {"RUMBLE_CURVE", "input"}, {"RUMBLE_TRIGGERS", "input"},
@@ -102,7 +102,7 @@ static const CfgMeta metas[] = {
     {"DEVICE_PROFILE", "auto", "auto|desktop|deck", RESTART},
     // Game
     {"LANG", "", "ja|en-US|fr|de|it|es|zh-CN|ko|nl|pt|ru|zh-TW|en-GB|fr-CA|es-419|zh-Hans|zh-Hant|pt-BR|pl|th|ca|gl|eu", RESTART},
-    {"OPERATION_MODE", "docked", "docked|handheld", RESTART},
+    {"OPERATION_MODE", "docked", "docked|handheld", RESTART},   // no menu row: handheld is ignored (sdk/ov/ov_system.c)
     // Remote Play Together (steam/steam_rpt.c reads both with cfg_get): unset is off; auto, or any App ID number
     {"STEAM_APPID", "", NULL, RESTART}, {"STEAM_INVITE", "ask", "ask|auto|always|off", LIVE},
     {"STEAM_APPIDS", "", NULL, LIVE},   // the App IDs typed in the menu, comma-separated; the App ID row lists them
@@ -111,6 +111,7 @@ static const CfgMeta metas[] = {
     // Graphics: the console's look by default
     {"QUALITY", "console", "low|medium|console|high|ultra|custom", RESTART},   // the menu's presets; nothing reads it
     {"ANISO", "game", "game|2|4|8|16", RESTART}, {"TEX_QUALITY", "full", "full|half|quarter", RESTART},
+    {"RENDER_SCALE", "stock", "stock|100|75|67|50", RESTART},   // Unreal's 3D resolution (sdk/fs/romfs.c render_scale_init)
     // Sound, Controls, Menu
     {"VOLUME", "100", "0..100", LIVE}, {"AUDIO_CHANNELS", "auto", "auto|2|6", RESTART}, {"BACKGROUND_MUTE", "0", "0|1", LIVE},
     {"MOTION", "1", "0|1", LIVE}, {"RUMBLE_STRENGTH", "130", "0..300", LIVE}, {"RUMBLE_CURVE", "0.6", "0.2..1.5", LIVE},

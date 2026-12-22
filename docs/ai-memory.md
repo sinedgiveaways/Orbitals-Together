@@ -85,6 +85,708 @@ sur la branche voulue et lui donner cette consigne :
   du jeu puis remplace `d0` par `ORBITALS_RENDER_SCALE` quand il n'est pas `stock`. Autres CVars repérées :
   `r.DynamicRes.OperationMode` lu seulement par `main+0x35cfe00`, `r.DynamicRes.Min/MaxScreenPercentage` par
   `main+0x2d3a710`, `+0x45eaaa0`, `+0x45eb990`.
+  **Correctif fait (22/12, Kiro, branche `feat/render-scale`, PR #172)** : l'overlay INI/`-DPCVars` est retiré de
+  `romfs.c` (prouvé sans effet). Patch set `render-scale` (`ORBITALS_PATCH_RENDER_SCALE`, actif par défaut), site
+  `main+0x410e6c8` `96fd5eee` -> `adrp x16, page ; ldr x16, [x16, #0x128] ; blr x16`, fonction hôte
+  `runtime/core/boot/render_scale.c` : journalise `render scale: the game's upscaler setting writes
+  r.ScreenPercentage=…  (level N of [table])`, remplace `d0` si l'option n'est pas `stock`, puis appelle le `Printf` du
+  jeu (x8 et les autres registres intacts). Le niveau n'est plus dans un registre au site : retrouvé en cherchant la
+  valeur dans le tableau (`x20` = le réglage). Le site change le code généré : le setup régénère `orbitalgame.dll`
+  après la mise à jour (`patches-*.txt` est dans la clé de l'étape). Mot d'origine vérifié par `recomp/patches.py`
+  sur l'exefs. À vérifier en jeu : la ligne du log apparaît-elle (sinon le jeu n'appelle pas ce réglage et la valeur
+  vient d'ailleurs), puis dump Shift+F9 à 50 % (480x540 par vue attendu).
+  **Résultat (22/12, mainteneur, diagnostic `20261222-155312` + `20261222-154700.7z`, build `0.7.0-48-g2f995e1`,
+  RTX 4080, `render_scale = 50`)** : le setup a régénéré le code, le log dit `render-scale on`, mais **aucune ligne
+  `render scale:`** : le réglage Upscaler du jeu (`main+0x410e5a0`) n'est jamais appelé dans cette partie. Dump :
+  toujours `vp 0,0 960x1080` / `vp 960,0 960x1080`. Donc personne n'écrit `r.ScreenPercentage` par ce chemin, et
+  l'INI/`-DPCVars` n'avaient pas d'effet non plus : soit la valeur n'arrive pas (couche INI non lue, `-DPCVars`
+  ignoré en Shipping), soit le rendu ne lit pas `r.ScreenPercentage`. L'objet CVar est en `main+0x9ca2358`
+  (enregistré par `main+0x2f389a0`, défaut 0) ; `bindb` ne montre pas de lecteur hors init/destruction
+  (`main+0x2f37d80`). Prochaine étape proposée : une sonde qui lit la valeur et la priorité (`GetFlags`) de
+  `r.ScreenPercentage` en jeu, puis la force avec une priorité haute, pour savoir si la CVar agit.
+  **Même test : partage navigateur sans client.** `stream: server on`, puis `link ready`, mais jamais `a browser
+  joined` (4 tentatives). Les builds `e165137` du même PC le même jour se connectaient (1080p, 30 fps).
+  `runtime/stream` est identique entre les deux builds. Le serveur ne journalise ni la page servie ni un refus
+  `503 Busy` : impossible de savoir si le navigateur a atteint l'hôte. Piste Cloudflare (adresse quick tunnel non
+  résolue) ou côté client, à confirmer par ce que le client voyait.
+
+  **Revue indépendante du hook TSR (22/12, ChatGPT)** : `feat/render-scale` contient maintenant
+  `runtime/core/boot/render_scale.c` (blob `31bb541b24c73b4b0f201462f474e2d36ec90b66`) et le site de patch.
+  Vérifié hors jeu : parseur de patches réel, arithmétique du BL consigné vers `main+0x66280`, slot +0x128,
+  BLR x16 (layout synthétique, pas de relecture indépendante de l'ExeFS) ; 36 cas du wrapper exact avec
+  `Cpu` et le corps réel de `rt_call`, dispatch/mémoire simulés (ASan/UBSan) : stock conserve v0 bit
+  pour bit, profils remplacent d0, x8 et autres arguments conservés, LR/PC restaurés, un seul appel original.
+  Deux durcissements recommandés avant publication : les accès diagnostic LD64/LD32 à x20/table sont
+  inutiles à l'écriture du pourcentage et peuvent faire tomber le jeu s'ils sont invalides (SEGV reproduit
+  uniquement avec un mauvais x20 synthétique, pas un crash réel de la branche) ; les remplacer par
+  `plat_mem_read` et garde d'overflow. Utiliser `strtol` avec vérification de fin de chaîne au lieu d'`atoi`,
+  qui accepte `75oops`, en gardant la plage manuelle 25..100. Variante testée : 38 cas + 2 processus avec
+  objet/table non lisibles, tous réussis. Diff ci-dessous, pas appliqué au dépôt. Le changement de table
+  de Kiro nécessite une régénération du code du jeu ; le durcissement du wrapper seul n'ajoute pas de
+  changement au générateur. Aucune preuve de réduction des viewports Unreal ni de gain FPS pour l'instant.
+
+  **Suite (22/12, ChatGPT)** : l'émetteur réel `gen.py` / lifter / regs / flags sur un appel entouré
+  d'instructions synthétiques produit les deux chemins corrects ; 52 cas exécutés pour le code d'origine
+  et 52 pour la variante durcie (ASan/UBSan, Printf simulé). Mais le retour Kiro sur la branche `feat/render-scale`
+  (commit `b956a9a`, diagnostic `20261222-155312`, build `2f995e1`) écarte ce site en jeu : patch actif,
+  aucun appel journalisé, deux viewports toujours 960x1080. **Ne pas répéter le test du hook TSR.**
+  **Piste secondaire vérifiée dans Liftoff (22/12, ChatGPT).** [Liftoff, GRAPHICS_SETTINGS.md, aeb9c5e](https://github.com/Dimi-Sama/OrbitalsPCRecomp/blob/aeb9c5effc59b723652764232f64016320d43fc0/GRAPHICS_SETTINGS.md)
+  documente les mêmes échecs du primaire, de sg.ResolutionQuality et de -DPCVars, puis valide
+  `r.SecondaryScreenPercentage.GameViewport` dans le même Engine.ini Switch2. En 720p ils observent
+  les deux vues ~640x720 et le HUD en 1920x1080. [Génération INI](https://github.com/Dimi-Sama/OrbitalsPCRecomp/blob/aeb9c5effc59b723652764232f64016320d43fc0/launcher/graphics.py#L117-L129).
+  Tester cette CVar seule, sans modifier `r.ScreenPercentage` ni `r.DynamicRes.OperationMode` ; pas de
+  code copié du port tiers. Réglage `ORBITALS_RENDER_SCALE`: stock/absence = aucun overlay, 50, 67 (66.6667), 75, 100.
+  Prototype sur `main` (blob romfs.c `c12264512280f53bfe1c46fcfcdcf4e5b7ccde93`) : 42 combinaisons,
+  211 assertions réussies (ASan/UBSan, IO simulée, fonctions exactes overlay_init/romfs_read_top/added_init
+  et générateur LAN). Stock, hôte/client, settings originaux conservés, fichiers absents/présents, INI concurrent.
+  **Défaut indépendant trouvé** : dans `added_init` actuel, deux overlays ajoutant le même chemin
+  libèrent le nom, le chemin et le texte du perdant, mais conservent son entrée. Lecture ultérieure de
+  `romfs_read_top` : heap-use-after-free reproduit sous ASan sur la fixture exacte. Le patch compacte
+  les perdants après la numérotation ; cette régression passe. Aucun crash en jeu attribué à ce défaut.
+  Patch exact ci-dessous, non intégré. Utiliser le réglage de la PR #172 avec l'overlay secondaire et
+  retirer le hook primaire inactif. Le test minimal sur main lit l'env directement, pas de nouveau
+  changement au générateur/ABI. Attention à la DLL déjà régénérée pour le précédent build expérimental.
+  **Candidat le plus solide**, mais pas de build Windows/essai Unreal dans notre environnement ;
+  pas de test demandé à Sined. Validation future : mêmes passes 3D, deux vues et HUD, stock vs 50 % ;
+  les allocations peuvent être alignées, vérifier aussi les rectangles actifs, temps GPU hors capture.
+  **Intégré (22/12, Kiro, `feat/render-scale`, demandé par le mainteneur)** : hook TSR retiré (`render_scale.c`,
+  slot +0x128, site de `patches-v1.txt` : `recomp/` et `runtime/core/boot` identiques à `main`, le setup régénère
+  encore une fois la DLL). `romfs.c render_scale_init` écrit seulement
+  `[SystemSettings] r.SecondaryScreenPercentage.GameViewport=50|66.6667|75|100` à la fin d'un overlay de
+  `Saved/Config/Switch2/Engine.ini`, par-dessus celui du LAN ; stock = rien. Correctif `added_init` de ChatGPT repris
+  (entrées perdantes retirées de `overlays[]`), nécessaire ici : LAN et résolution ajoutent tous deux ce fichier.
+  Écrit dans le style du dépôt plutôt que le diff dense ci-dessous (pas de remplacement d'une clé déjà présente : la
+  dernière section l'emporte). Vérifié : `clang -fsyntax-only` sans avertissement dans `romfs.c`. À tester : log
+  `render scale: r.SecondaryScreenPercentage.GameViewport=50 in …`, puis dump Shift+F9 à 50 % (≈480x540 par vue
+  attendu) et HUD net.
+  **Résultat (22/12, mainteneur, diagnostic `20261222-165614` + `20261222-165432.7z`, build `0.7.0-53-gea08336`,
+  RTX 4080, `render_scale = 50`) : ça marche.** Log `render scale: r.SecondaryScreenPercentage.GameViewport=50 in
+  Orbitals/Saved/Config/Switch2/Engine.ini`, `RomFS overlay: 1 files added`. Dump Shift+F9 : passes 3D
+  `vp 0,0 480x540` (2704) et `vp 480,0 480x540` (720) au lieu de 960x1080 ; passes 1920x1080 (13) gardées pour
+  l'image finale. Capture : deux vues rendues, 3D plus douce, HUD net. Gain GPU pas mesuré (le log mélange menus
+  et jeu : médiane `gpu avg` 6,1 ms avant, 6,4 ms ici, scènes différentes) : à mesurer avec `ORBITALS_AB` si utile.
+  À regarder : bande sombre en bas de la vue droite sur la capture (décor ou bord de l'upscale, non tranché).
+  **Comparaison stock (22/12, diagnostic `20261222-170254` + `20261222-170118.7z`, même endroit)** : `vp 960x1080`
+  par vue en stock ; la bande sombre en bas des vues est aussi là : **décor du jeu**, pas l'option. Temps GPU en
+  écran partagé, mode diagnostic actif, derniers relevés : ~14,8 ms à 50 % contre ~15,9 ms en stock, écart dans le
+  bruit de deux parties. Sur RTX 4080 le jeu reste à 30 fps de toute façon : l'option sert aux cartes plus faibles.
+  Garde de lecture de ChatGPT (c889932) appliquée : si `Engine.ini` existe (RomFS ou overlay LAN) mais ne se lit
+  pas, rien n'est posé, pour ne pas masquer ses réglages.
+  **Fusionné (22/12, PR #172, demandé par le mainteneur).** `exefs.7z` (asset 921912870 de `analysis-data`) est
+  **gardé** sur la release privée pour les prochaines analyses (décision du mainteneur) : ne pas le supprimer.
+  **Vieux PC à la demande du mainteneur (22/12, i7-4790K + RTX 2060 SUPER, `test-2be0ba0`, diagnostic
+  `20261222-173010` + `capturesvieux.7z`)** : à 50 % le dump donne bien `vp 480x540` par vue. Jeu normal, déjà à
+  30 fps (pacing ~75 %) : GPU 7,6–8,4 ms en stock, 6,0–6,7 ms à 50 % (~20 % de moins). Passage lourd dans les deux
+  parties (7–8 fps, intervalles ~130 ms, attentes de fence 13–27 %) : GPU ~34–36 ms en stock comme à 50 % (25–34 ms) ;
+  la résolution ne l'allège pas, le coût de ce passage ne dépend pas des pixels. Pas de travail de perf lancé sur ce
+  PC (règle no-4790k-tests).
+  **0.7.1 préparée (22/12, Kiro, branche `release/0.7.1`)** : CHANGELOG (résolution 3D, recherche LAN, qualité et
+  débit du stream, cadence, compteurs, correctif `added_init`; problème connu Cloudflare), README/README.fr (version,
+  zip, notes), phrase « En test : peut n'avoir aucun effet » retirée de la description de l'option (pot + fr ; les
+  autres langues montrent l'anglais). Code du jeu et shaders identiques à v0.7.0 : pas de nouveau setup. PR #176
+  (lien navigateur) hors de la version. Tag `v0.7.1` à poser après accord du mainteneur.
+  **Publiée (22/12, demandé par le mainteneur)** : PR #179 fusionnée, tag `v0.7.1` sur `d958ea9`, run publish
+  51113970826 réussi, `orbitals-together-0.7.1-windows-x64.zip` (177,6 Mo), notes posées avec `tools/build/notes.py`,
+  release « latest ».
+  **README : section 7 « Réglages graphiques » / « Graphics settings » (22/12, Kiro, branche `docs/readme-graphics`,
+  demandé par le mainteneur)** : onglets Écran et Graphismes de F1, choix, défaut et moment d'application tirés de
+  `settings_tabs.cpp`, `cfg.c` et `fr.po` ; sections suivantes renumérotées (8 à 10). Montré au mainteneur avant fusion.
+  Exemple Steam Deck retiré (pas de version Steam Deck). Vérifiées par le mainteneur (22/12) : génération d'images,
+  présentation VSync et Immédiate, carte graphique, indicateur de performances, forme de l'image, HDR automatique ;
+  déjà vues : résolution 3D, Ultrawide FOV, plein écran, taille de fenêtre, Mailbox, FSR 80, textures Complète,
+  mode TV. Restent à vérifier : Bilinéaire, filtrage des textures 2x-16x, qualité des textures Moitié/Quart, mode
+  portable.
+  **Mode portable ne marche pas (22/12, mainteneur, diagnostic `20261222-180905`, 0.7.1, RTX 4080)** : deux parties en
+  `handheld` (`orbitals.1.log`, `orbitals.2.log`). La 1re : `vk: device fault: write invalid at 0` à l'image 24 (logos),
+  puis `FATAL: vk: upload submit failed (-4)` (appareil perdu). La 2e : le jeu reçoit bien `handheld (performance
+  normal)` et `player 1 handheld`, mais l'applet manettes revient en boucle (`asks for 1-2 players, 1 with a
+  controller: 1 players`, ~40 fois) : le jeu ne prend pas le joueur unique sur la manette portable (id 0x20) et ne
+  quitte pas cet écran. En `docked` les mêmes étapes passent. Piste : `ov_input.c` répond `selected = 0x20`; vérifier le
+  `SetSupportedNpadStyleSet`/`SetSupportedNpadIdType` du jeu (non journalisés) : s'il exclut le style portable, la
+  réponse est refusée. Ligne « Mode de la console » retirée du README en attendant.
+  **Test des options (22/12, mainteneur, diagnostic `20261222-181555`, 0.7.1, RTX 4080, 3440x1440 plein écran)** :
+  `gpu_index = 0` (la 4080), `framegen = 2`, `aniso = 16` (Qualité Très haute), textures Complète. La génération
+  marche : `1789 frames made over 1800 game frames` (images 1920x1080, vecteurs 120x68). Mais en jeu le jeu tombe de
+  30 à ~20 fps (`game frame every 47.6 ms`, intervalles 45–51 ms, attentes de fence 20–36 %) et le temps GPU du jeu
+  passe de ~6 ms à 18–19 ms ; les parties précédentes du même diagnostic, sans ces options, restaient à 30 fps et
+  5–7 ms. Coupable non isolé (génération d'images ou filtrage 16x, ou scène plus lourde) : à départager par un A/B
+  dans une partie (la génération d'images s'applique tout de suite), puis filtrage Jeu contre 16x.
+  **A/B (22/12, diagnostic `20261222-183116`)** : partie 1 `aniso = game`, génération auto puis 3x puis 2x puis coupée ;
+  partie 2 `framegen = off`, `aniso = 16`. **Ni l'une ni l'autre n'explique la chute** : génération coupée et filtrage
+  16x, le jeu tombe quand même à 16–18 fps (GPU 15–17 ms, fence 27–38 %, pacing 0) dès que la partie commence ; filtrage
+  Jeu, 14–16 fps. La génération coûte du GPU (~21 ms en 2x, ~25 ms en 3x, ~17 ms coupée) sans changer les fps du jeu.
+  La lenteur vient de la scène : 30 fps dans les menus, ~15–18 fps en jeu sur RTX 4080 / 13700KF, la carte graphique
+  occupée la moitié de l'image et le reste en attente de fence. Scène à identifier avec le mainteneur.
+  Scène : **début du chapitre 6** (mainteneur). Le 12/12 (0.6.17-24) le 4080 tenait 30 fps aux chapitres 4, 8 et 12,
+  pas mesuré au chapitre 6 ; depuis, 0.6.20 a mis `WB_MIRROR=wait` et `WB_UNSIZED=merge` par défaut (+13,6 ms par
+  trame mesurés sur le 4790K, « rien de visible sur 4080 » sans scène nommée). Piste : A/B `wb_mirror = ab` avec
+  `ab = 30` au chapitre 6, immobile après le chargement (pas pendant), proposé au mainteneur.
+  **Résultat (22/12, diagnostic `20261222-185038`, 0.7.1, RTX 4080 / 13700KF, `wb_mirror = ab`, `ab = 30`, chapitre 6)** :
+  `tools/run/ab.py` : A (`after`) 43 fenêtres, 43,48 ms par image (médiane 48,20), replay 18,33 ms, GPU 11,11 ms ;
+  B (`wait`, le défaut) 50 fenêtres, 55,75 ms (58,69), replay 30,26 ms, GPU 15,44 ms. **`wait` coûte +12,3 ms par
+  image (+28 %)** au chapitre 6 sur le 4080 : ~18 fps au lieu de ~23. Même sans lui, pas de 30 fps : il reste ~10 ms
+  au-dessus du budget (replay et autres attentes). `WB_GPU` (passe compute, branche `test/ch6-occlusion-capacity`)
+  avait été écarté sur le 4790K (plus lent, une perte Vulkan) : ne pas le reprendre tel quel.
+  **Arrêté pour l'instant (22/12, mainteneur)** : chapitre 6 à ~18 fps sur RTX 4080 noté comme problème connu ; ni
+  réduction du coût de `wait` ni profil du reste sans nouvelle demande. Pistes gardées : n'attendre que pour les pages
+  qui posent problème (~12 ms possibles), profil du chapitre 6 pour les ~10 ms restantes. Traînées non vérifiables
+  pendant le test (personnage immobile) ; elles venaient des chapitres 2 et 8.
+  **README publié sans les options non vérifiées (22/12, mainteneur)** : pas de Bilinéaire, pas de ligne Qualité des
+  textures, Qualité limitée à Console / Haute / Très haute (Basse et Moyenne changent la qualité des textures). À
+  rajouter une fois testées.
+  **Mode portable retiré (22/12, décision du mainteneur : « aucune utilité à travailler dessus »)**, branche
+  `feat/remove-handheld` : plus de ligne « Mode de la console » dans F1 > Graphismes, textes retirés des catalogues,
+  `ov_handheld()` renvoie toujours 0 (mode TV), un `operation_mode = handheld` resté dans l'ini est ignoré avec une ligne
+  de log. Raison : en portable le jeu redemandait ses manettes en boucle (diagnostic `20261222-180905`). Ne pas rouvrir
+  ce chantier sans demande du mainteneur.
+  Confirmé par le mainteneur sur `test-ad336e2` : l'option n'apparaît plus ; PR #181 fusionnée.
+- **22/12/2026 — plantage GPU intermittent au démarrage (NVIDIA RTX 4080, 13700KF).** Diagnostic
+  `20261222-190306` (`0.7.1-3-gad336e2`, mode TV) : `vk: device fault: write invalid at 0 (precision 0x1000)` puis
+  `FATAL: vk: upload submit failed (-4)` (appareil perdu). **Même signature** que la 1re partie en mode portable du
+  diagnostic `20261222-180905` (0.7.1) : image 23, après le lot d'envoi 91 (fini), dans une passe de rendu
+  (`colour formats 97, depth format 130`, 1920x1080 en mode TV, 1600x900 en portable), la barrière d'avant finie.
+  Donc pas lié au mode portable. Une écriture du GPU à l'adresse 0 (page nulle) juste après les logos
+  (`skip_logos = 1`). Fréquence : 2 sur une dizaine de parties distinctes du 22/12 ; aucune dans les builds
+  `e165137`, `2f995e1`, `ea08336`, `2be0ba0` (même code que 0.7.1 pour ces dernières), donc pas une régression
+  prouvée. L'ini avait encore `wb_mirror = ab` et `ab = 30` (pas la cause : la 1re fois ils n'y étaient pas).
+  Pistes : programmes de la fin de la liste `last 64 programs` (clés SPIR-V dans le log), adresse de stockage nulle
+  dans la passe de l'image 23.
+
+  **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
+  et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.
+  Le bloc romfs.c exact du build (blob `d7effe4f3dd9e46f8f5c016cd7b857f138e81ce2`) passe 42 combinaisons,
+  184 assertions (LAN absent/hôte/client, Engine.ini absent/existant, profils, stock et valeur invalide) et
+  200 stress tests déterministes (40 overlays par essai, 1595 lectures du dernier overlay), ASan/UBSan
+  sans erreur. Vérifié le dernier texte écrit ; fusion des sections par Unreal non vérifiée.
+  Cas limite reproductible hors jeu : si `romfs_read_top` échoue alors que l'Engine.ini original ou un
+  overlay existe, la branche peut poser un fichier avec seulement la CVar. Une garde (ci-dessous, non
+  appliquée) préserve le fichier et ne pose rien dans les deux cas simulés ; les 184 assertions et le
+  stress test restent verts. Pas de preuve de ce problème en jeu ni de besoin de test supplémentaire
+  du mainteneur. Le build normal est prêt à être validé en jeu, résolution réelle non encore confirmée.
+
+- **22/12/2026 — chapitre 6 RTX 4080 : import sélectif des pools (ChatGPT, nouvelle demande du mainteneur).**
+  La reprise ne concerne que le 13700KF/RTX 4080, **pas** le 4790K. Le dernier A/B 43,48 ms (after) vs
+  55,75 ms (wait) laisse encore ~10 ms au-delà du budget même sans wait ; ne pas promettre 30 FPS.
+  Dans `vk_sync.c`, `wb_wait` attend sur le thread de replay après la préparation du prologue, jusqu'à la
+  fin des callbacks de recopie CPU (pas une attente GPU par sémaphore : l'ancien semaphore signalé par le
+  CPU donnait une perte RADV). Ne pas déplacer l'attente sous le queue lock. Ne pas réactiver `after`
+  (artefacts chapitres 2/8) ni reprendre `WB_GPU` en l'état.
+  Piste conservatrice : refuser le miroir **avant sa première utilisation** seulement pour une classe de pools
+  CPU-visibles qui génère les dépendances critiques ; le chemin import existe déjà et le 4080 n'avait plus
+  de traînées en import (14/12). Les autres pools conservent le miroir et ses waits. Pas de migration en jeu.
+  Ne sélectionner aucune classe avant une trace réelle ; le coût PCIe peut annuler le gain.
+  Prototype local (blobs `vk_mem_mirror.c` `aa087612`, `vk_mem_wback.c` `3f2d641e`, `vk_sync.c` `9192c51d`):
+  `ORBITALS_WB_POOL_TRACE=1` renseigne dépendance par pool (`wbpool`), shadow (`wbshadow`), puis limite effective
+  et durée d'attente par part (`wbpart`). Le fence de soumission peut se répéter pour plusieurs parts ; découper
+  aux lignes wbpart, ignorer les groupes incomplets (max des dépendances != need) ou timeout. Pour chaque classe
+  flags:taille, recalculer la dépendance max des autres ; si elle reste la même, aucun gain attribuable ;
+  si le reste est <= done avant attente, la durée observée est une borne contrefactuelle, non une prédiction FPS.
+  Filtre opt-in `ORBITALS_MIRROR_IMPORT_CLASS=<flags>:<size>` (une classe exacte, tous les pools ayant ces attributs,
+  log wbimport, immuable au démarrage). Éviter les adresses seules qui varient entre lancements.
+  **Tests hors jeu** : extraction des fonctions de dépendance et attente réelles, horloge/fences simulées,
+  20 000 cas upload/pending, 1000 groupes, shadow et skip/succès/timeout passent original et prototype ;
+  sélecteur exact, 11 entrées valides/invalides, choix stable sur 100 appels répétés de vk_mem_use/pick,
+  allocation Vulkan simulée ; classement des dépendances (égalité, shadow, partiel, timeout, incomplet),
+  500 fixtures aléatoires. ASan/UBSan ok (fuites non vérifiées). Patch local appliqué sur les blobs sans erreur.
+  Aucun GPU/Windows, aucun nouveau FPS mesuré, code pas intégré. Pour un prochain test utile sur 4080 uniquement,
+  une courte trace de chapitre 6 fixe avec le défaut wait; identifier les classes limitantes, désactiver la trace,
+  tester la classe la plus prometteuse en import et contrôler scènes à traînées. Si nombreuses égalités,
+  abandonner filtre, profiler callbacks et GPU/fences. Ne pas exiger de nouveau test du mainteneur maintenant.
+  **Intégré pour un test (22/12, Kiro, demandé par le mainteneur, branche `test/ch6-wb-pool-trace`)** : le prototype
+  ci-dessus appliqué à la main (le diff n'a pas les lignes `+++`), avec deux écarts : le second appel de
+  `vk_mem_wb_mirror_upload` garde `vk_exec_recording_fence()` comme avant (pas le `fence` gardé en début de fonction),
+  et `wb_wait` lit `vk_sync_fence_done()` une seule fois. Clés `WB_POOL_TRACE` et `MIRROR_IMPORT_CLASS` ajoutées à la
+  liste de `cfg.c` (l'ini les accepte). Pas compilé localement (pas d'en-têtes Vulkan) : build CI. Test 1 :
+  `wb_pool_trace = 1` seul, chapitre 6 immobile ~1 min, réglages normaux (sans `wb_mirror = ab`).
+  **Résultat de la trace (22/12, mainteneur, diagnostic `20261222-204144`, `test-f416f7e`, RTX 4080, chapitre 6
+  immobile, `wb_pool_trace = 1` seul)** : 44 764 parts, 1 038 ont attendu, 7,48 s d'attente en tout (chapitre 6 à
+  54–61 ms par image). 39 472 lignes `wbpool`, aucune `wbshadow`, aucun groupe incomplet. Toutes les classes ont les
+  mêmes flags `0x64` (taille seule différente) : 0x64:4194304 (18 pools) limitante sur 1 006 parts, 0x64:11534336
+  (1 pool) 1 005, 0x64:524288 (5) 1 005, 0x64:2097152 (44) 984, 0x64:16777216 (1). **Quatre classes limitent presque
+  chaque attente ensemble** : en retirer une seule supprime au plus 0,26 s des 7,48 s (0x64:2097152 seule limitante
+  32 fois), les autres 0 à 5 ms. C'est le cas « nombreuses égalités » : **filtre par classe abandonné**, ne pas tester
+  `MIRROR_IMPORT_CLASS`. Tout importer en flags 0x64 reviendrait presque à `memory = import` (69 pools tracés sur 143
+  mirrorés, 421 Mio), donc le coût PCIe. Pas d'erreur dans ce log (fin normale à l'image 2344).
+  Le code de trace reste sur la branche `test/ch6-wb-pool-trace` (non fusionnée). **Décision du mainteneur (22/12)** :
+  il attend les tests de l'autre IA ; si elle ne trouve rien, le chantier du chapitre 6 s'arrête là.
+- **Nettoyage de `orbitals-analysis` (22/12/2026, demandé par le mainteneur)** : 29 assets supprimés (956 Mo) : tous
+  les diagnostics du 22/12 de 02:45 à 17:16, `20261222-183116`, `setup.7z` et les captures `captures.7z`,
+  `20261222-154700.7z`, `20261222-165432.7z`, `20261222-170118.7z`, `capturesvieux.7z` (leurs résultats sont dans les
+  entrées ci-dessus ; leurs identifiants n'existent plus). **Gardés** (14 fichiers, 1,16 Go) : `exefs.7z` (mainteneur),
+  `spirv.7z` (#25), `20261222-180905` et `-190306` (plantage GPU au démarrage), `-185038` et `-204144` (chapitre 6,
+  tests de l'autre IA), et les 8 fichiers de la tache du chapitre 6 du 16/12 (`20261216-132145.7z`,
+  `20261216-142904.7z`, diagnostics `133101`, `133105`, `144039`, `202024`, `all-programs.7z`, `chapitre.7z` ; choix du
+  mainteneur). Copies locales de Kiro supprimées aussi.
+  Avant suppression, `20261222-163113` (build `94a8782`, PR #176) : `tunnel registered 5.0 s after start`, puis
+  `the tunnel's name still does not resolve after 60 s; giving the link anyway` : le correctif du lien marche en jeu
+  et la panne Cloudflare y est visible.
+- **Étiquette du log corrigée (22/12, Kiro, branche `fix/overlay-log-label`)** : l'ouverture d'un overlay texte par le
+  jeu s'écrivait `lan: game opened …` même hors LAN (overlay de la résolution 3D). Elle devient
+  `romfs: the game opened <fichier> (<LAN session|render scale> overlay)`. Aucun outil ne lisait l'ancienne ligne.
+- **Bouton « Copier le lien » (22/12, Kiro, branche `feat/stream-copy-link`, demandé par le mainteneur)** : F1 > Jeu,
+  groupe du partage navigateur, sous « Démarrer » : affiche le lien tant que le partage est prêt et le recopie dans le
+  presse-papiers (`webplay_link`, `plat_clipboard_set`), « Copié » ou « n'a pas fonctionné » 3 s ; grisé avec la raison
+  sinon. Textes en anglais et en français (les autres langues gardent l'anglais, choix du mainteneur).
+  **Cloudflare remarche (22/12 ~21:45, diagnostic `20261222-214542`, `test-95c01c5`)** : un navigateur a rejoint deux
+  fois, 30 fps reçus, aller-retour 15–20 ms, 720p puis 1080p, aucune image perdue ; bouton testé par le mainteneur.
+  PR #187 fusionnée. Ce build n'avait pas encore #176 (ligne `link ready` ancienne) : #176 remis à jour sur `main`
+  pour un dernier essai avant fusion.
+
+- **22/12/2026 — deux nouvelles pistes CPU, tests indépendants hors jeu (ChatGPT).** Ne pas refaire les
+  mesures WB_SIMD/WB_BITS/COMP_PRIO/OQ_BATCH du 15/12, ni l'import sélectif écarté sur `test/ch6-wb-pool-trace`
+  (746fa5d : 7,48 s d'attentes, quatre classes à égalité, au mieux 0,26 s éliminées par une classe).
+  1. `vk_sync.c` (9192c51d) : traitement d'un préfixe FIFO de 64 callbacks prêts par acquisition de st_lock,
+     sans déplacer les effets sous le verrou ni avancer done avant la fin des effets. 2 000 comparaisons
+     aléatoires de l'ordre avec le code exact, fences mixtes, callbacks réentrants, trace on/off et 20 essais
+     producteur/consommateur de 40 000 callbacks, ASan/UBSan OK. Sur CPU cloud (pas 13700KF), 101 paires de
+     15 148 callbacks triviaux : médiane 0,459 -> 0,385 ms, gain 0,074 ms. **Écarté pour les FPS** :
+     ne pas confondre avec OQ_BATCH. Aucun changement dans le runtime.
+  2. `vk_usnap.c` : mémo de 64 indices de région par thread, contrôle lo/hi à chaque hit dans le tableau
+     actuel, aucune mise en cache de drop_at, des descripteurs ou des octets. Les fonctions find/peek exactes
+     avec stubs ont des réponses, offsets et journaux identiques sur 5 120 000 cas appariés (6 400 tables
+     régénérées), tailles/alignements, trous, drops et memo off ; ASan/UBSan OK.
+     Microbenchmark 60 000 lectures, 2 048 régions, 41 paires par distribution : alternance 4 régions
+     0,824 -> 0,244 ms ; 12 régions locales 1,097 -> 0,548 ms ; accès à une région 0,281 -> 0,296 ms ;
+     aléatoire 4,207 -> 4,234 ms. **Pas de preuve de gain en jeu**, dépend de la localité réelle, ne pas
+     intégrer comme solution du chapitre 6. Pas de modification de réglage, compilation Windows ou
+     lancement sur RTX 4080. Ne pas solliciter le mainteneur pour ces deux micro-optimisations.
+  Le reste du budget du chapitre 6 exige une piste plus importante que des gains locaux sous la ms.
+  Exploiter en priorité une capture/profil déjà existant du 13700KF/4080 ; ne pas relancer le vieux PC.
+ 
+- **22/12/2026 — mémoire hybride par usage : premier prototype hors jeu (ChatGPT).**
+  Vérification de l'historique des deux dépôts : FASTFusion seulement étudié le 15/12 (14544c6) ;
+  l'import intégral sans traînées sur RTX 4080 (#127) et les copies transitoires existent séparément.
+  Dans Orbitals en import, les uniformes sont **déjà** pris en snapshot (vk_usnap.c) dans une arène, préférée
+  device-local par VMA ; le travail nouveau porte sur la géométrie explicitement bornée (sommets et indices),
+  sans copie des SSBO modifiables ni arguments indirects. Ne pas refaire le filtre par classe de pool ni
+  les modes WB_UNSIZED=merge/whole/vram (#138, cap 16 Mio ; seuls les vrais indices de stores restent à étudier).
+  `vk_exec_cb.c 32c73073` bind_vertex_buffers résout une plage et peut réutiliser B.vb_valid ; `vk_exec_ops.c
+  d8fad98d` op_draw_idx connaît count × 2/4 pour indices directs. Il faut refuser taille inconnue, GPU-only/sparse ou
+  alias indéterminé, conserver le chemin import pour écritures, valider la plage canonique complète et la durée de
+  vie jusqu'à la fence. Une copie de sommet sélectionnée doit invalider le mémo de bindings si sa version change.
+  ATTENTION : le tracker actuel vk_usnap_drop suit certaines écritures (copies, clear, storage), mais
+  signal_event/report_counter de vk_exec_xfer.c enregistrent des effets CPU différés sans l'appeler.
+  Ne pas supposer que le tracker des uniformes est exhaustif pour toute autre plage. OP_BIND_VBUF ne couvre
+  pas les bindings hérités, OP_DRAW_IDX_IND lit les comptes GPU. Prévoir recensement des auteurs complet
+  ou fallback import, et enregistrement parallèle qui conserve les versions, sans faire d'inférence de propriété
+  d'après les seuls flags ou la taille des pools.
+  Prototype indépendant C avec payloads exacts OP_BIND_VBUF et OP_DRAW_IDX, choix de sources explicitement
+  résolues, fusion des chevauchements du même backing, copie alignée sous budget, exclusion des intersections
+  avec écritures connues (y compris alias) ou source en vol, refus global si auteurs incomplets ou synchronisation
+  CPU non prouvée. Test ciblé : deux plages dans un même pool, seule la plage lue sans écriture est copiée ;
+  un cache naïf de la plage modifiée diverge. Tests différentiels 30 000 soumissions synthétiques, 912 038 lectures
+  admissibles, 405 834 redirigées, aucune incohérence (ASan/UBSan OK, fuites non mesurées). Volumes et fréquences
+  purement fictifs : ne pas les convertir en FPS. Archive de travail orbitals-ch6-hybrid-feasibility.zip remise
+  au mainteneur (code et harness, aucun fichier du jeu). Aucun ICD Vulkan disponible, ni build Windows ni jeu
+  RTX 4080. Ne pas intégrer le modèle comme runtime ; prochaine étape si capture réelle accessible :
+  recensement des plages géométriques explicitement bornées et auteurs connus, réutilisation et octets copiables.
+  Si peu de plages éligibles ou coût PCIe supérieur au gain, abandonner. Aucun test demandé au mainteneur.
+
+- **22/12/2026 — mémoire hybride : validation complémentaire des chemins réels et des versions (ChatGPT).**
+  Fonctions exactes de vk_exec_xfer.c, vk_usnap.c (`1e09d5a5`), vk_usnap_take.c (`76e2b975`) et
+  bind_vertex_buffers (`32c73073`) extraites, dépendances mémoire/Vulkan simulées.
+  1. Confirmé hors jeu : signal_event WRITE/ADD, report_counter ordinaire, samples-passed via oq_cb
+     exécutent des écritures CPU à la fence sans entrer dans U.wr. Test avec 4 fixtures d'alias artificiels
+     (oq_report/segment et retour des queries simulés). Ne pas attribuer une corruption réelle à ces adresses.
+  2. Autre risque **reproduit conditionnellement** : même un auteur GPU déjà enregistré par vk_usnap_drop
+     peut être oublié si le take est copié à la soumission avant sa fin, puis le fence termine avant
+     vk_usnap_begin. wr_prune enlève l'auteur terminé selon done courant ; usnap_take_bytes retourne encore
+     les anciens octets ; vk_usnap_find accepte la plage. Ce n'est pas une occurrence observée dans le jeu.
+     Ne pas étendre le mécanisme de snapshot sans un watermark de fin observé *avant* le take et un historique
+     des auteurs conservé jusqu'à libération du plus ancien take actif. Verrou commun pour inscription capture,
+     ajout et purge. Repli vers import si liste incomplète/overflow/capture inconnue, y compris les callbacks.
+     Imports directs : coordonnées canoniques des pages hôte (adresse guest), pas simplement PoolRec* : différentes
+     allocations importées peuvent recouvrir des pages hôte. Physique/virtuel et alias indéterminé exclus.
+  3. Adaptation naïve de bind_vertex_buffers pour utiliser une copie géométrique : la clé actuelle B.vgen
+     (pool gen) peut garder l'ancien VkBuffer quand la région snapshot tombe. Ajouter un jeton de version snapshot
+     à la clé rétablit le tampon importé ; test exact de la fonction adaptée, 16 000 000 comparaisons de bindings
+     simulés. Pour un vrai patch parallèle, jeton atomique, journal des hits et réenregistrement en ordre requis ;
+     ne pas reprendre U.gen non atomique comme garantie de concurrence. Reuse encore à vérifier.
+  Prototype d'historique testé contre référence exhaustive : 300 429 décisions sur 10 000 scénarios
+  captures/écritures/fences mixtes, aucun écart ; ASan/UBSan stricts OK (fuites non testées, U.wr initialisé
+  car qsort(NULL,0,...) de l'original fait un avertissement UBSan sans effet sur ces fixtures).
+  Archive `orbitals-ch6-hybrid-writer-tests.zip` contient les extraits exacts, harness, modèle et garde, pas de
+  runtime intégré ni de données du jeu. Sans capture de commandes réelle/GPU, on ne peut pas mesurer le nombre
+  de plages effectivement promouvables ni FPS. Ne pas refaire les mêmes tests et ne pas livrer de build qui active
+  la promotion tant que ces invariants ne sont pas couverts.
+
+- **22/12/2026 — replay parallèle : journal des lectures CPU du snapshot (ChatGPT).**
+  Nouveau cas trouvé dans le code **actuel**, indépendant du futur snapshot de géométrie.
+  `vk_usnap.c 1e09d5a5` : find journalise les hits pour le join, peek ne les journalise pas (ubo_word,
+  ubo_ptr, shader variant). `vk_exec_par.c fd1c5811` : wrong_hits ne rejoue qu'un chunk dont le journal
+  recoupe une région invalidée à une position antérieure. Si le chunk tardif fait seulement un peek avant que le
+  chunk antérieur découvre son écriture, wrong_hits ne le détecte pas. Exemple artificiel reproduit avec les
+  fonctions exactes ; ne pas en déduire une occurrence réelle ou une cause prouvée du chapitre 6.
+  Le chunk démarre avec B remis à zéro, positions en intervalles disjoints ; la garde snapshot gen du VB
+  reste nécessaire quand une écriture est découverte dans le même chunk. ReUse est déjà forcé off avec mirror
+  ou replay parallèle dans mode_read ; le forcer off dans un futur prototype hybride série.
+  Correctif candidat local (diff ci-dessous) : journaliser les peek valides aussi, garder position maximale
+  par région (c'est suffisant pour wrong_hits), petit index TLS 64 cases réinitialisé par vk_usnap_log ;
+  collision = nouvel enregistrement, jamais perte d'une dépendance. Accès atomiques au jeton U.gen pour
+  la future garde de version (U.hits statistique existant non modifié). Aucun changement aux écritures,
+  barrières, choix de mémoire ou fallback hôte après un drop.
+  Tests hors jeu : 20 000 soumissions simulées, chunks dans un ordre aléatoire et join n'envoyant que le
+  préfixe prêt, 5 438 626 lectures. Original 10 186 écarts sur choix de copie et 91 757 chunks rejoués,
+  corrigé 0 écart, 96 567 rejoués. Journal compact 1 254 559 entrées contre 1 417 054 avant (version
+  simple find+peek 2 540 777). Test collisions 256 régions : zéro écart sur 5 438 626 lectures ;
+  interleavings d'ops (ordre dans le chunk conservé) : zéro sur 5 438 161. 4 vrais threads / 80 000
+  écritures enregistrées : positions min et gen monotone. ASan/UBSan stricts OK, fuites non mesurées.
+  Le correctif compact s'applique et reproduit le fichier local à l'identique sur le blob cité.
+  Archive `orbitals-ch6-hybrid-parallel-tests.zip` contient code et harness. **Pas de gain FPS établi** ;
+  davantage de chunks sont réenregistrés dans ce modèle, correction de cohérence. Pas de compilation Windows,
+  de GPU ni de capture réelle. Ne pas intégrer sans revue, ne pas refaire les tests identiques. Le fallback
+  hôte si un GPU a écrit et que le snapshot est tombé reste à valider indépendamment.
+
+  Diff compact (ne pas combiner avec la variante adjacente de l'archive) :
+
+```diff
+--- a/runtime/gfx/vk/mem/vk_usnap.c
++++ b/runtime/gfx/vk/mem/vk_usnap.c
+@@ -257,7 +257,7 @@
+ 
+ void vk_usnap_begin(const uint64_t *handles, int n, uint64_t fence) {
+     if (!U.mode) U.mode = rt_knob("UBO_SNAPSHOT", "1") + 1;   // stored +1: 0 is "not read yet"
+-    U.on = 0, U.fence = fence, U.gen++;
++    U.on = 0, U.fence = fence, __atomic_add_fetch(&U.gen, 1, __ATOMIC_RELEASE);
+     summary(0);
+     UsnapTake *take = usnap_take_pop(handles, n);   // ORBITALS_USNAP_AT_SUBMIT: the bytes as the submit found them
+     if (!RT_KNOB_ON(U.mode - 1)) {
+@@ -335,7 +335,7 @@
+ 
+ void vk_usnap_end(uint64_t fence) {
+     if (U.arena) vk_completion_add(fence, arena_done, U.arena), U.arena = NULL;
+-    U.on = 0, U.gen++;
++    U.on = 0, __atomic_add_fetch(&U.gen, 1, __ATOMIC_RELEASE);
+ }
+ 
+ // First region whose end is above a.
+@@ -349,6 +349,25 @@
+     return lo;
+ }
+ 
++// The join needs only the greatest use position of every region. A bounded
++// per-thread index coalesces repeated find/peek hits; collisions append, never
++// discard a dependency. The index is reset each time vk_usnap_log starts a chunk.
++#define UHIT_SLOTS 64
++static _Thread_local uint32_t uhit[UHIT_SLOTS];
++
++static void log_hit(int i) {
++    if (!ulog) return;
++    uint32_t pos = (uint32_t)vk_exec_op_pos();
++    uint32_t k = (uint32_t)i & (UHIT_SLOTS - 1), e = uhit[k];
++    if (e && e <= (uint32_t)ulog->nhit && ulog->hit[e - 1] == i) {
++        if (pos > (uint32_t)ulog->hpos[e - 1]) ulog->hpos[e - 1] = (int)pos;
++        return;
++    }
++    log_add(&ulog->hit, &ulog->nhit, &ulog->chit, i);
++    log_add(&ulog->hpos, &ulog->nhpos, &ulog->chpos, (int)pos);
++    uhit[k] = (uint32_t)ulog->nhit;
++}
++
+ int vk_usnap_find(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out) {
+     if (!U.on || !n) return 0;
+     // Consecutive bindings mostly fall in the region found last (2.5 % of the replay went to the search, rt-z6).
+@@ -362,7 +381,7 @@
+     if (off % align) return 0;
+     *out = (VkDescriptorBufferInfo){U.arena->buf, off, n};
+     U.hits++;
+-    if (ulog) log_add(&ulog->hit, &ulog->nhit, &ulog->chit, i), log_add(&ulog->hpos, &ulog->nhpos, &ulog->chpos, (int)vk_exec_op_pos());
++    log_hit(i);
+     return 1;
+ }
+ 
+@@ -380,7 +399,9 @@
+     const Reg *r = &U.reg[i];
+     if (__atomic_load_n(&r->drop_at, __ATOMIC_ACQUIRE) <= vk_exec_op_pos() || addr < r->lo || addr + n > r->hi) return NULL;
+     uint64_t off = r->off + (addr - r->lo);
+-    return off % align || !U.host_on ? NULL : U.host + off;
++    if (off % align || !U.host_on) return NULL;
++    log_hit(i);
++    return U.host + off;
+ }
+ 
+ // Chunks of one submission record on several threads (ORBITALS_REPLAY_PAR): drops go under drop_lock; vk_usnap_find reads
+@@ -395,7 +416,10 @@
+     (*a)[(*n)++] = v;
+ }
+ 
+-void vk_usnap_log(VkUsnapLog *l) { ulog = l; }
++void vk_usnap_log(VkUsnapLog *l) {
++    ulog = l;
++    if (l) memset(uhit, 0, sizeof uhit);
++}
+ int vk_usnap_regions(void) { return U.on ? U.nreg : 0; }
+ uint64_t vk_usnap_drop_at(int region) { return __atomic_load_n(&U.reg[region].drop_at, __ATOMIC_ACQUIRE); }
+ 
+@@ -408,12 +432,12 @@
+     if (U.on)
+         for (int i = first_above(addr); i < U.nreg && U.reg[i].lo < addr + n; i++) {
+             if (U.reg[i].drop_at == UINT64_MAX) U.drops++;
+-            if (pos < U.reg[i].drop_at) __atomic_store_n(&U.reg[i].drop_at, pos, __ATOMIC_RELEASE), U.gen++, drops_here++;
++            if (pos < U.reg[i].drop_at) __atomic_store_n(&U.reg[i].drop_at, pos, __ATOMIC_RELEASE), __atomic_add_fetch(&U.gen, 1, __ATOMIC_RELEASE), drops_here++;
+         }
+     plat_mutex_unlock(&drop_lock);
+ }
+ 
+-uint64_t vk_usnap_gen(void) { return U.gen; }
++uint64_t vk_usnap_gen(void) { return __atomic_load_n(&U.gen, __ATOMIC_ACQUIRE); }
+ 
+ // The arenas back on the free list (vk_exec_draw_shutdown: the device is idle, every completion ran).
+ void vk_usnap_summary(void) { summary(1); }
+```
+
+- **22/12/2026 — chapitre 6, recensement géométrie potentiellement copiable (ChatGPT).**
+  Après les tests d'ordre/versions, **la décision d'architecture exige une mesure réelle des plages**.
+  Patch diagnostic local `ORBITALS_HYBRID_TRACE=N` (0/par défaut off, 1 toutes les soumissions,
+  N 2..1024 une sur N). Le cfg_get lit directement la variable d'environnement ; aucun changement de
+  binding, de copie, de fence, de politique mémoire ou de défaut. Ne pas fusionner comme optimisation.
+  Hook dans bind_vertex_buffers avant le retour de mémo, op_draw_idx pour 16/32 bits directs,
+  uniquement backing hôte direct et taille explicite ≤1 Mio. Les écritures recensées par vk_usnap_drop,
+  signal_event, report_counter et bind_range non aligné (destination voulue, repli conservateur) sont
+  exclues par recouvrement. Fin de soumission : tri/union des références et des écritures, rejet des plages
+  entières qui croisent une écriture connue. Une ligne seulement, pas d'adresses/octets du jeu :
+  `hybrid: fence F frame P vb ... ib ... ref_vb ... ref_ib ... skipped ... writes ... unique ... eligible_upper ... ref_eligible ... rejected ... incomplete ...`.
+  frame = dernière présentation observée. La limite 65536 reads/writes par soumission rend le groupe
+  incomplet et les stats d'union nulles, jamais interprétées. Déduplication exacte des intervalles,
+  mais les réenregistrements de chunks peuvent doubler les références ; refs/unique n'est pas le débit GPU.
+  **eligible_upper** est une borne du volume de plages explicites candidates selon les seuls auteurs observés
+  de la soumission ; autres écritures, fences précédentes, alias et versions CPU empêchent de déclarer ces
+  plages réellement sûres. Union ≠ allocations ou trafic PCIe exact. ReUse doit rester off pour une prise
+  exhaustive ; indirects et indices 8 bits exclus. Mesure à caméra fixe sans changer le mode mémoire,
+  prise courte (instrumentation coûteuse, ne pas comparer les FPS sous trace) si un futur test est autorisé.
+  Tests hors jeu : 20 000 résumés d'intervalles comparés bit à bit à une référence, bornes/overflow,
+  sampling off/invalide, 4 threads/4000 lectures +40 écritures. Fonctions exactes de bind_vertex_buffers
+  et op_draw_idx extraites : même nombre de commandes et mêmes buffers avec trace on/off, mémo VB
+  testé. ASan/UBSan stricts OK ; parseur Python rejette lignes incomplètes/incohérentes et doublons
+  conflictuels, sélection d'intervalle de frames. Le patch s'applique aux 6 blobs et donne exactement
+  les fichiers préparés. Pas de compilation Windows/GPU ni mesure réelle du chapitre 6. Archive
+  `orbitals-ch6-hybrid-census.zip` contient patch, harness et summarize.py, remise au mainteneur.
+  Ne pas répéter les simulations : sans capture ou trace réelle, le nombre de plages éligibles et bénéfice FPS
+  restent inconnus. Aucun test demandé au mainteneur maintenant. SHA-256 archive
+  `9b40088f43bbe2cf29b14f95ba4921b83b0429226a9146e5814998d39ab72168`.
+
+  Diff diagnostic exact (sur main, séparé du correctif peek/log précédent) :
+
+```diff
+diff -ru a/runtime/gfx/vk/device/vk.h b/runtime/gfx/vk/device/vk.h
+--- a/runtime/gfx/vk/device/vk.h	2026-12-22 21:34:35.826915848 +0100
++++ b/runtime/gfx/vk/device/vk.h	2026-12-22 21:34:35.928364665 +0100
+@@ -237,6 +237,12 @@
+ void vk_usnap_end(uint64_t fence);
+ int vk_bind_memo_on(void);   // ORBITALS_BIND_MEMO (vk_exec_ops.c): lookups try their last answer first
+ int vk_usnap_find(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out);
++// Diagnostic counts only; no effects on render state. kind=0 vertex, 1 direct index.
++extern int vk_hybrid_trace_active;
++void vk_hybrid_trace_read(uint64_t addr, uint64_t n, int kind);
++void vk_hybrid_trace_write(uint64_t addr, uint64_t n);
++#define VK_HYBRID_READ(a, n, k) do { if (__atomic_load_n(&vk_hybrid_trace_active, __ATOMIC_RELAXED)) vk_hybrid_trace_read((a), (n), (k)); } while (0)
++#define VK_HYBRID_WRITE(a, n) do { if (__atomic_load_n(&vk_hybrid_trace_active, __ATOMIC_RELAXED)) vk_hybrid_trace_write((a), (n)); } while (0)
+ void vk_usnap_drop(uint64_t addr, uint64_t n);   // the replay makes the GPU write [addr, addr+n) of guest memory
+ uint64_t vk_usnap_gen(void);                      // changes whenever a binding may resolve differently
+ const uint8_t *vk_usnap_peek(uint64_t addr, uint64_t n, uint64_t align);   // vk_usnap_find's host copy, uncounted
+diff -ru a/runtime/gfx/vk/exec/vk_exec_bind.c b/runtime/gfx/vk/exec/vk_exec_bind.c
+--- a/runtime/gfx/vk/exec/vk_exec_bind.c	2026-12-22 21:34:36.635443813 +0100
++++ b/runtime/gfx/vk/exec/vk_exec_bind.c	2026-12-22 21:34:36.744907689 +0100
+@@ -133,6 +133,7 @@
+     // A shader storing into the copy below stores into nothing the game sees: say so for the first few (since 6906362 a
+     // buffer texture viewed there works, so such stores reach a real view; a freeze followed it once, logs75).
+     if (written) {
++        VK_HYBRID_WRITE(addr, n);   // intended target, conservatively exclude even though this is a transient copy
+         static volatile int32_t n_said;
+         int32_t k = __atomic_add_fetch(&n_said, 1, __ATOMIC_RELAXED);
+         if (k <= 8 || !(k & (k - 1)))
+diff -ru a/runtime/gfx/vk/exec/vk_exec_cb.c b/runtime/gfx/vk/exec/vk_exec_cb.c
+--- a/runtime/gfx/vk/exec/vk_exec_cb.c	2026-12-22 21:34:36.026573420 +0100
++++ b/runtime/gfx/vk/exec/vk_exec_cb.c	2026-12-22 21:34:36.116924342 +0100
+@@ -324,6 +324,13 @@
+         uint64_t n = r->size && r->size < sp.avail ? r->size : sp.avail;
+         vb[b] = sp.buffer, vo[b] = sp.offset, vsz[b] = n, vcls[b] = sp.cls, vpool[b] = sp.pool;
+     }
++    if (__atomic_load_n(&vk_hybrid_trace_active, __ATOMIC_RELAXED)) {
++        for (int b = 0; b < 16; b++) if (streams >> b & 1) {
++            const NVNbufferRange *r = &ex->vbuf[b];
++            int host = vpool[b] && (vcls[b] == VK_MCLS_HOST_CACHED || vcls[b] == VK_MCLS_HOST_UNC);
++            vk_hybrid_trace_read(r->address, host && r->size == vsz[b] ? r->size : 0, 0);
++        }
++    }
+     memcpy(B.vcls, vcls, sizeof vcls), memcpy(B.vpool, vpool, sizeof vpool);
+     memcpy(B.vin, ex->vbuf, sizeof B.vin);
+     B.vin_used = streams;
+diff -ru a/runtime/gfx/vk/exec/vk_exec_ops.c b/runtime/gfx/vk/exec/vk_exec_ops.c
+--- a/runtime/gfx/vk/exec/vk_exec_ops.c	2026-12-22 21:34:36.218262685 +0100
++++ b/runtime/gfx/vk/exec/vk_exec_ops.c	2026-12-22 21:34:36.320209862 +0100
+@@ -120,6 +120,10 @@
+         return warn_once(W_INDEX, "index buffer %#llx is not aligned to its index size: draw skipped", (unsigned long long)d->ibuf);
+     } else {
+         VK_MEM_USE(sp);
++        if (__atomic_load_n(&vk_hybrid_trace_active, __ATOMIC_RELAXED)) {
++            int host = sp.pool && !sp.alloc && (sp.cls == VK_MCLS_HOST_CACHED || sp.cls == VK_MCLS_HOST_UNC);
++            vk_hybrid_trace_read(d->ibuf, host && bytes <= sp.avail ? bytes : 0, 1);
++        }
+         vkCmdBindIndexBuffer(ex->cb, sp.buffer, sp.offset, d->itype == NVN_INDEX_TYPE_UNSIGNED_SHORT ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
+         ex->recorded++;
+         vk_mem_count(sp.cls, VK_MUSE_IB, bytes);
+diff -ru a/runtime/gfx/vk/exec/vk_exec_xfer.c b/runtime/gfx/vk/exec/vk_exec_xfer.c
+--- a/runtime/gfx/vk/exec/vk_exec_xfer.c	2026-12-22 21:34:36.418489093 +0100
++++ b/runtime/gfx/vk/exec/vk_exec_xfer.c	2026-12-22 21:34:36.528060592 +0100
+@@ -404,6 +404,7 @@
+     EventWrite *e = malloc(sizeof *e);
+     if (!e) rt_fatal("vk: out of memory");
+     *e = (EventWrite){p->val, p->mode, p->value};
++    VK_HYBRID_WRITE((uint64_t)(uintptr_t)p->val, sizeof *p->val);
+     vk_completion_add(ex->fence, event_cb, e);
+ }
+ 
+@@ -417,6 +418,7 @@
+     VkMemSpan m;
+     if (!vk_mem_resolve(p->addr, sizeof(NVNcounterData), &m))
+         rt_fatal("vk: counter report at %#llx is in no memory pool", (unsigned long long)p->addr);
++    VK_HYBRID_WRITE(p->addr, sizeof(NVNcounterData));
+     vk_mem_count(m.cls, VK_MUSE_GPU_WRITE, sizeof(NVNcounterData));
+     if (samples) oq_report(ex, p->addr);
+     plat_mutex_lock(&pending_lock);   // chunks record timestamp reports on several threads (ORBITALS_REPLAY_PAR)
+diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
+--- a/runtime/gfx/vk/mem/vk_usnap.c	2026-12-22 21:34:35.598743717 +0100
++++ b/runtime/gfx/vk/mem/vk_usnap.c	2026-12-22 21:35:28.398737661 +0100
+@@ -20,6 +20,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ 
++#include "cfg.h"
+ #include "host.h"
+ #include "nvn_api.h"
+ #include "vk.h"
+@@ -255,7 +256,113 @@
+                         (unsigned long long)n, (unsigned long long)diff);
+ }
+ 
++// ORBITALS_HYBRID_TRACE=N: one diagnostic sample every N nonempty submissions.
++// No binding, copy, fence or memory policy is changed. These are bound ranges,
++// not actual GPU traffic. Known same-submission writes exclude whole candidates;
++// missed writers, earlier fences and ownership prevent interpreting the result
++// as proof of safe promotion. No guest contents or addresses leave the process.
++#define HYBRID_LIMIT 65536
++#define HYBRID_MAX_RANGE (1ull << 20)
++typedef struct { uint64_t lo, hi; } HybridRange;
++static struct {
++    HybridRange rd[HYBRID_LIMIT], wr[HYBRID_LIMIT];
++    size_t nr, nw;
++    uint64_t fence, frame, count[2], ref[2], skipped;
++    int overflow;
++} HT;
++static PlatMutex ht_lock = PLAT_MUTEX_INIT;
++int vk_hybrid_trace_active;
++static int ht_every = -1;
++static uint64_t ht_seq;
++static int ht_range_cmp(const void *p, const void *q) {
++    const HybridRange *a = p, *b = q;
++    return a->lo < b->lo ? -1 : a->lo > b->lo;
++}
++static uint64_t ht_union_add(uint64_t *end, HybridRange r) {
++    uint64_t before = *end > r.lo ? *end : r.lo;
++    if (r.hi <= before) return 0;
++    *end = r.hi;
++    return r.hi - before;
++}
++static void hybrid_trace_begin(uint64_t fence) {
++    if (ht_every < 0) {
++        const char *v = cfg_get("ORBITALS_HYBRID_TRACE");
++        char *end = NULL;
++        unsigned long n = v ? strtoul(v, &end, 10) : 0;
++        ht_every = v && end != v && !*end && n <= 1024 ? (int)n : 0;
++        if (ht_every) rt_log("vk: hybrid trace: sampling every %d submissions (bound ranges, not GPU traffic)", ht_every);
++    }
++    if (!ht_every || ht_seq++ % (uint64_t)ht_every) return;
++    HT.nr = HT.nw = 0;
++    HT.count[0] = HT.count[1] = HT.ref[0] = HT.ref[1] = HT.skipped = 0;
++    HT.overflow = 0;
++    HT.fence = fence;
++    HT.frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
++    __atomic_store_n(&vk_hybrid_trace_active, 1, __ATOMIC_RELEASE);
++}
++void vk_hybrid_trace_read(uint64_t addr, uint64_t n, int kind) {
++    plat_mutex_lock(&ht_lock);
++    if (!addr || !n || n > HYBRID_MAX_RANGE || addr > UINT64_MAX - n || kind < 0 || kind > 1) HT.skipped++;
++    else if (HT.nr == HYBRID_LIMIT) HT.overflow = 1;
++    else {
++        HT.rd[HT.nr++] = (HybridRange){addr, addr + n};
++        HT.count[kind]++;
++        HT.ref[kind] += n;
++    }
++    plat_mutex_unlock(&ht_lock);
++}
++void vk_hybrid_trace_write(uint64_t addr, uint64_t n) {
++    plat_mutex_lock(&ht_lock);
++    if (n) {
++        if (!addr || addr > UINT64_MAX - n || HT.nw == HYBRID_LIMIT) HT.overflow = 1;
++        else HT.wr[HT.nw++] = (HybridRange){addr, addr + n};
++    }
++    plat_mutex_unlock(&ht_lock);
++}
++typedef struct { uint64_t unique, eligible, eligible_ref, rejected; } HybridStats;
++static HybridStats hybrid_trace_stats(void) {
++    HybridStats s = {0};
++    if (HT.overflow) return s;
++    qsort(HT.wr, HT.nw, sizeof HT.wr[0], ht_range_cmp);
++    size_t w = 0;
++    for (size_t i = 0; i < HT.nw; i++) {
++        HybridRange r = HT.wr[i];
++        if (w && r.lo <= HT.wr[w - 1].hi) {
++            if (r.hi > HT.wr[w - 1].hi) HT.wr[w - 1].hi = r.hi;
++        } else HT.wr[w++] = r;
++    }
++    qsort(HT.rd, HT.nr, sizeof HT.rd[0], ht_range_cmp);
++    uint64_t all_end = 0, good_end = 0;
++    size_t wi = 0;
++    for (size_t i = 0; i < HT.nr; i++) {
++        HybridRange r = HT.rd[i];
++        s.unique += ht_union_add(&all_end, r);
++        while (wi < w && HT.wr[wi].hi <= r.lo) wi++;
++        if (wi < w && HT.wr[wi].lo < r.hi) s.rejected++;
++        else {
++            s.eligible += ht_union_add(&good_end, r);
++            s.eligible_ref += r.hi - r.lo;
++        }
++    }
++    return s;
++}
++static void hybrid_trace_end(void) {
++    if (!__atomic_exchange_n(&vk_hybrid_trace_active, 0, __ATOMIC_ACQ_REL)) return;
++    // vk_usnap_end runs after all recording chunks have joined.
++    plat_mutex_lock(&ht_lock);
++    HybridStats s = hybrid_trace_stats();
++    rt_log("hybrid: fence %llu frame %llu vb %llu ib %llu ref_vb %llu ref_ib %llu skipped %llu writes %llu "
++           "unique %llu eligible_upper %llu ref_eligible %llu rejected %llu incomplete %d",
++           (unsigned long long)HT.fence, (unsigned long long)HT.frame, (unsigned long long)HT.count[0], (unsigned long long)HT.count[1],
++           (unsigned long long)HT.ref[0], (unsigned long long)HT.ref[1], (unsigned long long)HT.skipped,
++           (unsigned long long)HT.nw, (unsigned long long)s.unique, (unsigned long long)s.eligible,
++           (unsigned long long)s.eligible_ref, (unsigned long long)s.rejected, HT.overflow);
++    plat_mutex_unlock(&ht_lock);
++}
++
++
+ void vk_usnap_begin(const uint64_t *handles, int n, uint64_t fence) {
++    hybrid_trace_begin(fence);
+     if (!U.mode) U.mode = rt_knob("UBO_SNAPSHOT", "1") + 1;   // stored +1: 0 is "not read yet"
+     U.on = 0, U.fence = fence, U.gen++;
+     summary(0);
+@@ -334,6 +441,7 @@
+ }
+ 
+ void vk_usnap_end(uint64_t fence) {
++    hybrid_trace_end();
+     if (U.arena) vk_completion_add(fence, arena_done, U.arena), U.arena = NULL;
+     U.on = 0, U.gen++;
+ }
+@@ -400,6 +508,7 @@
+ uint64_t vk_usnap_drop_at(int region) { return __atomic_load_n(&U.reg[region].drop_at, __ATOMIC_ACQUIRE); }
+ 
+ void vk_usnap_drop(uint64_t addr, uint64_t n) {
++    VK_HYBRID_WRITE(addr, n);
+     if (!U.mode || !n) return;
+     plat_mutex_lock(&drop_lock);
+     if (U.nwr == U.cwr) U.wr = grow(U.wr, &U.cwr, sizeof *U.wr);
+```
 
 - **22/12/2026 — partage navigateur : lien donné avant que son nom existe (Kiro, branche `fix/stream-link-dns`).**
   Test du mainteneur sur `test-2f995e1` : `link ready` puis jamais `a browser joined`; le client voyait
@@ -709,6 +1411,428 @@ Reconstruction des modifications exactes du build `0.6.20-lan-platform-test` : p
                            "[/Script/Engine.Engine]\n%s[/Script/Engine.GameEngine]\n%s"
                            "[/Script/OnlineSubsystemUtils.IpNetDriver]\n"
                            "NetConnectionClassName=/Script/OnlineSubsystemUtils.IpConnection\nMaxPortCountToTry=0\n"
+```
+
+### 22/12/2026 — durcissement proposé du hook TSR
+
+Base : `render_scale.c` blob `31bb541b24c73b4b0f201462f474e2d36ec90b66`, branche `feat/render-scale`. Vérifier l'état actuel avant intégration.
+
+```diff
+--- a/runtime/core/boot/render_scale.c
++++ b/runtime/core/boot/render_scale.c
+@@ -21,6 +21,7 @@
+ 
+ #include "cfg.h"
+ #include "host.h"
++#include "platform/platform.h"
+ 
+ #define PRINTF_FN 0x7000066280ull   // main+0x66280: FString::Printf, result in *x8, format x0, value d0
+ #define LOG_CALLS 16
+@@ -42,8 +43,9 @@
+ static int wanted(void) {
+     const char *v = cfg_value("ORBITALS_RENDER_SCALE");
+     if (!v || !strcmp(v, "stock")) return 0;
+-    int p = atoi(v);
+-    return p >= 25 && p <= 100 ? p : 0;
++    char *end;
++    long p = strtol(v, &end, 10);
++    return end != v && !*end && p >= 25 && p <= 100 ? (int)p : 0;
+ }
+ 
+ void render_scale_percent(Cpu *c) {
+@@ -53,13 +55,20 @@
+     int pct = wanted();
+     if (n <= LOG_CALLS) {
+         // this (x20) is the setting: its table of percentages per level, to name the level the game applied
+-        uint64_t self = c->x[20], table = self ? LD64(self + 8) : 0;
+-        int32_t count = self ? (int32_t)LD32(self + 0x10) : 0;
++        uint64_t self = c->x[20], table = 0;
++        int32_t count = 0;
++        if (!self || self > UINT64_MAX - 0x14 ||
++            !plat_mem_read(self + 8, &table, sizeof table) ||
++            !plat_mem_read(self + 0x10, &count, sizeof count))
++            table = 0, count = 0;
+         char list[128] = "";
+         int level = -1;
+         size_t k = 0;
+         for (int32_t i = 0; table && i < count && i < 8; i++) {
+-            uint32_t bits = LD32(table + 4 * (uint64_t)i);
++            uint32_t bits;
++            uint64_t offset = 4 * (uint64_t)i;
++            if (table > UINT64_MAX - offset - sizeof bits ||
++                !plat_mem_read(table + offset, &bits, sizeof bits)) break;
+             float f;
+             memcpy(&f, &bits, sizeof f);
+             if ((double)f == game && level < 0) level = i;
+```
+
+### 22/12/2026 — candidat résolution secondaire et déduplication RomFS
+
+Base `main`, blob `runtime/sdk/fs/romfs.c` `c12264512280f53bfe1c46fcfcdcf4e5b7ccde93`. Prototype testé hors jeu ; vérifier la branche avant application. Le réglage est lu depuis l'environnement dans ce diff minimal, reprendre la ligne de menu existante de #172 à l'intégration sans garder son hook TSR.
+
+```diff
+--- a/runtime/sdk/fs/romfs.c
++++ b/runtime/sdk/fs/romfs.c
+@@ -308,6 +308,7 @@
+             free(list[kept - 1]->path);
+             free(list[kept - 1]->name);
+             free(list[kept - 1]->text);
++            list[kept - 1]->name = NULL;   // remove the losing entry after numbering
+             list[kept - 1] = list[k];
+         } else {
+             list[kept++] = list[k];
+@@ -321,6 +322,10 @@
+         added[k] = list[k]->name;
+     }
+     free(list);
++    size_t live = 0;
++    for (size_t k = 0; k < noverlay; k++)
++        if (overlays[k].name) overlays[live++] = overlays[k];
++    noverlay = live;
+     rt_log("RomFS overlay: %zu files added to the RomFS", nadded);
+ }
+ 
+@@ -411,6 +416,110 @@
+     rt_log("lan: RomFS session overlay ready for %s", name);
+ }
+ 
++/* Experimental pure INI overlay; no actual Unreal code included.
++   Caller skips this helper when scale==0 (stock). */
++static unsigned scale_ascii_lower(unsigned c){return c>='A'&&c<='Z'?c+('a'-'A'):c;}
++static int scale_eq(const char *p,size_t n,const char *q){
++    if(n!=strlen(q))return 0;
++    for(size_t i=0;i<n;i++)if(scale_ascii_lower((unsigned char)p[i])!=scale_ascii_lower((unsigned char)q[i]))return 0;
++    return 1;
++}
++static void scale_trim(const char **p,size_t *n){
++    while(*n&&(**p==' '||**p=='\t'))++*p,--*n;
++    while(*n&&((*p)[*n-1]==' '||(*p)[*n-1]=='\t'||(*p)[*n-1]=='\r'||(*p)[*n-1]=='\n'))--*n;
++}
++static int scale_section(const char *p,size_t n){
++    scale_trim(&p,&n);if(!n||p[0]!='[')return -1;
++    const char *q=memchr(p,']',n);if(!q)return -1;
++    if(scale_eq(p+1,(size_t)(q-p-1),"SystemSettings"))return 1;
++    if(scale_eq(p+1,(size_t)(q-p-1),"ConsoleVariables"))return 2;
++    return 0;
++}
++static int scale_target(const char *p,size_t n){
++    const char *q=memchr(p,'=',n);if(!q)return 0;size_t len=(size_t)(q-p);scale_trim(&p,&len);
++    return scale_eq(p,len,"r.SecondaryScreenPercentage.GameViewport");
++}
++static char *render_scale_ini(const uint8_t *input,size_t size,int scale){
++    if(!input&&size)return NULL;
++    if(scale!=0&&scale!=50&&scale!=67&&scale!=75&&scale!=100)return NULL;
++    if(size>65536||(size&&memchr(input,0,size)))return NULL;
++    const char *text=input?(const char*)input:"";
++    char *out=malloc(size+160);if(!out)return NULL;
++    if(scale==0){memcpy(out,text,size);out[size]=0;return out;}
++    size_t bom=size>=3&&!memcmp(text,"\xef\xbb\xbf",3)?3:0;
++    size_t last=SIZE_MAX;
++    for(size_t i=bom;i<size;){
++        size_t end=i;while(end<size&&text[end]!='\n')end++;if(end<size)end++;
++        if(scale_section(text+i,end-i)==1)last=end;
++        i=end;
++    }
++    const char *nl="\n";
++    for(size_t i=bom;i+1<size;i++)if(text[i]=='\r'&&text[i+1]=='\n'){nl="\r\n";break;}
++    const char *pct=scale==67?"66.6667":scale==50?"50":scale==75?"75":"100";
++    char settings[112];int k=snprintf(settings,sizeof settings,"r.SecondaryScreenPercentage.GameViewport=%s%s",pct,nl);
++    if(k<0||(size_t)k>=sizeof settings){free(out);return NULL;}
++    size_t used=bom;memcpy(out,text,bom);
++    int sec=0;
++    for(size_t i=bom;i<size;){
++        size_t end=i;while(end<size&&text[end]!='\n')end++;if(end<size)end++;
++        int next=scale_section(text+i,end-i);
++        if(next>=0)sec=next;
++        if(next>=0||!((sec==1||sec==2)&&scale_target(text+i,end-i))){
++            memcpy(out+used,text+i,end-i);used+=end-i;
++        }
++        if(end==last){
++            if(used&&out[used-1]!='\n'){size_t len=strlen(nl);memcpy(out+used,nl,len);used+=len;}
++            memcpy(out+used,settings,(size_t)k);used+=(size_t)k;
++        }
++        i=end;
++    }
++    if(last==SIZE_MAX){
++        if(used>bom&&out[used-1]!='\n'){size_t len=strlen(nl);memcpy(out+used,nl,len);used+=len;}
++        int n=snprintf(out+used,size+160-used,"[SystemSettings]%s%s",nl,settings);
++        if(n<0||(size_t)n>=size+160-used){free(out);return NULL;}used+=(size_t)n;
++    }
++    out[used]=0;return out;
++}
++
++
++
++// Secondary percentage is the verified direction in Liftoff's GRAPHICS_SETTINGS.md (same game).
++// Keep the primary and dynamic resolution CVars at the game's values. Stock has no overlay.
++static void render_scale_init(void) {
++    const char *v = cfg_get("ORBITALS_RENDER_SCALE");
++    int scale = !v ? 0 : !strcmp(v, "50") ? 50 : !strcmp(v, "67") ? 67 :
++                !strcmp(v, "75") ? 75 : !strcmp(v, "100") ? 100 : 0;
++    if (!scale) return;
++    const char *name = OV_LAN_ENGINE;
++    uint64_t size = 0, index = lower(name);
++    if (index >= file_count || strcmp(entry_name(entry(index)), name)) index = ADDED;
++    int prior = 0;
++    for (size_t k = 0; k < noverlay; k++)
++        if (!strcmp(overlays[k].name, name)) prior = 1;
++    uint8_t *old = romfs_read_top(name, &size);
++    if (size > 64 * 1024 || (!old && (index != ADDED || prior))) {
++        free(old);
++        rt_log("render scale: cannot read a small Engine.ini; keeping stock");
++        return;
++    }
++    char *text = render_scale_ini(old, (size_t)size, scale);
++    free(old);
++    if (!text) {
++        rt_log("render scale: invalid Engine.ini; keeping stock");
++        return;
++    }
++    char *label = strdup("render scale"), *relative = strdup(name);
++    need(label && relative, "render scale path");
++    if (noverlay == overlay_cap) {
++        overlay_cap = overlay_cap ? overlay_cap * 2 : 16;
++        overlays = realloc(overlays, overlay_cap * sizeof *overlays);
++        need(overlays != NULL, "overlay table");
++    }
++    overlays[noverlay++] = (Overlay){.index=index, .size=strlen(text), .path=label, .name=relative,
++                                    .ord=++load_seq, .text=text};
++    rt_log("render scale: secondary screen percentage %s%% in %s", scale==67?"66.6667":v,name);
++}
++
+ static void overlay_init(void) {
+     skip_logos_init();
+     // ORBITALS_ROMFS_PATCHES (an overlay directory given by hand) goes first
+@@ -435,6 +544,7 @@
+         lan_overlay(OV_LAN_COMMAND);
+         lan_overlay(OV_LAN_ENGINE);
+     }
++    render_scale_init();
+     added_init();
+     if (noverlay) qsort(overlays, noverlay, sizeof *overlays, overlay_order);
+     // two dirs replacing one file: the later dir wins (MODS order); the loser's strings are freed
+```
+
+### 22/12/2026 — garde de lecture pour le code secondaire intégré
+
+Sur `ea08336`, blob `d7effe4f3dd9e46f8f5c016cd7b857f138e81ce2`. Le patch ci-dessous couvre seulement les échecs de lecture de la config existante.
+
+```diff
+--- a/runtime/sdk/fs/romfs.c
++++ b/runtime/sdk/fs/romfs.c
+@@ -440,7 +440,14 @@
+     const char *name = OV_LAN_ENGINE;   // Orbitals/Saved/Config/Switch2/Engine.ini, the player's config layer
+     uint64_t size = 0, i = lower(name);
+     if (i >= file_count || strcmp(entry_name(entry(i)), name)) i = ADDED;
++    int prior = 0;
++    for (size_t k = 0; k < noverlay; k++)
++        if (!strcmp(overlays[k].name, name)) prior = 1;
+     uint8_t *old = romfs_read_top(name, &size);
++    if (!old && (i != ADDED || prior)) {
++        rt_log("render scale: cannot read existing %s; the game's own resolution", name);
++        return;
++    }
+     size_t n = old ? (size_t)size : 0;
+     if (n > 64 * 1024 || (old && memchr(old, 0, n))) {
+         free(old);
+```
+
+### 22/12/2026 — prototype diagnostic et import sélectif (chapitre 6)
+
+Patch local sur main, non intégré. Vérifier les blobs et lancer la compilation complète Windows avant de proposer un exécutable. Le filtre reste désactivé sans option explicite.
+
+```diff
+--- a/runtime/gfx/vk/mem/vk_mem_mirror.c
++++ b/runtime/gfx/vk/mem/vk_mem_mirror.c
+@@ -1,6 +1,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <errno.h>
+ 
+ #include "cfg.h"
+ #include "gfx.h"
+@@ -147,6 +148,37 @@
+     plat_add64(&m_refused_bytes[why], (int64_t)n);
+ }
+ 
++// Experimental selective import: choose a whole pool class before its first mirror use.
++// No migration of a live mirror, no change to the write-back ordering of any other pool.
++static int mirror_keep_import(uint32_t flags, uint64_t size) {
++    static int checked, enabled;
++    static uint32_t wanted_flags;
++    static uint64_t wanted_size;
++    if (!checked) {
++        checked = 1;   // mirror_create runs under use_lock
++        const char *s = cfg_get("ORBITALS_MIRROR_IMPORT_CLASS");
++        if (s && *s >= '0' && *s <= '9') {
++            char *end;
++            errno = 0;
++            unsigned long long f = strtoull(s, &end, 0);
++            if (!errno && end != s && *end == ':' && f <= UINT32_MAX &&
++                end[1] >= '0' && end[1] <= '9') {
++                const char *start = end + 1;
++                errno = 0;
++                unsigned long long n = strtoull(start, &end, 0);
++                if (!errno && end != start && !*end && n && n <= RT_ADDRESS_LIMIT) {
++                    wanted_flags = (uint32_t)f;
++                    wanted_size = (uint64_t)n;
++                    enabled = 1;
++                }
++            }
++        }
++        if (s && *s && !enabled)
++            rt_log("mem: invalid ORBITALS_MIRROR_IMPORT_CLASS; expected flags:size; keeping the default");
++    }
++    return enabled && flags == wanted_flags && size == wanted_size;
++}
++
+ // Replay thread: the pool's mirror on its first buffer use.
+ static void mirror_create(PoolRec *r) {
+     VkCtx *c = vk_ctx();
+@@ -154,6 +186,11 @@
+     r->mstate = MS_REFUSED;
+     __atomic_add_fetch(&mirror_gen, 1, __ATOMIC_RELEASE);
+     if (r->kind != POOL_IMPORT || !r->buf || !n) return;
++    if (mirror_keep_import(r->flags, r->size)) {
++        rt_log("wbimport: pool %#llx flags %#x size %llu stays imported", (unsigned long long)r->lo,
++               r->flags, (unsigned long long)r->size);
++        return;   // already MS_REFUSED; buffer choice never changes again for this pool
++    }
+     plat_mutex_lock_shared(&pool_lock);
+     int i = pidx_upper(&pool_index, r->lo) - 1;
+     while (i >= 0 && pool_index.e[i].buf != r) i--;
+@@ -388,6 +425,8 @@
+     uint32_t since = r->mgen;
+     uint64_t fence = vk_exec_recording_fence();
+     int wait = wb_mirror_wait();
++    int trace = vk_mem_wb_pool_trace();
++    uint64_t pool_need = 0;
+     if (__atomic_load_n(&nmdef, __ATOMIC_RELAXED)) {   // pages held back whose write-back has run since
+         uint64_t done = vk_sync_fence_done();
+         plat_mutex_lock(&mdef_lock);
+@@ -436,7 +475,10 @@
+                     if (nrpg == crpg) vk_mem_grow((void **)&rpg, &crpg, sizeof *rpg);
+                     rpg[nrpg++] = (RacePage){r, x - lo, race_hash((const void *)(uintptr_t)x)};
+                 }
+-                if (wait) vk_mem_wb_mirror_upload(x, 1ull << GEN_PAGE_SHIFT, fence);   // the part waits for it
++                if (wait) {
++                    uint64_t need = vk_mem_wb_mirror_upload(x, 1ull << GEN_PAGE_SHIFT, fence);
++                    if (trace && need > pool_need) pool_need = need;
++                }
+                 if (reup_diag > 0)
+                     for (int i = 0; i < nwbprev; i++)
+                         if (wbprev[i].r == r && wbprev[i].off < x - lo + (1ull << GEN_PAGE_SHIFT) &&
+@@ -456,8 +498,15 @@
+         plat_mutex_unlock(&flush_lock);
+         a = a > lo ? a & ~0xfffull : lo;
+         b = b < hi ? (b + 0xfff) & ~0xfffull : hi;
+-        if (a < b) range_add(&pend, &npend, &cpend, r, a - lo, b - a), vk_mem_wb_mirror_upload(a, b - a, vk_exec_recording_fence());
+-    }
++        if (a < b) {
++            range_add(&pend, &npend, &cpend, r, a - lo, b - a);
++            uint64_t need = vk_mem_wb_mirror_upload(a, b - a, fence);
++            if (trace && need > pool_need) pool_need = need;
++        }
++    }
++    if (pool_need)
++        rt_log("wbpool: fence %llu need %llu pool %#llx flags %#x size %llu", (unsigned long long)fence,
++               (unsigned long long)pool_need, (unsigned long long)r->lo, r->flags, (unsigned long long)r->size);
+     mrep.syncs++;
+     mrep.sync_t += qpc() - t0;
+ }
+--- a/runtime/gfx/vk/mem/vk_mem_wback.c
++++ b/runtime/gfx/vk/mem/vk_mem_wback.c
+@@ -173,8 +173,19 @@
+     return f && f < fence && f > vk_sync_fence_done() ? f : 0;
+ }
+ 
+-void vk_mem_wb_mirror_upload(uint64_t addr, uint64_t size, uint64_t fence) {
+-    if (wb_order <= 0 || !fence || !size || addr + size > RT_ADDRESS_LIMIT || !RT_KNOB_ON(wb_order)) return;
++int vk_mem_wb_pool_trace(void) {
++    static int state = -1;
++    int on = __atomic_load_n(&state, __ATOMIC_RELAXED);
++    if (on < 0) {
++        const char *e = cfg_get("ORBITALS_WB_POOL_TRACE");
++        on = e && !strcmp(e, "1");
++        __atomic_store_n(&state, on, __ATOMIC_RELAXED);
++    }
++    return on;
++}
++
++uint64_t vk_mem_wb_mirror_upload(uint64_t addr, uint64_t size, uint64_t fence) {
++    if (wb_order <= 0 || !fence || !size || addr + size > RT_ADDRESS_LIMIT || !RT_KNOB_ON(wb_order)) return 0;
+     uint64_t need = 0;
+     for (uint64_t p = addr >> 12; p <= (addr + size - 1) >> 12; p++) {
+         const uint64_t *s = mwb_slot(p, 0);
+@@ -182,6 +193,7 @@
+         if (f < fence && f > need) need = f;
+     }
+     if (need) wb_need_raise(need);   // already done: wb_wait counts it as a skip
++    return need;   // diagnostic only: same dependency as before
+ }
+ 
+ static void wb_order_note(uint64_t addr, uint64_t size, uint64_t fence) {
+@@ -196,6 +208,8 @@
+     }
+     if (!need || !RT_KNOB_ON(wb_order)) return;
+     wb_need_raise(need);
++    if (vk_mem_wb_pool_trace())
++        rt_log("wbshadow: fence %llu need %llu", (unsigned long long)fence, (unsigned long long)need);
+ }
+ 
+ // The last GPU write noted at each 64-byte line (lossy, direct-mapped by its start): which submission wrote a range
+--- a/runtime/gfx/vk/device/vk_sync.c
++++ b/runtime/gfx/vk/device/vk_sync.c
+@@ -89,19 +89,32 @@
+ 
+ static void wb_wait(uint64_t fence) {   // sub_lock held, before the queue lock
+     uint64_t need = vk_mem_wb_need_take(fence);
+-    if (!need) return;
+-    if (need <= vk_sync_fence_done()) {
++    int trace = vk_mem_wb_pool_trace();
++    if (!need) {
++        if (trace) rt_log("wbpart: fence %llu need 0 done %llu wait_ns 0 ok 1",
++                          (unsigned long long)fence, (unsigned long long)vk_sync_fence_done());
++        return;
++    }
++    uint64_t before = vk_sync_fence_done();
++    if (need <= before) {
+         wb_skips++;
++        if (trace) rt_log("wbpart: fence %llu need %llu done %llu wait_ns 0 ok 1",
++                          (unsigned long long)fence, (unsigned long long)need, (unsigned long long)before);
+         return;
+     }
+     uint64_t t0 = kern_now_ns();
+     // Submitted already (values reach the queue in order); the cap is against a lock the completion thread's write-backs
+     // would need being held here.
+-    if (!vk_sync_fence_wait(need, 500000000ull))
++    int ok = vk_sync_fence_wait(need, 500000000ull);
++    if (!ok)
+         rt_log("vk: ORBITALS_WB_ORDER: the write-back of %llu did not come in 500 ms; part of %llu sent without it",
+                (unsigned long long)need, (unsigned long long)fence);
+-    wb_ns += kern_now_ns() - t0;
++    uint64_t elapsed = kern_now_ns() - t0;
++    wb_ns += elapsed;
+     wb_waits++;
++    if (trace) rt_log("wbpart: fence %llu need %llu done %llu wait_ns %llu ok %d",
++                      (unsigned long long)fence, (unsigned long long)need, (unsigned long long)before,
++                      (unsigned long long)elapsed, ok);
+ }
+ 
+ // Shared with the completion thread (st_lock).
+--- a/runtime/gfx/vk/device/vk.h
++++ b/runtime/gfx/vk/device/vk.h
+@@ -569,7 +569,8 @@
+ uint64_t vk_sync_fence_queued(void);       // newest value with a part on the GPU queue
+ uint64_t vk_mem_wb_need_take(uint64_t fence);   // ORBITALS_WB_ORDER: the earlier value whose write-back the part waits for
+ void vk_mem_wb_mirror_mark(uint64_t addr, uint64_t size, uint64_t fence);   // ORBITALS_WB_ORDER, mirror: a merged write-back to come
+-void vk_mem_wb_mirror_upload(uint64_t addr, uint64_t size, uint64_t fence);   // a sync uploads them: the part waits
++uint64_t vk_mem_wb_mirror_upload(uint64_t addr, uint64_t size, uint64_t fence);   // a sync uploads them: the part waits; returns dependency
++int vk_mem_wb_pool_trace(void);   // optional per-pool write-back dependency census
+ uint64_t vk_mem_wb_mirror_pending(uint64_t addr, uint64_t fence);   // that page's write-back still to run, else 0
+ // vk_timeline.c (ORBITALS_TRACE_TL=1, a measurement): each frame's submissions on one clock, a line every 600 frames.
+ int vk_tl_on(void);
 ```
 
 ## Repères historiques vérifiables

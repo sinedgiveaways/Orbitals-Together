@@ -357,28 +357,6 @@ msgctxt "UI_MENU_GAME_LANG_AUTO"
 msgid "Automatic"
 msgstr "Automatica"
 
-msgctxt "UI_MENU_OPERATION_MODE"
-msgid "Console mode"
-msgstr "Modalità console"
-
-msgctxt "UI_MENU_OPERATION_MODE_DESC"
-msgid ""
-"Whether the game thinks it runs docked or handheld. Docked, it draws the scene smaller and "
-"enlarges it with its own scaler; handheld, at the full internal resolution with smaller shadows: "
-"sharper, but more work for the graphics card."
-msgstr ""
-"Se il gioco crede di essere in modalità TV o portatile. In TV disegna la scena più piccola e la "
-"ingrandisce con il suo scaler; in portatile, alla piena risoluzione interna con ombre più "
-"piccole: più nitido, ma più lavoro per la scheda grafica."
-
-msgctxt "UI_MENU_MODE_DOCKED"
-msgid "Docked"
-msgstr "TV"
-
-msgctxt "UI_MENU_MODE_HANDHELD"
-msgid "Handheld"
-msgstr "Portatile"
-
 msgctxt "UI_MENU_LAN"
 msgid "LAN play"
 msgstr "Gioco in LAN"
@@ -2190,6 +2168,16 @@ msgctxt "UI_MENU_STREAM_FAILED"
 msgid "failed (see the log)"
 msgstr "non riuscito (vedi il log)"
 
+msgctxt "UI_MENU_STREAM_COPY_LINK"
+msgid "Copy the link"
+msgstr ""
+
+msgctxt "UI_MENU_STREAM_COPY_LINK_DESC"
+msgid ""
+"Copies the browser link to the clipboard again, to send it to your friend. The link is shown here "
+"while the stream is on."
+msgstr ""
+
 msgctxt "UI_MENU_STREAM_QUALITY"
 msgid "Browser stream quality"
 msgstr "Qualità della condivisione nel browser"
@@ -2203,6 +2191,21 @@ msgstr ""
 "L'immagine che riceve il browser: 480p (1,5 Mb/s) per una connessione lenta, 720p (4,5 Mb/s) o "
 "1080p (8 Mb/s), che impegna di più il processore di questo PC. La velocità segue poi la "
 "connessione. Si applica subito."
+
+msgctxt "UI_MENU_RENDER_SCALE"
+msgid "3D resolution"
+msgstr ""
+
+msgctxt "UI_MENU_RENDER_SCALE_DESC"
+msgid ""
+"The resolution the game renders its 3D at, in percent of the picture; the HUD stays sharp. Lower "
+"is lighter for the graphics card, blurrier. Stock leaves the game's own setting. Applies at the "
+"next start."
+msgstr ""
+
+msgctxt "UI_MENU_RENDER_SCALE_STOCK"
+msgid "Stock"
+msgstr ""
 
 #. printf format: keep every %... conversion, in the same order.
 msgctxt "UI_MENU_RPT_CHOICE"

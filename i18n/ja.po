@@ -343,26 +343,6 @@ msgctxt "UI_MENU_GAME_LANG_AUTO"
 msgid "Automatic"
 msgstr "自動"
 
-msgctxt "UI_MENU_OPERATION_MODE"
-msgid "Console mode"
-msgstr "本体モード"
-
-msgctxt "UI_MENU_OPERATION_MODE_DESC"
-msgid ""
-"Whether the game thinks it runs docked or handheld. Docked, it draws the scene smaller and "
-"enlarges it with its own scaler; handheld, at the full internal resolution with smaller shadows: "
-"sharper, but more work for the graphics card."
-msgstr ""
-"ゲームがTVモードで動いていると思うか、携帯モードかを決めます。TVモードでは場面を小さく描いて独自のスケーラーで拡大し、携帯モードでは内部解像度いっぱいで影を小さくします。より鮮明ですが、グラフィックカードの負荷は増えます。"
-
-msgctxt "UI_MENU_MODE_DOCKED"
-msgid "Docked"
-msgstr "TVモード"
-
-msgctxt "UI_MENU_MODE_HANDHELD"
-msgid "Handheld"
-msgstr "携帯モード"
-
 msgctxt "UI_MENU_LAN"
 msgid "LAN play"
 msgstr "LANプレイ"
@@ -2099,6 +2079,16 @@ msgctxt "UI_MENU_STREAM_FAILED"
 msgid "failed (see the log)"
 msgstr "失敗（ログを参照）"
 
+msgctxt "UI_MENU_STREAM_COPY_LINK"
+msgid "Copy the link"
+msgstr ""
+
+msgctxt "UI_MENU_STREAM_COPY_LINK_DESC"
+msgid ""
+"Copies the browser link to the clipboard again, to send it to your friend. The link is shown here "
+"while the stream is on."
+msgstr ""
+
 msgctxt "UI_MENU_STREAM_QUALITY"
 msgid "Browser stream quality"
 msgstr "ブラウザー配信の画質"
@@ -2111,6 +2101,21 @@ msgid ""
 msgstr ""
 "ブラウザーに送る映像：回線が遅い場合は480p（1.5 Mb/s）、720p（4.5 Mb/s）、またはこのPCのプロセッサーへの負荷が大きい1080p（8 "
 "Mb/s）。その後、ビットレートは回線に合わせて変わります。すぐに反映されます。"
+
+msgctxt "UI_MENU_RENDER_SCALE"
+msgid "3D resolution"
+msgstr ""
+
+msgctxt "UI_MENU_RENDER_SCALE_DESC"
+msgid ""
+"The resolution the game renders its 3D at, in percent of the picture; the HUD stays sharp. Lower "
+"is lighter for the graphics card, blurrier. Stock leaves the game's own setting. Applies at the "
+"next start."
+msgstr ""
+
+msgctxt "UI_MENU_RENDER_SCALE_STOCK"
+msgid "Stock"
+msgstr ""
 
 #. printf format: keep every %... conversion, in the same order.
 msgctxt "UI_MENU_RPT_CHOICE"

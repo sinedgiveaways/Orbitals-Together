@@ -339,25 +339,6 @@ msgctxt "UI_MENU_GAME_LANG_AUTO"
 msgid "Automatic"
 msgstr "自动"
 
-msgctxt "UI_MENU_OPERATION_MODE"
-msgid "Console mode"
-msgstr "主机模式"
-
-msgctxt "UI_MENU_OPERATION_MODE_DESC"
-msgid ""
-"Whether the game thinks it runs docked or handheld. Docked, it draws the scene smaller and "
-"enlarges it with its own scaler; handheld, at the full internal resolution with smaller shadows: "
-"sharper, but more work for the graphics card."
-msgstr "让游戏认为自己处于底座模式还是掌机模式。底座模式下，它会以较小尺寸绘制画面，再用自带的缩放器放大；掌机模式下则以完整内部分辨率绘制，但阴影更小：更清晰，但显卡负担更大。"
-
-msgctxt "UI_MENU_MODE_DOCKED"
-msgid "Docked"
-msgstr "底座模式"
-
-msgctxt "UI_MENU_MODE_HANDHELD"
-msgid "Handheld"
-msgstr "掌机模式"
-
 msgctxt "UI_MENU_LAN"
 msgid "LAN play"
 msgstr "局域网游戏"
@@ -2088,6 +2069,16 @@ msgctxt "UI_MENU_STREAM_FAILED"
 msgid "failed (see the log)"
 msgstr "失败（见日志）"
 
+msgctxt "UI_MENU_STREAM_COPY_LINK"
+msgid "Copy the link"
+msgstr ""
+
+msgctxt "UI_MENU_STREAM_COPY_LINK_DESC"
+msgid ""
+"Copies the browser link to the clipboard again, to send it to your friend. The link is shown here "
+"while the stream is on."
+msgstr ""
+
 msgctxt "UI_MENU_STREAM_QUALITY"
 msgid "Browser stream quality"
 msgstr "浏览器串流画质"
@@ -2099,6 +2090,21 @@ msgid ""
 "once."
 msgstr ""
 "浏览器收到的画面：网速较慢时选 480p（1.5 Mb/s），或 720p（4.5 Mb/s），或 1080p（8 Mb/s，会占用这台电脑更多的处理器）。之后码率会随网络调整。立即生效。"
+
+msgctxt "UI_MENU_RENDER_SCALE"
+msgid "3D resolution"
+msgstr ""
+
+msgctxt "UI_MENU_RENDER_SCALE_DESC"
+msgid ""
+"The resolution the game renders its 3D at, in percent of the picture; the HUD stays sharp. Lower "
+"is lighter for the graphics card, blurrier. Stock leaves the game's own setting. Applies at the "
+"next start."
+msgstr ""
+
+msgctxt "UI_MENU_RENDER_SCALE_STOCK"
+msgid "Stock"
+msgstr ""
 
 #. printf format: keep every %... conversion, in the same order.
 msgctxt "UI_MENU_RPT_CHOICE"

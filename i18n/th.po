@@ -353,27 +353,6 @@ msgctxt "UI_MENU_GAME_LANG_AUTO"
 msgid "Automatic"
 msgstr "อัตโนมัติ"
 
-msgctxt "UI_MENU_OPERATION_MODE"
-msgid "Console mode"
-msgstr "โหมดคอนโซล"
-
-msgctxt "UI_MENU_OPERATION_MODE_DESC"
-msgid ""
-"Whether the game thinks it runs docked or handheld. Docked, it draws the scene smaller and "
-"enlarges it with its own scaler; handheld, at the full internal resolution with smaller shadows: "
-"sharper, but more work for the graphics card."
-msgstr ""
-"ให้เกมคิดว่าตัวเองเสียบแท่นหรือเล่นพกพา เมื่อเสียบแท่นจะวาดฉากให้เล็กลงแล้วขยายด้วยตัวขยายของเกม "
-"เมื่อพกพาจะวาดที่ความละเอียดภายในเต็มพร้อมเงาที่เล็กกว่า: คมกว่า แต่การ์ดจอทำงานหนักกว่า"
-
-msgctxt "UI_MENU_MODE_DOCKED"
-msgid "Docked"
-msgstr "เสียบแท่น"
-
-msgctxt "UI_MENU_MODE_HANDHELD"
-msgid "Handheld"
-msgstr "พกพา"
-
 msgctxt "UI_MENU_LAN"
 msgid "LAN play"
 msgstr "เล่นผ่าน LAN"
@@ -2148,6 +2127,16 @@ msgctxt "UI_MENU_STREAM_FAILED"
 msgid "failed (see the log)"
 msgstr "ล้มเหลว (ดูบันทึก)"
 
+msgctxt "UI_MENU_STREAM_COPY_LINK"
+msgid "Copy the link"
+msgstr ""
+
+msgctxt "UI_MENU_STREAM_COPY_LINK_DESC"
+msgid ""
+"Copies the browser link to the clipboard again, to send it to your friend. The link is shown here "
+"while the stream is on."
+msgstr ""
+
 msgctxt "UI_MENU_STREAM_QUALITY"
 msgid "Browser stream quality"
 msgstr "คุณภาพการสตรีมไปยังเบราว์เซอร์"
@@ -2160,6 +2149,21 @@ msgid ""
 msgstr ""
 "ภาพที่เบราว์เซอร์ได้รับ: 480p (1.5 Mb/s) สำหรับการเชื่อมต่อช้า, 720p (4.5 Mb/s) หรือ 1080p (8 "
 "Mb/s) ซึ่งใช้หน่วยประมวลผลของพีซีเครื่องนี้มากขึ้น จากนั้นอัตราบิตจะปรับตามการเชื่อมต่อ มีผลทันที"
+
+msgctxt "UI_MENU_RENDER_SCALE"
+msgid "3D resolution"
+msgstr ""
+
+msgctxt "UI_MENU_RENDER_SCALE_DESC"
+msgid ""
+"The resolution the game renders its 3D at, in percent of the picture; the HUD stays sharp. Lower "
+"is lighter for the graphics card, blurrier. Stock leaves the game's own setting. Applies at the "
+"next start."
+msgstr ""
+
+msgctxt "UI_MENU_RENDER_SCALE_STOCK"
+msgid "Stock"
+msgstr ""
 
 #. printf format: keep every %... conversion, in the same order.
 msgctxt "UI_MENU_RPT_CHOICE"

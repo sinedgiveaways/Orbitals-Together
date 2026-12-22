@@ -10,7 +10,7 @@ Orbitals Together is a static recompilation of Orbitals Deluxe Edition (Nintendo
 code is recompiled for the PC from **your own copy of the game**, and it renders through Vulkan. There is no emulator
 and no game file in this repository.
 
-- Current version: **0.7.0**
+- Current version: **0.7.1**
 - Supported game: **Orbitals Deluxe Edition 1.0.5**
 - System: Windows 10 or 11, 64-bit
 
@@ -27,9 +27,10 @@ make it better (see part 8). Development, test builds and bug reports happen her
 4. [Play two players locally](#4-play-two-players-locally)
 5. [Local play with a remote friend: Steam Remote Play Together](#5-local-play-with-a-remote-friend-steam-remote-play-together)
 6. [Online play in a browser](#6-online-play-in-a-browser)
-7. [If something goes wrong](#7-if-something-goes-wrong)
-8. [Fork and improve the project](#8-fork-and-improve-the-project)
-9. [Patch notes](#9-patch-notes)
+7. [Graphics settings](#7-graphics-settings)
+8. [If something goes wrong](#8-if-something-goes-wrong)
+9. [Fork and improve the project](#9-fork-and-improve-the-project)
+10. [Patch notes](#10-patch-notes)
 
 ---
 
@@ -51,7 +52,7 @@ make it better (see part 8). Development, test builds and bug reports happen her
 ## 2. Download the build
 
 1. Open the releases page: **[Releases](https://github.com/sinedgiveaways/Orbitals-Together/releases/latest)**.
-2. Download **`orbitals-together-0.7.0-windows-x64.zip`**.
+2. Download **`orbitals-together-0.7.1-windows-x64.zip`**.
 3. Unzip it, for example into `C:\Users\<you>\Downloads\`. The zip creates an **`orbitals-together`** folder, which
    becomes the game folder. Avoid `C:\Program Files`: the program writes its files into its own folder.
 
@@ -175,7 +176,36 @@ no Steam, no port to open.
 - Your friend's gamepad follows your F1 > Controls > **Button layout**: in Automatic, an Xbox or PlayStation pad goes
   by its labels. For Xbox button icons on both halves of the screen, set F1 > Controls > **Button icons** to Xbox.
 
-## 7. If something goes wrong
+## 7. Graphics settings
+
+Open the menu with **F1**. Every setting starts at what the console does; the lighter ones are for weaker PCs.
+"At once" settings apply while you play, the others at the next game start.
+
+**Screen tab**
+
+| Setting | Choices (default first) | What it does |
+|---|---|---|
+| Fullscreen | Off, On | The game fills the screen; F11 toggles it. At once. |
+| Window size | 1920x1080, … | The window's size when not fullscreen. At once. |
+| Ultrawide FOV | Off, On | Keeps the game's vertical field of view, so a window wider than 16:9 shows more on the sides. The wider picture applies at the next start. |
+| Presentation | Mailbox, VSync, Immediate | How finished frames reach the screen. At once. |
+| Graphics card | automatic (the first dedicated card), … | The card that draws the game, when the PC has several. Next start. |
+| Performance overlay | Off, FPS, Full | Frame rate in the top right corner; Full adds frame times, CPU, GPU and memory load and temperatures. F10 cycles the modes. At once. |
+| Frame generation | Off, Automatic, 2x, 3x, 4x | Frames made between the game's own: 2x turns 30 fps into 60. Adds up to one frame of delay, and fast motion can smear. Not on the console. At once. |
+| Picture shape | Keep (bars), Stretch | When the window's shape differs from the game's 16:9: black bars, or stretched. At once. |
+| HDR | Automatic, Off | The game's own HDR picture when Windows is in HDR (Settings > Display > Use HDR). At once. |
+
+**Graphics tab**
+
+| Setting | Choices (default first) | What it does |
+|---|---|---|
+| Scaling to the window | AMD FSR 1 | How the picture is enlarged when the window is bigger than the game's picture. At once. |
+| FSR sharpness | 80 % (0 to 100) | Sharpening after FSR; 0 turns it off. At once. |
+| Quality | Console, High, Very high | Sets texture filtering at once: High 8x, Very high 16x. |
+| Texture filtering | Game, 2x, 4x, 8x, 16x | Sharpness of textures seen far away or at a low angle. Game uses what each texture asks for. Small effect on the frame rate. Next start. |
+| 3D resolution | Stock, 100 %, 75 %, 67 %, 50 % | The share of each view the game renders its 3D at, then scales up; the HUD stays sharp. At 50 % a split-screen view renders at 480x540 instead of 960x1080. Lighter for the graphics card, blurrier; it does not help a PC held back by its processor. Next start. |
+
+## 8. If something goes wrong
 
 Open an [issue](https://github.com/sinedgiveaways/Orbitals-Together/issues) and attach the logs from the game folder:
 
@@ -191,7 +221,7 @@ Say what you were doing, and add a screenshot or a video if you can.
 For a bug that comes and goes, turn on F1 > Advanced > Diagnostics > **Diagnostic mode** and restart: press **F9** when
 the bug is on screen, and the diagnostic zip takes that capture too ([docs/diagnostic-mode.md](docs/diagnostic-mode.md)).
 
-## 8. Fork and improve the project
+## 9. Fork and improve the project
 
 Anyone can **fork** this repository (the **Fork** button at the top of the page), change the code and publish their
 own version, under the terms of the GPL-3.0.
@@ -207,7 +237,7 @@ own version, under the terms of the GPL-3.0.
   compiles `orbitals-together.exe` (cross-compiled from Linux with llvm-mingw) and gives the full package as an
   artifact. Locally, on Linux: `uv run tools/build/windeps.py`, then
   `uv run tools/build/build.py --target windows --dist --runtime-only`, `uv run tools/build/dist.py --target windows`
-  and `uv run tools/build/release.py --target windows --version 0.7.0`.
+  and `uv run tools/build/release.py --target windows --version 0.7.1`.
 - **Before changing anything**, read [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md): no emulation (no
   CPU interpreter, no GPU emulation), **no game file in git**, GPL-3.0-compatible licenses only, the console's
   behaviour by default. [DEVELOPMENT.md](DEVELOPMENT.md) describes how the code is organized and
@@ -222,11 +252,13 @@ own version, under the terms of the GPL-3.0.
 
 ---
 
-## 9. Patch notes
+## 10. Patch notes
 
 What each version added or fixed, newest first. The full notes, with what was tested and the known issues, are in
 [CHANGELOG.md](CHANGELOG.md).
 
+- **0.7.1** (22/12/2026): a **3D resolution** setting for weaker graphics cards, LAN games found on their own,
+  and a browser stream that follows the connection better (480p to 1080p quality).
 - **0.7.0** (22/12/2026): **LAN co-op** between two Windows PCs on the same network, from the start screen. The
   browser player gets ZL/ZR and a camera stick on touch screens, and ZL/ZR on more gamepads.
 - **0.6.20** (16/12/2026): fix for the streaks, red and orange screens and dark patches that came and went (chapters 2,
