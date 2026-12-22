@@ -362,6 +362,12 @@ sur la branche voulue et lui donner cette consigne :
   SPS) avant la première image ; bit 1 du type 1 = H.264 ; le panneau Stats affiche le codec. `adapt_rate` rend le
   débit voulu, l'appelant l'applique à l'un ou l'autre codec. `ORBITALS_STREAM_CODEC=vp8` garde VP8 (pas de ligne de
   menu). Vérifié : script de la page `node --check` ; build CI. Non testé en jeu ni sur AMD/Intel.
+  **Premier essai (22/12 ~23:30, mainteneur, diagnostic `20261222-233222`, `test-42afae4`, RTX 4080, 1080p)** : trois
+  connexions, toutes `the browser decodes H.264`, encodeur `NVIDIA H.264 Encoder MFT`, flux `avc1.42C028`
+  (baseline contraint, niveau 4.0). 29,7–30,1 images/s capturées, encodées, reçues, décodées et dessinées, 0 perdue,
+  file du décodeur 0 à 5. « encoded » 5,2–6,5 ms par image : temps écoulé sur le thread de l'encodeur (conversion NV12
+  sur le CPU + attente de la sortie du GPU), pas du calcul CPU comme les ~5,4 ms du VP8 en 1080p. Navigateurs
+  utilisés à confirmer par le mainteneur (le log ne les nomme pas).
 
 - **22/12/2026 — deux nouvelles pistes CPU, tests indépendants hors jeu (ChatGPT).** Ne pas refaire les
   mesures WB_SIMD/WB_BITS/COMP_PRIO/OQ_BATCH du 15/12, ni l'import sélectif écarté sur `test/ch6-wb-pool-trace`
