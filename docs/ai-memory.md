@@ -148,6 +148,10 @@ sur la branche voulue et lui donner cette consigne :
   date et le suivant n'aurait jamais été proposé. Corrigé : `update.py` compare `published_at`, et le workflow fait un
   commit `test-builds/latest.txt` dans `orbitals-analysis` avant chaque release (le `test-9e98d65` installé, qui
   compare encore `created_at`, voit ainsi le suivant). La release `test-780a91f` (mauvaise date) a été supprimée.
+  Premier essai de ce commit raté (`accepts 1 arg(s), received 2`, le JSON d'un 404 découpé en arguments), corrigé
+  (#166). Second build de test publié (run 50988293871) : `test-20053a2`, `created_at` 22/12 06:17, donc plus récent
+  que `test-9e98d65` (16/12) aussi pour le lanceur installé. Le mainteneur a installé `test-9e98d65` et enregistré la
+  clé : au prochain démarrage du lanceur, `test-20053a2` doit être proposé.
 - **Version publiée** : **0.7.0** (22/12, tag `v0.7.0`) : LAN Windows (#158), commandes du navigateur (#153), diagnostics
   #134 et #137 ; pas de nouveau setup (code du jeu et shaders inchangés). Avant : 0.6.20 (16/12, tag `v0.6.20`, voir plus bas). Fusionnées sur `main` depuis (18/12, non publiées) :
   #134 (diagnostic `indw:` pour #25), #137 (diagnostic des bornes de profondeur, `ORBITALS_DEPTH_BOUNDS`, défaut
