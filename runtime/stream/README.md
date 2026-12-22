@@ -20,7 +20,11 @@ How it flows:
   once per burst. When `cloudflared` prints its address, the link goes to the clipboard and a notice shows it.
 - The friend opens the link: the page connects back over a WebSocket; `input_remote_attach` gives them player 2,
   or the notice says a second controller already has it.
-- While the browser is connected, each present blits the swapchain image to 1280 x 720 and reads it back
+- While the browser is connected, each present blits the swapchain image to the profile's size (`ORBITALS_STREAM_QUALITY`: 480p, 720p,
+  1080p) and reads it back
   (`gfx_present.c`); `webplay_push_video` copies the newest one for the encoder thread (30 per second at most). The
-  game's output stream hands its float samples over (`webplay_push_audio`). VP8 at 4.5 Mb/s, Opus 20 ms frames.
+  game's output stream hands its float samples over (`webplay_push_audio`). VP8 from 1.5, 4.5 or 8 Mb/s, then down a quarter when frames are dropped or the round trip passes
+  400 ms and back up after 5 clean seconds (`adapt_rate`); Opus 20 ms frames.
+- Once a second the page sends its clock, last round trip and decoded frames (0x12); the host answers (type 5) with
+  the clock, its rate and the size: the page's Stats and F1's numbers (`webplay_stats`).
 - The address is the room's secret: anyone with it can join as player 2 while the stream runs. Stop ends it.

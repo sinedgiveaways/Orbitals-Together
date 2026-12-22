@@ -2136,6 +2136,20 @@ msgctxt "UI_MENU_STREAM_FAILED"
 msgid "failed (see the log)"
 msgstr "error (ver el registro)"
 
+msgctxt "UI_MENU_STREAM_QUALITY"
+msgid "Browser stream quality"
+msgstr "Calidad de la transmisión al navegador"
+
+msgctxt "UI_MENU_STREAM_QUALITY_DESC"
+msgid ""
+"The picture the browser gets: 480p (1.5 Mb/s) for a slow connection, 720p (4.5 Mb/s) or 1080p (8 "
+"Mb/s), which takes more of this PC's processor. The rate then follows the connection. Applies at "
+"once."
+msgstr ""
+"La imagen que recibe el navegador: 480p (1,5 Mb/s) para una conexión lenta, 720p (4,5 Mb/s) o "
+"1080p (8 Mb/s), que exige más al procesador de esta PC. Después, la tasa sigue a la conexión. Se "
+"aplica al instante."
+
 #. printf format: keep every %... conversion, in the same order.
 msgctxt "UI_MENU_RPT_CHOICE"
 msgid "Local multiplayer for %d players: %d controllers connected. How do the other players join?"

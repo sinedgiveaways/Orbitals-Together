@@ -31,6 +31,9 @@ const char *webplay_reason(void);            // why it failed (English, for the 
 // The copy is all the caller pays: the conversion and VP8 run on the stream's own thread.
 int webplay_video_wanted(int *w, int *h);
 void webplay_push_video(const uint8_t *px, int w, int h, int stride, int rgba);
+// The link to the browser as its last report gave it (round trip in ms, frames it decoded a second) and the rate the
+// encoder uses now (kb/s): 1 when a browser is connected and has reported. Any thread.
+int webplay_stats(int *rtt_ms, int *fps, int *kbps);
 // The game's output stream (audio/audren_sf.c): interleaved float samples; only 48 kHz is sent (Opus, stereo).
 int webplay_audio_wanted(void);
 void webplay_push_audio(const float *pcm, uint32_t frames, int channels, int rate);

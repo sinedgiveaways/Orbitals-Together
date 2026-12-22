@@ -57,6 +57,21 @@ sur la branche voulue et lui donner cette consigne :
   marche toujours sur l'hôte (un navigateur joueur 2, deux sessions). Le client tourne à 12-21 fps : c'est le 4790K,
   hors sujet (règle du 16/12). « Tout fonctionne » selon le mainteneur. PR #158 fusionnée.
 
+- **Qualité du partage navigateur (22/12, Kiro, PR à fusionner après test)** : branche `feat/stream-quality`, run CI
+  50971457344. F1 > Jeu > « Qualité du partage navigateur » (`ORBITALS_STREAM_QUALITY`, 480p 854x480 1,5 Mb/s, 720p
+  défaut 4,5 Mb/s, 1080p 8 Mb/s, réglage LIVE : la capture de `gfx_present.c` est refaite à la nouvelle taille après
+  un `vkDeviceWaitIdle`, l'encodeur VP8 se réinitialise). Débit adaptatif (`adapt_rate`, une fois par seconde) : -25 %
+  si au moins 2 images sautées par `ws_send` ou aller-retour > 400 ms, +10 % après 5 s propres, entre le tiers et le
+  débit du profil. Statistiques : la page envoie chaque seconde un paquet 0x12 (horloge, dernier aller-retour, images
+  décodées), l'hôte répond type 5 (horloge, débit, taille) ; bouton **Stats** de la page, chiffres à côté de Démarrer
+  dans F1. Vérifié : la page se compile, l'encart Stats dans Chromium sans interface, tests i18n (21), `cfg_rows.py`,
+  `docs/check.py`, build CI. Pas testé : un vrai partage (changement de profil en cours de partie, adaptation sur un
+  lien lent, coût de 1080p sur un 6 cœurs). Ensuite : la détection des parties LAN, sur le port **7777** (choix du
+  mainteneur) : réponse depuis le socket du jeu dans `ov_socket.c`.
+  **Testé par le mainteneur (22/12, diagnostic `20261222-054222`, `0.7.0-1-ga53f041`, i7-13700KF + RTX 4080)** :
+  « ça fonctionne ». 11 changements de profil en cours de partage (720p, 1080p, 480p), chacun réinitialise VP8 à la
+  bonne taille et au bon débit ; aucune ligne `FATAL` ; 28-30 fps côté hôte, 1080p compris. Aucune ligne
+  `stream: rate` : lien sans saturation, le débit adaptatif n'a pas été mis à l'épreuve. PR #160 fusionnée.
 - **Version publiée** : **0.7.0** (22/12, tag `v0.7.0`) : LAN Windows (#158), commandes du navigateur (#153), diagnostics
   #134 et #137 ; pas de nouveau setup (code du jeu et shaders inchangés). Avant : 0.6.20 (16/12, tag `v0.6.20`, voir plus bas). Fusionnées sur `main` depuis (18/12, non publiées) :
   #134 (diagnostic `indw:` pour #25), #137 (diagnostic des bornes de profondeur, `ORBITALS_DEPTH_BOUNDS`, défaut

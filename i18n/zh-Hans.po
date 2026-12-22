@@ -2043,6 +2043,18 @@ msgctxt "UI_MENU_STREAM_FAILED"
 msgid "failed (see the log)"
 msgstr "失败（见日志）"
 
+msgctxt "UI_MENU_STREAM_QUALITY"
+msgid "Browser stream quality"
+msgstr "浏览器串流画质"
+
+msgctxt "UI_MENU_STREAM_QUALITY_DESC"
+msgid ""
+"The picture the browser gets: 480p (1.5 Mb/s) for a slow connection, 720p (4.5 Mb/s) or 1080p (8 "
+"Mb/s), which takes more of this PC's processor. The rate then follows the connection. Applies at "
+"once."
+msgstr ""
+"浏览器收到的画面：网速较慢时选 480p（1.5 Mb/s），或 720p（4.5 Mb/s），或 1080p（8 Mb/s，会占用这台电脑更多的处理器）。之后码率会随网络调整。立即生效。"
+
 #. printf format: keep every %... conversion, in the same order.
 msgctxt "UI_MENU_RPT_CHOICE"
 msgid "Local multiplayer for %d players: %d controllers connected. How do the other players join?"

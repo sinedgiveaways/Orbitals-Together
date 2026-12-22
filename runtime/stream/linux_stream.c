@@ -30,5 +30,6 @@ void webplay_link(char *out, size_t cap) { if (cap) out[0] = 0; }
 const char *webplay_reason(void) { return kWhy; }
 int webplay_video_wanted(int *w, int *h) { (void)w, (void)h; return 0; }
 void webplay_push_video(const uint8_t *px, int w, int h, int stride, int rgba) { (void)px, (void)w, (void)h, (void)stride, (void)rgba; }
+int webplay_stats(int *rtt_ms, int *fps, int *kbps) { *rtt_ms = *fps = *kbps = 0; return 0; }
 int webplay_audio_wanted(void) { return 0; }
 void webplay_push_audio(const float *pcm, uint32_t frames, int channels, int rate) { (void)pcm, (void)frames, (void)channels, (void)rate; }

@@ -165,7 +165,9 @@ no Steam, no port to open.
 4. Start a **Local play** game for 2 players.
 
 - **One friend**: with two controllers plugged into your PC there is no free player; unplug the second one.
-- Picture 1280 x 720, up to 30 frames a second, about 4.5 Mb/s of upload from your PC.
+- Picture up to 30 frames a second. **F1 > Game > Browser stream quality**: 480p (about 1.5 Mb/s of upload from your
+  PC), 720p (4.5 Mb/s, the default) or 1080p (8 Mb/s, more work for your processor); the rate then follows the
+  connection. The page's **Stats** button shows the delay, the frames a second and the rate.
 - **The link is the key**: anyone who has it can join while the stream runs. F1 > Game > **Stop** ends it, and so
   does quitting the game.
 - Your friend's gamepad follows your F1 > Controls > **Button layout**: in Automatic, an Xbox or PlayStation pad goes

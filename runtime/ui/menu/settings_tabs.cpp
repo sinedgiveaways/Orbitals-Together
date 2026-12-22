@@ -329,8 +329,13 @@ static void rows_stream(void) {
                   : st == WEBPLAY_READY && webplay_clients() ? menu_text(UI_MENU_STREAM_PLAYING)
                   : st == WEBPLAY_READY    ? menu_text(UI_MENU_STREAM_READY)
                                           : menu_text(UI_MENU_STREAM_OFF);
-    snprintf(value, sizeof value, "%s", v);
+    int rtt, fps, kbps;   // while a browser plays: its link, in numbers that need no translation
+    if (st == WEBPLAY_READY && webplay_clients() && webplay_stats(&rtt, &fps, &kbps))
+        snprintf(value, sizeof value, "%s (%d ms, %d fps, %.1f Mb/s)", v, rtt, fps, kbps / 1000.0);
+    else snprintf(value, sizeof value, "%s", v);
     if (opt_button("##webplay_start", UI_MENU_STREAM_START, UI_MENU_STREAM_START_DESC, value)) webplay_start();
+    static const char *const q[] = {"480p", "720p", "1080p"};
+    opt_choice_list("ORBITALS_STREAM_QUALITY", UI_MENU_STREAM_QUALITY, q, q, 3, UI_MENU_STREAM_QUALITY_DESC);
     if (st == WEBPLAY_OFF) opt_disable_next(UI_MENU_STREAM_OFF);
     if (opt_button("##webplay_stop", UI_MENU_STREAM_STOP, UI_MENU_STREAM_STOP_DESC, "") && st != WEBPLAY_OFF) webplay_stop();
 }
