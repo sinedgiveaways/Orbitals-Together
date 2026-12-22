@@ -310,6 +310,27 @@ sur la branche voulue et lui donner cette consigne :
   Le code de trace reste sur la branche `test/ch6-wb-pool-trace` (non fusionnée). **Décision du mainteneur (22/12)** :
   il attend les tests de l'autre IA ; si elle ne trouve rien, le chantier du chapitre 6 s'arrête là.
 
+- **22/12/2026 — deux nouvelles pistes CPU, tests indépendants hors jeu (ChatGPT).** Ne pas refaire les
+  mesures WB_SIMD/WB_BITS/COMP_PRIO/OQ_BATCH du 15/12, ni l'import sélectif écarté sur `test/ch6-wb-pool-trace`
+  (746fa5d : 7,48 s d'attentes, quatre classes à égalité, au mieux 0,26 s éliminées par une classe).
+  1. `vk_sync.c` (9192c51d) : traitement d'un préfixe FIFO de 64 callbacks prêts par acquisition de st_lock,
+     sans déplacer les effets sous le verrou ni avancer done avant la fin des effets. 2 000 comparaisons
+     aléatoires de l'ordre avec le code exact, fences mixtes, callbacks réentrants, trace on/off et 20 essais
+     producteur/consommateur de 40 000 callbacks, ASan/UBSan OK. Sur CPU cloud (pas 13700KF), 101 paires de
+     15 148 callbacks triviaux : médiane 0,459 -> 0,385 ms, gain 0,074 ms. **Écarté pour les FPS** :
+     ne pas confondre avec OQ_BATCH. Aucun changement dans le runtime.
+  2. `vk_usnap.c` : mémo de 64 indices de région par thread, contrôle lo/hi à chaque hit dans le tableau
+     actuel, aucune mise en cache de drop_at, des descripteurs ou des octets. Les fonctions find/peek exactes
+     avec stubs ont des réponses, offsets et journaux identiques sur 5 120 000 cas appariés (6 400 tables
+     régénérées), tailles/alignements, trous, drops et memo off ; ASan/UBSan OK.
+     Microbenchmark 60 000 lectures, 2 048 régions, 41 paires par distribution : alternance 4 régions
+     0,824 -> 0,244 ms ; 12 régions locales 1,097 -> 0,548 ms ; accès à une région 0,281 -> 0,296 ms ;
+     aléatoire 4,207 -> 4,234 ms. **Pas de preuve de gain en jeu**, dépend de la localité réelle, ne pas
+     intégrer comme solution du chapitre 6. Pas de modification de réglage, compilation Windows ou
+     lancement sur RTX 4080. Ne pas solliciter le mainteneur pour ces deux micro-optimisations.
+  Le reste du budget du chapitre 6 exige une piste plus importante que des gains locaux sous la ms.
+  Exploiter en priorité une capture/profil déjà existant du 13700KF/4080 ; ne pas relancer le vieux PC.
+ 
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
   les profils 480p/720p/1080p, débit adaptatif et statistiques RTT/FPS. Ne pas les réimplémenter.
