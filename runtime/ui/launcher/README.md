@@ -9,7 +9,7 @@ On Windows it must also fit 131 UTF-16 units, leaving space for generated files 
 shows this platform-specific limit. Unsupported stored paths fall back to the launcher folder for recovery.
 
 On Windows, **LAN co-op** opens the host and direct-IP join options for two prepared installations on the same local
-network. The address and role apply to the next game process and are not written to the installation's settings.
+network; the page also lists the hosts it finds on the network (`sdk/ov/ov_landisco.h`), another version greyed out. The address and role apply to the next game process and are not written to the installation's settings.
 
 | File | What it is |
 |---|---|

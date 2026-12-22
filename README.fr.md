@@ -102,8 +102,9 @@ PC (partie 3), et les deux PC doivent être sur le même réseau local (même bo
 
 1. Sur le premier PC (l'hôte), choisissez **Coop en LAN** sur l'écran de démarrage, puis **Héberger**. Notez
    l'adresse affichée (par exemple `192.168.1.192`).
-2. Sur le second PC, choisissez **Coop en LAN**, tapez cette adresse sous **Adresse IPv4 de l'hôte**, puis
-   **Rejoindre par IP**.
+2. Sur le second PC, choisissez **Coop en LAN**. L'hôte apparaît sous **Parties sur ce réseau** : choisissez
+   **Rejoindre** à côté. S'il n'apparaît pas, tapez son adresse sous **Adresse IPv4 de l'hôte**, puis **Rejoindre par
+   IP**. Les deux PC doivent avoir la même version.
 3. Quand les deux PC affichent l'écran titre, choisissez **Partie locale** sur chacun.
 
 Si Windows demande si Orbitals Together peut utiliser le réseau, autorisez-le sur les réseaux privés. Le jeu utilise

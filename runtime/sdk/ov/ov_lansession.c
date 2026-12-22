@@ -85,6 +85,7 @@ int ov_lansession_start(void) {
 
 const uint8_t *ov_lansession_local(void) { return session.active ? session.local : NULL; }
 const uint8_t *ov_lansession_mask(void) { return session.mask; }
+int ov_lansession_hosting(void) { return session.active && session.host; }
 
 int ov_lansession_accept(const uint8_t address[4]) {
     if (!session.active) return 1;

@@ -2301,3 +2301,29 @@ msgstr ""
 msgctxt "UI_LAUNCH_LAN_START_FAILED"
 msgid "Could not start the LAN session."
 msgstr ""
+
+msgctxt "UI_LAUNCH_LAN_FOUND"
+msgid "Games on this network"
+msgstr ""
+
+msgctxt "UI_LAUNCH_LAN_SEARCHING"
+msgid "Searching..."
+msgstr ""
+
+msgctxt "UI_LAUNCH_LAN_NONE_FOUND"
+msgid "No game found yet. The host must choose Host first; Join by IP above still works."
+msgstr ""
+
+msgctxt "UI_LAUNCH_LAN_JOIN_FOUND"
+msgid "Join"
+msgstr ""
+
+#. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_LAUNCH_LAN_OTHER_VERSION"
+msgid "other version: %s"
+msgstr ""
+
+#. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+msgstr ""

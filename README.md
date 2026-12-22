@@ -100,7 +100,9 @@ Each player plays on their own PC, with their own screen and controller. Both PC
 
 1. On the first PC (the host), choose **LAN co-op** on the start screen, then **Host**. Note the address it shows
    (for example `192.168.1.192`).
-2. On the second PC, choose **LAN co-op**, type that address under **Host IPv4 address**, then **Join by IP**.
+2. On the second PC, choose **LAN co-op**. The host appears under **Games on this network**: choose **Join** next to
+   it. If it does not appear, type its address under **Host IPv4 address**, then **Join by IP**. Both PCs need the
+   same version.
 3. When both PCs reach the title screen, choose **Local play** on each one.
 
 If Windows asks whether Orbitals Together may use the network, allow it on private networks. The game uses UDP port
