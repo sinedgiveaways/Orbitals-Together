@@ -204,6 +204,13 @@ sur la branche voulue et lui donner cette consigne :
   quitte pas cet écran. En `docked` les mêmes étapes passent. Piste : `ov_input.c` répond `selected = 0x20`; vérifier le
   `SetSupportedNpadStyleSet`/`SetSupportedNpadIdType` du jeu (non journalisés) : s'il exclut le style portable, la
   réponse est refusée. Ligne « Mode de la console » retirée du README en attendant.
+  **Test des options (22/12, mainteneur, diagnostic `20261222-181555`, 0.7.1, RTX 4080, 3440x1440 plein écran)** :
+  `gpu_index = 0` (la 4080), `framegen = 2`, `aniso = 16` (Qualité Très haute), textures Complète. La génération
+  marche : `1789 frames made over 1800 game frames` (images 1920x1080, vecteurs 120x68). Mais en jeu le jeu tombe de
+  30 à ~20 fps (`game frame every 47.6 ms`, intervalles 45–51 ms, attentes de fence 20–36 %) et le temps GPU du jeu
+  passe de ~6 ms à 18–19 ms ; les parties précédentes du même diagnostic, sans ces options, restaient à 30 fps et
+  5–7 ms. Coupable non isolé (génération d'images ou filtrage 16x, ou scène plus lourde) : à départager par un A/B
+  dans une partie (la génération d'images s'applique tout de suite), puis filtrage Jeu contre 16x.
 
   **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
   et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.
