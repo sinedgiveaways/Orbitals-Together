@@ -826,11 +826,13 @@ static int ensure_cloudflared(wchar_t *exe, size_t cap) {
     return 1;
 }
 
-// The link goes to the player (clipboard, notice, menu) only once Cloudflare has registered the tunnel and its name
-// resolves. cloudflared prints the address first: a friend who opened it then got ERR_NAME_NOT_RESOLVED (owner,
-// 22/12/2026, Firefox and Chrome), and a resolver keeps such a "no such name" answer for minutes, so the link stayed
-// dead for that friend even after the tunnel was up. secs: how long the name took to resolve, -1 when not checked.
-static void announce_link(int gen, const char *link, int secs) {
+// The link goes to the player (clipboard, notice, menu) once Cloudflare has registered the tunnel, not when cloudflared
+// prints the address before it. Then its name is checked in the background: on 22/12/2026 Cloudflare's quick tunnels
+// registered but their names never resolved for hours (ERR_NAME_NOT_RESOLVED in every browser, from any network,
+// reproduced outside the game), and nothing on the host said so. Waiting for the name before giving the link (first
+// version of this fix) held it back 41 s once Cloudflare worked again (owner, 22/12/2026: players would not understand),
+// so the link comes at once and a notice says when the name still does not resolve after LINK_CHECK_S.
+static void announce_link(int gen, const char *link) {
     plat_mutex_lock(&g_lock);
     if (gen != g_gen || !g_running || g_link[0]) { plat_mutex_unlock(&g_lock); return; }
     snprintf(g_link, sizeof g_link, "%s", link);
@@ -840,8 +842,7 @@ static void announce_link(int gen, const char *link, int secs) {
     plat_mutex_unlock(&g_lock);
     // Not the address: it is the room's secret (whoever has it can take the free seat), and the log is what players
     // attach to public issues. The notice and the clipboard have it.
-    if (secs >= 0) rt_log("stream: link ready, its name resolves after %d s (the address is not logged: it is the room's secret)", secs);
-    else rt_log("stream: link ready, name not confirmed (the address is not logged: it is the room's secret)");
+    rt_log("stream: link ready (the address is not logged: it is the room's secret)");
     if (announce) {
         plat_clipboard_set(link);
         notice_text(UI_NOTICE_STREAM_LINK, link, 20);
@@ -851,11 +852,12 @@ static void announce_link(int gen, const char *link, int secs) {
 typedef struct { int gen; char link[256]; } LinkCheck;
 
 #define LINK_WAIT_REG_S 20   // cloudflared prints "Registered tunnel connection" a second or two after the address
-#define LINK_CHECK_S 60      // quick tunnels' names usually resolve within seconds of the registration
+#define LINK_CHECK_S 60      // a working quick tunnel's name resolved within 41 s of its registration (22/12/2026)
 static volatile int g_cf_registered;   // the g_gen whose tunnel cloudflared registered
 
-// Asks the DNS server for the tunnel's name once a second, past this PC's cache (DNS_QUERY_BYPASS_CACHE: an early
-// "no such name" kept there would hide the answer), then announces the link; after LINK_CHECK_S it announces anyway.
+// Waits for the registration (LINK_WAIT_REG_S at most: another cloudflared wording), gives the link, then asks the DNS
+// server for its name once a second, past this PC's cache (DNS_QUERY_BYPASS_CACHE), for LINK_CHECK_S: a log line either
+// way, and a notice when it never resolves.
 static void link_check_main(void *arg) {
     LinkCheck *lc = arg;
     wchar_t host[256];
@@ -864,9 +866,8 @@ static void link_check_main(void *arg) {
     size_t k = 0;
     for (; h[k] && h[k] != '/' && k < 255; k++) host[k] = (wchar_t)(unsigned char)h[k];
     host[k] = 0;
-    // Not before the registration: asked too early, the DNS server could keep the "no such name" for a while. Without
-    // that line (another cloudflared wording) the check starts after LINK_WAIT_REG_S.
     for (int w = 0; w < LINK_WAIT_REG_S * 4 && g_cf_registered != lc->gen && g_running && lc->gen == g_gen; w++) Sleep(250);
+    announce_link(lc->gen, lc->link);
     int secs = 0;
     for (; secs < LINK_CHECK_S && g_running && lc->gen == g_gen; secs++) {
         PDNS_RECORD rec = NULL;
@@ -875,8 +876,13 @@ static void link_check_main(void *arg) {
         if (st == 0) break;
         Sleep(1000);
     }
-    if (secs >= LINK_CHECK_S) rt_log("stream: the tunnel's name still does not resolve after %d s; giving the link anyway", secs);
-    announce_link(lc->gen, lc->link, secs < LINK_CHECK_S ? secs : -1);
+    if (g_running && lc->gen == g_gen) {
+        if (secs < LINK_CHECK_S) rt_log("stream: the link's name resolves after %d s", secs);
+        else {
+            rt_log("stream: the link's name still does not resolve after %d s: Cloudflare has not published it", secs);
+            notice_text(UI_NOTICE_STREAM_NO_DNS, NULL, 12);
+        }
+    }
     free(lc);
 }
 
@@ -897,7 +903,7 @@ static void tunnel_reader(void *arg) {
                 snprintf(pending, sizeof pending, "%.*s", (int)(e + 18 - u), u);
                 LinkCheck *lc = malloc(sizeof *lc);
                 if (lc) lc->gen = gen, snprintf(lc->link, sizeof lc->link, "%s", pending);
-                if (!lc || !plat_thread_spawn(link_check_main, lc, "stream link check", 0)) free(lc), announce_link(gen, pending, -1);
+                if (!lc || !plat_thread_spawn(link_check_main, lc, "stream link check", 0)) free(lc), announce_link(gen, pending);
                 continue;
             }
             // cloudflared's own errors (no address in them), so a link that never works says why

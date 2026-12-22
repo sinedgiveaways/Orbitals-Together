@@ -2022,6 +2022,12 @@ msgstr "好友無法加入：玩家 2 已有控制器。請拔下第二個控制
 
 #. %s: why, in English
 #. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_NOTICE_STREAM_NO_DNS"
+msgid ""
+"Online play: Cloudflare has not published the link's address, so your friend may see \"address "
+"not found\". Stop the stream and start it again, or try later."
+msgstr ""
+
 msgctxt "UI_NOTICE_STREAM_FAILED"
 msgid "Online play is not available: %s."
 msgstr "線上遊戲無法使用：%s。"

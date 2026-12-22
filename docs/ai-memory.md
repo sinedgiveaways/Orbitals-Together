@@ -331,6 +331,14 @@ sur la branche voulue et lui donner cette consigne :
   fois, 30 fps reçus, aller-retour 15–20 ms, 720p puis 1080p, aucune image perdue ; bouton testé par le mainteneur.
   PR #187 fusionnée. Ce build n'avait pas encore #176 (ligne `link ready` ancienne) : #176 remis à jour sur `main`
   pour un dernier essai avant fusion.
+  **Essai de #176 (22/12 ~22:05, diagnostic `20261222-220442`, `test-a8a8656`)** : `tunnel registered 5.0 s after
+  start`, puis `link ready, its name resolves after 41 s` ; l'ami a rejoint (1080p). Ça marche, mais le lien arrive
+  ~46 s après le lancement : trop long, les joueurs ne comprendraient pas (mainteneur). **Changé** : le lien est donné
+  dès l'enregistrement du tunnel (~5 s) ; la vérification du nom continue en arrière-plan, avec une ligne de log
+  (`the link's name resolves after N s`) et, si le nom ne répond toujours pas après 60 s, une notice
+  `UI_NOTICE_STREAM_NO_DNS` (anglais et français) qui dit de relancer le partage ou de réessayer plus tard. Les 41 s
+  peuvent venir de notre propre première requête refusée et gardée par le DNS du PC (TTL négatif 60 s du SOA de
+  trycloudflare.com) : non vérifié, sans effet maintenant que rien n'attend cette réponse.
 
 - **22/12/2026 — deux nouvelles pistes CPU, tests indépendants hors jeu (ChatGPT).** Ne pas refaire les
   mesures WB_SIMD/WB_BITS/COMP_PRIO/OQ_BATCH du 15/12, ni l'import sélectif écarté sur `test/ch6-wb-pool-trace`
