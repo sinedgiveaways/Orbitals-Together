@@ -2040,6 +2040,12 @@ msgstr "친구가 참가하지 못했습니다: 플레이어 2에 이미 컨트�
 
 #. %s: why, in English
 #. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_NOTICE_STREAM_NO_DNS"
+msgid ""
+"Online play: Cloudflare has not published the link's address, so your friend may see \"address "
+"not found\". Stop the stream and start it again, or try later."
+msgstr ""
+
 msgctxt "UI_NOTICE_STREAM_FAILED"
 msgid "Online play is not available: %s."
 msgstr "온라인 플레이를 사용할 수 없습니다: %s."

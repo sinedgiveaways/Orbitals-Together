@@ -2109,6 +2109,12 @@ msgstr "Tu amigo no pudo unirse: el jugador 2 ya tiene un control. Desconecta el
 
 #. %s: why, in English
 #. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_NOTICE_STREAM_NO_DNS"
+msgid ""
+"Online play: Cloudflare has not published the link's address, so your friend may see \"address "
+"not found\". Stop the stream and start it again, or try later."
+msgstr ""
+
 msgctxt "UI_NOTICE_STREAM_FAILED"
 msgid "Online play is not available: %s."
 msgstr "El juego en línea no está disponible: %s."

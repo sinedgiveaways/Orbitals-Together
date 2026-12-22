@@ -327,6 +327,21 @@ sur la branche voulue et lui donner cette consigne :
   groupe du partage navigateur, sous « Démarrer » : affiche le lien tant que le partage est prêt et le recopie dans le
   presse-papiers (`webplay_link`, `plat_clipboard_set`), « Copié » ou « n'a pas fonctionné » 3 s ; grisé avec la raison
   sinon. Textes en anglais et en français (les autres langues gardent l'anglais, choix du mainteneur).
+  **Cloudflare remarche (22/12 ~21:45, diagnostic `20261222-214542`, `test-95c01c5`)** : un navigateur a rejoint deux
+  fois, 30 fps reçus, aller-retour 15–20 ms, 720p puis 1080p, aucune image perdue ; bouton testé par le mainteneur.
+  PR #187 fusionnée. Ce build n'avait pas encore #176 (ligne `link ready` ancienne) : #176 remis à jour sur `main`
+  pour un dernier essai avant fusion.
+  **Essai de #176 (22/12 ~22:05, diagnostic `20261222-220442`, `test-a8a8656`)** : `tunnel registered 5.0 s after
+  start`, puis `link ready, its name resolves after 41 s` ; l'ami a rejoint (1080p). Ça marche, mais le lien arrive
+  ~46 s après le lancement : trop long, les joueurs ne comprendraient pas (mainteneur). **Changé** : le lien est donné
+  dès l'enregistrement du tunnel (~5 s) ; la vérification du nom continue en arrière-plan, avec une ligne de log
+  (`the link's name resolves after N s`) et, si le nom ne répond toujours pas après 60 s, une notice
+  `UI_NOTICE_STREAM_NO_DNS` (anglais et français) qui dit de relancer le partage ou de réessayer plus tard. Les 41 s
+  peuvent venir de notre propre première requête refusée et gardée par le DNS du PC (TTL négatif 60 s du SOA de
+  trycloudflare.com) : non vérifié, sans effet maintenant que rien n'attend cette réponse.
+  **Validé (22/12 ~22:19, mainteneur, diagnostic `20261222-221909`, `test-6533089`)** : `tunnel registered 4.8 s after
+  start`, `link ready` aussitôt, `the link's name resolves after 5 s`, l'ami a rejoint en 1080p ; « c'est mieux ».
+  PR #176 fusionnée.
 
 - **22/12/2026 — deux nouvelles pistes CPU, tests indépendants hors jeu (ChatGPT).** Ne pas refaire les
   mesures WB_SIMD/WB_BITS/COMP_PRIO/OQ_BATCH du 15/12, ni l'import sélectif écarté sur `test/ch6-wb-pool-trace`
@@ -783,6 +798,26 @@ diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
      plat_mutex_lock(&drop_lock);
      if (U.nwr == U.cwr) U.wr = grow(U.wr, &U.cwr, sizeof *U.wr);
 ```
+
+- **22/12/2026 — partage navigateur : lien donné avant que son nom existe (Kiro, branche `fix/stream-link-dns`).**
+  Test du mainteneur sur `test-2f995e1` : `link ready` puis jamais `a browser joined`; le client voyait
+  « Adresse introuvable » (Firefox) et `ERR_NAME_NOT_RESOLVED` (Chrome) sur `<nom>.trycloudflare.com`. Cause :
+  `stream_win.c tunnel_reader` donnait le lien (presse-papiers, notice) dès que cloudflared imprimait l'adresse, avant
+  `Registered tunnel connection` et avant que le nom existe dans le DNS ; un résolveur garde une réponse « nom
+  inexistant » plusieurs minutes, le lien restait mort pour ce client. Correctif : l'adresse est gardée en attente ; un
+  thread `stream link check` attend la ligne d'enregistrement (20 s au plus), interroge le DNS chaque seconde avec
+  `DnsQuery_W(DNS_QUERY_BYPASS_CACHE)` (`-ldnsapi`), puis donne le lien (60 s au plus, sinon donné quand même avec une
+  ligne de log). Logs ajoutés : `tunnel registered N s after start`, `link ready, its name resolves after N s`, les
+  lignes `ERR` de cloudflared (10 au plus, sans l'adresse). Contournement côté client avant le correctif : attendre
+  quelques minutes, `ipconfig /flushdns`, ou relancer le partage pour un nouveau nom.
+  **Suite (22/12, 16:30, test-94a8782)** : le lien arrive plus tard (attente voulue) mais personne ne se connecte, ni
+  le téléphone ni un autre PC, sur d'autres réseaux et DNS. Reproduit hors du jeu par Kiro : cloudflared 2026.11.2
+  (Linux) obtient `glucose-feat-squad-spencer.trycloudflare.com` et `Registered tunnel connection ... protocol=quic`,
+  mais le nom répond `NXDOMAIN` (Status 3) chez `cloudflare-dns.com` et `dns.google` plus de 2 minutes après, et
+  `curl` échoue. **Panne côté Cloudflare des quick tunnels** (DNS des noms non publié), absente de
+  cloudflarestatus.com à 15:31 UTC. Ni le jeu ni le réseau des joueurs. Le correctif #176 la rend visible dans le log
+  (`still does not resolve after 60 s`). À retester plus tard ; si cela dure, il faudra une autre voie qu'un quick
+  tunnel.
 
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà

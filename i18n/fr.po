@@ -2139,6 +2139,14 @@ msgstr ""
 
 #. %s: why, in English
 #. printf format: keep every %... conversion, in the same order.
+msgctxt "UI_NOTICE_STREAM_NO_DNS"
+msgid ""
+"Online play: Cloudflare has not published the link's address, so your friend may see \"address "
+"not found\". Stop the stream and start it again, or try later."
+msgstr ""
+"Partie en ligne : Cloudflare n'a pas publié l'adresse du lien, votre ami risque de voir « adresse "
+"introuvable ». Arrêtez le partage et relancez-le, ou réessayez plus tard."
+
 msgctxt "UI_NOTICE_STREAM_FAILED"
 msgid "Online play is not available: %s."
 msgstr "La partie en ligne n'est pas disponible : %s."
