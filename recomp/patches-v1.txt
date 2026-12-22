@@ -148,3 +148,17 @@ site ultrawide main 0x2d75f34 9421710b @page:x16 f9409210 d63f0200
 site ultrawide main 0x34cadb0 94041d6c @page:x16 f9409210 d63f0200
 site ultrawide main 0x34cae14 94041d53 @page:x16 f9409210 d63f0200
 site ultrawide main 0x35d2f3c 97fffd09 @page:x16 f9409210 d63f0200
+#
+# render-scale: the game's upscaler setting (main+0x410e5a0, UKeplerGameSetting_Upscaler) writes r.ScreenPercentage
+# from its own table with the CVar's current priority, over Engine.ini and -DPCVars (PR #172, no effect, 22/12/2026).
+# Its Printf("%g") call, the text of that value (d0), goes to a host function (runtime/core/boot/render_scale.c) that
+# logs the game's value and, when ORBITALS_RENDER_SCALE is not stock, puts the player's percentage in d0 first. On by
+# default: at stock it only logs and calls the game's Printf unchanged.
+#       adrp x16, patch_page
+#       ldr  x16, [x16, #0x128]                       ; f9409610: the host function
+#       blr  x16                                      ; d63f0200: same return address as the bl
+# The word 96fd5eee (bl main+0x66280) read from exefs/main of build d6efcc0a51c1c792e1a83d986077ce97.
+
+set  render-scale     ORBITALS_PATCH_RENDER_SCALE  1
+
+site render-scale main 0x410e6c8 96fd5eee @page:x16 f9409610 d63f0200
