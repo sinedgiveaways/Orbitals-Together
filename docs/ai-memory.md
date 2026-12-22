@@ -399,6 +399,131 @@ sur la branche voulue et lui donner cette consigne :
   de plages effectivement promouvables ni FPS. Ne pas refaire les mêmes tests et ne pas livrer de build qui active
   la promotion tant que ces invariants ne sont pas couverts.
 
+- **22/12/2026 — replay parallèle : journal des lectures CPU du snapshot (ChatGPT).**
+  Nouveau cas trouvé dans le code **actuel**, indépendant du futur snapshot de géométrie.
+  `vk_usnap.c 1e09d5a5` : find journalise les hits pour le join, peek ne les journalise pas (ubo_word,
+  ubo_ptr, shader variant). `vk_exec_par.c fd1c5811` : wrong_hits ne rejoue qu'un chunk dont le journal
+  recoupe une région invalidée à une position antérieure. Si le chunk tardif fait seulement un peek avant que le
+  chunk antérieur découvre son écriture, wrong_hits ne le détecte pas. Exemple artificiel reproduit avec les
+  fonctions exactes ; ne pas en déduire une occurrence réelle ou une cause prouvée du chapitre 6.
+  Le chunk démarre avec B remis à zéro, positions en intervalles disjoints ; la garde snapshot gen du VB
+  reste nécessaire quand une écriture est découverte dans le même chunk. ReUse est déjà forcé off avec mirror
+  ou replay parallèle dans mode_read ; le forcer off dans un futur prototype hybride série.
+  Correctif candidat local (diff ci-dessous) : journaliser les peek valides aussi, garder position maximale
+  par région (c'est suffisant pour wrong_hits), petit index TLS 64 cases réinitialisé par vk_usnap_log ;
+  collision = nouvel enregistrement, jamais perte d'une dépendance. Accès atomiques au jeton U.gen pour
+  la future garde de version (U.hits statistique existant non modifié). Aucun changement aux écritures,
+  barrières, choix de mémoire ou fallback hôte après un drop.
+  Tests hors jeu : 20 000 soumissions simulées, chunks dans un ordre aléatoire et join n'envoyant que le
+  préfixe prêt, 5 438 626 lectures. Original 10 186 écarts sur choix de copie et 91 757 chunks rejoués,
+  corrigé 0 écart, 96 567 rejoués. Journal compact 1 254 559 entrées contre 1 417 054 avant (version
+  simple find+peek 2 540 777). Test collisions 256 régions : zéro écart sur 5 438 626 lectures ;
+  interleavings d'ops (ordre dans le chunk conservé) : zéro sur 5 438 161. 4 vrais threads / 80 000
+  écritures enregistrées : positions min et gen monotone. ASan/UBSan stricts OK, fuites non mesurées.
+  Le correctif compact s'applique et reproduit le fichier local à l'identique sur le blob cité.
+  Archive `orbitals-ch6-hybrid-parallel-tests.zip` contient code et harness. **Pas de gain FPS établi** ;
+  davantage de chunks sont réenregistrés dans ce modèle, correction de cohérence. Pas de compilation Windows,
+  de GPU ni de capture réelle. Ne pas intégrer sans revue, ne pas refaire les tests identiques. Le fallback
+  hôte si un GPU a écrit et que le snapshot est tombé reste à valider indépendamment.
+
+  Diff compact (ne pas combiner avec la variante adjacente de l'archive) :
+
+```diff
+--- a/runtime/gfx/vk/mem/vk_usnap.c
++++ b/runtime/gfx/vk/mem/vk_usnap.c
+@@ -257,7 +257,7 @@
+ 
+ void vk_usnap_begin(const uint64_t *handles, int n, uint64_t fence) {
+     if (!U.mode) U.mode = rt_knob("UBO_SNAPSHOT", "1") + 1;   // stored +1: 0 is "not read yet"
+-    U.on = 0, U.fence = fence, U.gen++;
++    U.on = 0, U.fence = fence, __atomic_add_fetch(&U.gen, 1, __ATOMIC_RELEASE);
+     summary(0);
+     UsnapTake *take = usnap_take_pop(handles, n);   // ORBITALS_USNAP_AT_SUBMIT: the bytes as the submit found them
+     if (!RT_KNOB_ON(U.mode - 1)) {
+@@ -335,7 +335,7 @@
+ 
+ void vk_usnap_end(uint64_t fence) {
+     if (U.arena) vk_completion_add(fence, arena_done, U.arena), U.arena = NULL;
+-    U.on = 0, U.gen++;
++    U.on = 0, __atomic_add_fetch(&U.gen, 1, __ATOMIC_RELEASE);
+ }
+ 
+ // First region whose end is above a.
+@@ -349,6 +349,25 @@
+     return lo;
+ }
+ 
++// The join needs only the greatest use position of every region. A bounded
++// per-thread index coalesces repeated find/peek hits; collisions append, never
++// discard a dependency. The index is reset each time vk_usnap_log starts a chunk.
++#define UHIT_SLOTS 64
++static _Thread_local uint32_t uhit[UHIT_SLOTS];
++
++static void log_hit(int i) {
++    if (!ulog) return;
++    uint32_t pos = (uint32_t)vk_exec_op_pos();
++    uint32_t k = (uint32_t)i & (UHIT_SLOTS - 1), e = uhit[k];
++    if (e && e <= (uint32_t)ulog->nhit && ulog->hit[e - 1] == i) {
++        if (pos > (uint32_t)ulog->hpos[e - 1]) ulog->hpos[e - 1] = (int)pos;
++        return;
++    }
++    log_add(&ulog->hit, &ulog->nhit, &ulog->chit, i);
++    log_add(&ulog->hpos, &ulog->nhpos, &ulog->chpos, (int)pos);
++    uhit[k] = (uint32_t)ulog->nhit;
++}
++
+ int vk_usnap_find(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out) {
+     if (!U.on || !n) return 0;
+     // Consecutive bindings mostly fall in the region found last (2.5 % of the replay went to the search, rt-z6).
+@@ -362,7 +381,7 @@
+     if (off % align) return 0;
+     *out = (VkDescriptorBufferInfo){U.arena->buf, off, n};
+     U.hits++;
+-    if (ulog) log_add(&ulog->hit, &ulog->nhit, &ulog->chit, i), log_add(&ulog->hpos, &ulog->nhpos, &ulog->chpos, (int)vk_exec_op_pos());
++    log_hit(i);
+     return 1;
+ }
+ 
+@@ -380,7 +399,9 @@
+     const Reg *r = &U.reg[i];
+     if (__atomic_load_n(&r->drop_at, __ATOMIC_ACQUIRE) <= vk_exec_op_pos() || addr < r->lo || addr + n > r->hi) return NULL;
+     uint64_t off = r->off + (addr - r->lo);
+-    return off % align || !U.host_on ? NULL : U.host + off;
++    if (off % align || !U.host_on) return NULL;
++    log_hit(i);
++    return U.host + off;
+ }
+ 
+ // Chunks of one submission record on several threads (ORBITALS_REPLAY_PAR): drops go under drop_lock; vk_usnap_find reads
+@@ -395,7 +416,10 @@
+     (*a)[(*n)++] = v;
+ }
+ 
+-void vk_usnap_log(VkUsnapLog *l) { ulog = l; }
++void vk_usnap_log(VkUsnapLog *l) {
++    ulog = l;
++    if (l) memset(uhit, 0, sizeof uhit);
++}
+ int vk_usnap_regions(void) { return U.on ? U.nreg : 0; }
+ uint64_t vk_usnap_drop_at(int region) { return __atomic_load_n(&U.reg[region].drop_at, __ATOMIC_ACQUIRE); }
+ 
+@@ -408,12 +432,12 @@
+     if (U.on)
+         for (int i = first_above(addr); i < U.nreg && U.reg[i].lo < addr + n; i++) {
+             if (U.reg[i].drop_at == UINT64_MAX) U.drops++;
+-            if (pos < U.reg[i].drop_at) __atomic_store_n(&U.reg[i].drop_at, pos, __ATOMIC_RELEASE), U.gen++, drops_here++;
++            if (pos < U.reg[i].drop_at) __atomic_store_n(&U.reg[i].drop_at, pos, __ATOMIC_RELEASE), __atomic_add_fetch(&U.gen, 1, __ATOMIC_RELEASE), drops_here++;
+         }
+     plat_mutex_unlock(&drop_lock);
+ }
+ 
+-uint64_t vk_usnap_gen(void) { return U.gen; }
++uint64_t vk_usnap_gen(void) { return __atomic_load_n(&U.gen, __ATOMIC_ACQUIRE); }
+ 
+ // The arenas back on the free list (vk_exec_draw_shutdown: the device is idle, every completion ran).
+ void vk_usnap_summary(void) { summary(1); }
+```
+
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
   les profils 480p/720p/1080p, débit adaptatif et statistiques RTT/FPS. Ne pas les réimplémenter.
