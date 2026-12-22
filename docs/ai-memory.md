@@ -82,6 +82,12 @@ sur la branche voulue et lui donner cette consigne :
   au-delà de 2 x repos + 80 ms ou de 400 ms, hausse seulement sous repos x 4/3 + 40 ms. Une ligne `stream: link:`
   toutes les 10 s (aller-retour, repos, fps reçues, débit, images sautées). Simulé : 4G 60-110 ms et 180-230 ms
   stables gardent 8 Mb/s ; une file qui monte de 60 à 350 ms descend à 2,7 Mb/s puis remonte.
+  **Testé (22/12, mainteneur, téléphone en 4G, diagnostic `20261222-060633`, `0.7.0-7-g97d48cd`)** : « ça
+  fonctionne ». 21 lignes `stream: link:` : aller-retour 41-73 ms (repos 41-52), aucune image sautée, aucune baisse
+  de débit (normal : la 4G n'a pas saturé, à 1080p comme ailleurs). Observation : le navigateur décode 17-28 fps
+  pour un hôte à 27 fps ; le plus bas (17-19) en 1080p. Piste si besoin : le téléphone peine à décoder du VP8 1080p
+  en logiciel ; on pourrait baisser le débit ou proposer 720p quand les fps reçues restent loin des fps envoyées.
+  PR #162 fusionnée.
 - **Version publiée** : **0.7.0** (22/12, tag `v0.7.0`) : LAN Windows (#158), commandes du navigateur (#153), diagnostics
   #134 et #137 ; pas de nouveau setup (code du jeu et shaders inchangés). Avant : 0.6.20 (16/12, tag `v0.6.20`, voir plus bas). Fusionnées sur `main` depuis (18/12, non publiées) :
   #134 (diagnostic `indw:` pour #25), #137 (diagnostic des bornes de profondeur, `ORBITALS_DEPTH_BOUNDS`, défaut
