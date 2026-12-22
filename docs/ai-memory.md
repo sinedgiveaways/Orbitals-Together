@@ -97,6 +97,14 @@ sur la branche voulue et lui donner cette consigne :
   ligne de log). Logs ajoutés : `tunnel registered N s after start`, `link ready, its name resolves after N s`, les
   lignes `ERR` de cloudflared (10 au plus, sans l'adresse). Contournement côté client avant le correctif : attendre
   quelques minutes, `ipconfig /flushdns`, ou relancer le partage pour un nouveau nom.
+  **Suite (22/12, 16:30, test-94a8782)** : le lien arrive plus tard (attente voulue) mais personne ne se connecte, ni
+  le téléphone ni un autre PC, sur d'autres réseaux et DNS. Reproduit hors du jeu par Kiro : cloudflared 2026.11.2
+  (Linux) obtient `glucose-feat-squad-spencer.trycloudflare.com` et `Registered tunnel connection ... protocol=quic`,
+  mais le nom répond `NXDOMAIN` (Status 3) chez `cloudflare-dns.com` et `dns.google` plus de 2 minutes après, et
+  `curl` échoue. **Panne côté Cloudflare des quick tunnels** (DNS des noms non publié), absente de
+  cloudflarestatus.com à 15:31 UTC. Ni le jeu ni le réseau des joueurs. Le correctif #176 la rend visible dans le log
+  (`still does not resolve after 60 s`). À retester plus tard ; si cela dure, il faudra une autre voie qu'un quick
+  tunnel.
 
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
