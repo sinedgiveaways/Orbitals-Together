@@ -440,7 +440,16 @@ static void render_scale_init(void) {
     const char *name = OV_LAN_ENGINE;   // Orbitals/Saved/Config/Switch2/Engine.ini, the player's config layer
     uint64_t size = 0, i = lower(name);
     if (i >= file_count || strcmp(entry_name(entry(i)), name)) i = ADDED;
+    int prior = 0;   // an earlier overlay (the LAN session's) has this file
+    for (size_t k = 0; k < noverlay; k++)
+        if (!strcmp(overlays[k].name, name)) prior = 1;
     uint8_t *old = romfs_read_top(name, &size);
+    // The file exists but could not be read: an overlay of the CVar alone would hide its settings (the LAN session's
+    // among them), so nothing goes on it. Guard from ChatGPT's review of ea08336 (22/12/2026, simulated read failures).
+    if (!old && (i != ADDED || prior)) {
+        rt_log("render scale: cannot read the existing %s; the game's own resolution", name);
+        return;
+    }
     size_t n = old ? (size_t)size : 0;
     if (n > 64 * 1024 || (old && memchr(old, 0, n))) {
         free(old);

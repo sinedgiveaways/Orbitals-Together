@@ -166,6 +166,12 @@ sur la branche voulue et lui donner cette consigne :
   l'image finale. Capture : deux vues rendues, 3D plus douce, HUD net. Gain GPU pas mesuré (le log mélange menus
   et jeu : médiane `gpu avg` 6,1 ms avant, 6,4 ms ici, scènes différentes) : à mesurer avec `ORBITALS_AB` si utile.
   À regarder : bande sombre en bas de la vue droite sur la capture (décor ou bord de l'upscale, non tranché).
+  **Comparaison stock (22/12, diagnostic `20261222-170254` + `20261222-170118.7z`, même endroit)** : `vp 960x1080`
+  par vue en stock ; la bande sombre en bas des vues est aussi là : **décor du jeu**, pas l'option. Temps GPU en
+  écran partagé, mode diagnostic actif, derniers relevés : ~14,8 ms à 50 % contre ~15,9 ms en stock, écart dans le
+  bruit de deux parties. Sur RTX 4080 le jeu reste à 30 fps de toute façon : l'option sert aux cartes plus faibles.
+  Garde de lecture de ChatGPT (c889932) appliquée : si `Engine.ini` existe (RomFS ou overlay LAN) mais ne se lit
+  pas, rien n'est posé, pour ne pas masquer ses réglages.
 
   **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
   et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.
