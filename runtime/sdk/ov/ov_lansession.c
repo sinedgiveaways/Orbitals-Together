@@ -119,7 +119,7 @@ char *ov_lansession_file(const char *name, const uint8_t *original, size_t size)
             "+NetDriverDefinitions=(DefName=\"BeaconNetDriver\",DriverClassName=\"/Script/OnlineSubsystemUtils.IpNetDriver\","
             "DriverClassNameFallback=\"/Script/OnlineSubsystemUtils.IpNetDriver\")\n";
         length = snprintf(text, capacity,
-                          "%.*s\n[OnlineSubsystem]\nDefaultPlatformService=Null\n"
+                          "%.*s\n"
                           "[/Script/Engine.Engine]\n%s[/Script/Engine.GameEngine]\n%s"
                           "[/Script/OnlineSubsystemUtils.IpNetDriver]\n"
                           "NetConnectionClassName=/Script/OnlineSubsystemUtils.IpConnection\nMaxPortCountToTry=0\n"
