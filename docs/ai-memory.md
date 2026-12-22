@@ -95,6 +95,20 @@ sur la branche voulue et lui donner cette consigne :
   après la mise à jour (`patches-*.txt` est dans la clé de l'étape). Mot d'origine vérifié par `recomp/patches.py`
   sur l'exefs. À vérifier en jeu : la ligne du log apparaît-elle (sinon le jeu n'appelle pas ce réglage et la valeur
   vient d'ailleurs), puis dump Shift+F9 à 50 % (480x540 par vue attendu).
+  **Résultat (22/12, mainteneur, diagnostic `20261222-155312` + `20261222-154700.7z`, build `0.7.0-48-g2f995e1`,
+  RTX 4080, `render_scale = 50`)** : le setup a régénéré le code, le log dit `render-scale on`, mais **aucune ligne
+  `render scale:`** : le réglage Upscaler du jeu (`main+0x410e5a0`) n'est jamais appelé dans cette partie. Dump :
+  toujours `vp 0,0 960x1080` / `vp 960,0 960x1080`. Donc personne n'écrit `r.ScreenPercentage` par ce chemin, et
+  l'INI/`-DPCVars` n'avaient pas d'effet non plus : soit la valeur n'arrive pas (couche INI non lue, `-DPCVars`
+  ignoré en Shipping), soit le rendu ne lit pas `r.ScreenPercentage`. L'objet CVar est en `main+0x9ca2358`
+  (enregistré par `main+0x2f389a0`, défaut 0) ; `bindb` ne montre pas de lecteur hors init/destruction
+  (`main+0x2f37d80`). Prochaine étape proposée : une sonde qui lit la valeur et la priorité (`GetFlags`) de
+  `r.ScreenPercentage` en jeu, puis la force avec une priorité haute, pour savoir si la CVar agit.
+  **Même test : partage navigateur sans client.** `stream: server on`, puis `link ready`, mais jamais `a browser
+  joined` (4 tentatives). Les builds `e165137` du même PC le même jour se connectaient (1080p, 30 fps).
+  `runtime/stream` est identique entre les deux builds. Le serveur ne journalise ni la page servie ni un refus
+  `503 Busy` : impossible de savoir si le navigateur a atteint l'hôte. Piste Cloudflare (adresse quick tunnel non
+  résolue) ou côté client, à confirmer par ce que le client voyait.
 
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
