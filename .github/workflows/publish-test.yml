@@ -66,6 +66,7 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "tag=test-$sha" >> "$GITHUB_OUTPUT"
       - name: Publish to the test builds' repository
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.TEST_BUILDS_TOKEN }}
           TAG: ${{ steps.zip.outputs.tag }}
@@ -78,9 +79,11 @@ jobs:
           # gets its own commit there first: test-builds/latest.txt, which names it.
           if ! gh release view "$TAG" -R "$TEST_REPO" >/dev/null 2>&1; then
             path=test-builds/latest.txt
+            args=(-f message="test build $TAG" -f content="$(printf '%s\n' "$notes" | base64 -w0)")
+            # the file's blob, when it is there: a 40-digit hex, nothing else (a 404 prints its JSON on stdout)
             old=$(gh api "repos/$TEST_REPO/contents/$path" --jq .sha 2>/dev/null || true)
-            commit=$(gh api -X PUT "repos/$TEST_REPO/contents/$path" -f message="test build $TAG" \
-              -f content="$(printf '%s\n' "$notes" | base64 -w0)" ${old:+-f sha=$old} --jq .commit.sha)
+            if [[ "$old" =~ ^[0-9a-f]{40}$ ]]; then args+=(-f sha="$old"); fi
+            commit=$(gh api -X PUT "repos/$TEST_REPO/contents/$path" "${args[@]}" --jq .commit.sha)
             gh release create "$TAG" -R "$TEST_REPO" --target "$commit" --prerelease \
               --title "Test $VERSION ($BRANCH)" --notes "$notes"
           fi
