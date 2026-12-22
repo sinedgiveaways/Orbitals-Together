@@ -159,6 +159,13 @@ sur la branche voulue et lui donner cette consigne :
   dernière section l'emporte). Vérifié : `clang -fsyntax-only` sans avertissement dans `romfs.c`. À tester : log
   `render scale: r.SecondaryScreenPercentage.GameViewport=50 in …`, puis dump Shift+F9 à 50 % (≈480x540 par vue
   attendu) et HUD net.
+  **Résultat (22/12, mainteneur, diagnostic `20261222-165614` + `20261222-165432.7z`, build `0.7.0-53-gea08336`,
+  RTX 4080, `render_scale = 50`) : ça marche.** Log `render scale: r.SecondaryScreenPercentage.GameViewport=50 in
+  Orbitals/Saved/Config/Switch2/Engine.ini`, `RomFS overlay: 1 files added`. Dump Shift+F9 : passes 3D
+  `vp 0,0 480x540` (2704) et `vp 480,0 480x540` (720) au lieu de 960x1080 ; passes 1920x1080 (13) gardées pour
+  l'image finale. Capture : deux vues rendues, 3D plus douce, HUD net. Gain GPU pas mesuré (le log mélange menus
+  et jeu : médiane `gpu avg` 6,1 ms avant, 6,4 ms ici, scènes différentes) : à mesurer avec `ORBITALS_AB` si utile.
+  À regarder : bande sombre en bas de la vue droite sur la capture (décor ou bord de l'upscale, non tranché).
 
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
