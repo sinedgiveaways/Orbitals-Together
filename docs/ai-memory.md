@@ -28,11 +28,30 @@ sur la branche voulue et lui donner cette consigne :
 
 À relire en premier par l'IA qui prend le relais ; mettre à jour quand un point change.
 
+- **22/12/2026 — LAN natif Windows : correctif de test validé par le mainteneur, intégration Git encore à faire.**
+  Base : [`5a4e9f7`](https://github.com/sinedgiveaways/Orbitals-Together/commit/5a4e9f702216113e92b3043424718b41a6d54954)
+  sur `codex/windows-lan-ip`. Le LAN connecté déclenchait encore l'applet demandant une seconde manette
+  et proposait le partage navigateur. Le build local `0.6.20-lan-applet-test` limite l'applet à un joueur
+  local en mode LAN explicite et ne propose pas de partage navigateur dans ce mode
+  (`runtime/sdk/ov/ov_input.c`, `runtime/stream/stream_win.c`). Sined a confirmé le LAN en jeu sur
+  deux PC, mais le logo Deluxe du titre avait disparu. Les deux diagnostics du 22/12 confirment
+  le montage de l'add-on ; les vidéos d'introduction ne sont pas en cause selon Sined.
+  Deuxième build local `0.6.20-lan-platform-test` : conserver les corrections précédentes et, dans
+  `runtime/sdk/ov/ov_lansession.c`, ne plus imposer `DefaultPlatformService=Null` dans l'overlay
+  Engine.ini ; conserver le choix d'origine ainsi que les URL et le pilote réseau IP du LAN.
+  Six vérifications synthétiques de l'overlay, sept vérifications de l'applet et compilation Windows
+  runtime-only (257 unités) réussies ; identifiant de compatibilité DLL inchangé `6403bfc6dcab72c4`.
+  Remplacement de l'exécutable seul, sans Prepare. À 03:48 (heure française), Sined confirme que
+  cette deuxième variante fonctionne. Pas de modification des contrôles de possession du DLC ;
+  disponibilité individuelle des bonus non vérifiée. Pas de test Windows indépendant par l'IA.
+  Intégrer le correctif validé sur la branche LAN après comparaison avec son état actuel ; ne pas
+  confondre ce build local avec une version publiée ni répéter les tests déjà validés.
+
 - **Version publiée** : 0.6.20 (16/12, tag `v0.6.20`, voir plus bas). Fusionnées sur `main` depuis (18/12, non publiées) :
   #134 (diagnostic `indw:` pour #25), #137 (diagnostic des bornes de profondeur, `ORBITALS_DEPTH_BOUNDS`, défaut
   comme la console ; CI verte sur la fusion avec `main`, pas lancé en jeu), docs (#142, #143, #146, #147). **#135
   (`OQ_LARGE`) fermée sans fusion** (18/12, mainteneur) : seul gain sur le 4790K, travail arrêté ; branche
-  `perf/occlusion-capacity` gardée. Aucune PR ouverte. La branche `test/ch6-occlusion-capacity` (essais FPS de
+  `perf/occlusion-capacity` gardée. PR ouverte : #150 (diagnostic `indcs:` pour #25, à fusionner ou fermer selon le résultat). La branche `test/ch6-occlusion-capacity` (essais FPS de
   l'autre IA) n'est pas à fusionner telle quelle : elle change aussi `build-windows.yml`.
 - **Règle du mainteneur (18/12)** : mettre à jour ce fichier à chaque étape (build lancé, message posté, PR fusionnée
   ou fermée), pour ne rien oublier. Rappelé aussi dans `.kiro/steering/shared-memory.md`.
@@ -88,6 +107,67 @@ sur la branche voulue et lui donner cette consigne :
     pas d'`orbitalgame.dll` préparée). Le seul périphérique Vulkan disponible après chargement du pilote logiciel
     est llvmpipe, limité aux sous-groupes de 8. La RX 6650 XT de Samro fixe ceux du compute à 32. Aucun résultat de
     reproduction en écran partagé sur ce cloud.
+    **Résultat des deux sauts séparés (19/12, Samro, ZIP `20261218-222601`, build `0.6.20-8-g3c95831`, `import`,
+    commentaire 7860093954)** : `SKIP_PROGRAMS=e520a44d83a5a55a` seul (`orbitals.1.log`) et `41339f48ce93a680` seul
+    (`orbitals.log`) **bloquent tous les deux** (`upload submit failed (-4)`), avec 8 `indbad:` chacun. Ni l'un ni
+    l'autre n'est donc la cause ; le « pas de blocage » avec les deux sautés (run du 17/12, 4 426 trames, un seul run)
+    n'est pas une preuve. Dans les deux runs, les 7 premiers `indbad:` ont `fi 0` et ne bloquent pas ; **le dernier a
+    `fi` corrompu et précède le blocage** (`ic 0x4229a534 fi 0xbed24024` ; `ic 0xff000000 fi 0xff000000`). Les 8
+    lignes `indw:` de chaque run ne nomment que `d0af38b78d71f25d` (texel buffer en écriture sur la plage).
+    **Lecture du SPIR-V de `d0af38b7` (19/12, statique)** : c'est lui qui écrit les enregistrements de 5 mots
+    (indices `5i` à `5i+4`) : mot 0 lu dans un texel buffer, mot 1 `Shl(…)` d'une valeur issue d'un `Phi` (index
+    calculé, texel lu ou **relecture de l'image de stockage elle-même**), mot 2 lu dans un texel buffer, mots 3 et 4
+    à 0. Cinq mots, c'est la forme d'un `VkDrawIndexedIndirectCommand` (`indexCount`, `instanceCount`, `firstIndex`,
+    `baseVertex`, `firstInstance`). Et `e520a44d` comme `41339f48` font `atomicAdd(1)` sur le même type de texel buffer
+    à l'indice `5i+1`, soit `instanceCount`. Lecture : `d0af38b7` initialise les arguments, les deux autres
+    incrémentent `instanceCount`. Cela explique que sauter `d0af38b7` bloque plus tôt (rien ne remet les compteurs à
+    zéro) et que sauter un seul des deux autres ne change rien (l'autre, ou un troisième, incrémente encore). **Non
+    prouvé** : l'identité du mot 1 avec l'`instanceCount` du draw, et d'où vient la valeur aberrante. Pistes : la
+    valeur initiale du mot 1 dépend d'une relecture de l'enregistrement lui-même ; un `fi` aberrant (mot 4, que
+    `d0af38b7` met à 0) veut dire que l'enregistrement n'a pas été réécrit avant le draw ou l'a été après.
+    **Prochain pas, du code** : relever les 5 mots de l'enregistrement du draw `b0bfec4a` avant `d0af38b7`, entre
+    `d0af38b7` et les compteurs, et avant le draw (lecture GPU, comme `IND_READ`). Plus de test par saut de programme.
+    **Vérifié dans les logs (19/12)** : l'adresse fautive est toujours la base du texel buffer de `d0af38b7` plus un
+    multiple de 20 octets (`0xf21a31b28` = `0xf21a31b00` + 2 × 20 ; `0x…bdc` = + 11 × 20 ; `0xf2532312c` = + 15 × 20) :
+    les arguments du draw sont bien ses enregistrements de 5 mots.
+    **Build envoyé (19/12, Kiro)** : PR #150 (branche `diag/25-record-words`, `v0.6.20-28-g2d9e317`, run CI 50462867766,
+    vérification syntaxique clang, pas lancé en jeu). Avec `ORBITALS_SHADOW_WATCH_CS=d0af38b78d71f25d`, les texel
+    buffers de `d0af38b7` sont copiés avant et après chacun de ses dispatchs (indirects compris), et après tout autre
+    dispatch compute qui les écrit (texel ou storage buffer) ; à chaque `indbad:`, des lignes `indcs:` donnent les
+    5 mots de l'enregistrement dans chaque copie des deux dernières trames, dans l'ordre. Demandé à Samro (commentaire
+    7863596917) : un run sans `SKIP_PROGRAMS`, `import`, avec `SHADOW_WATCH_CS`, `IND_READ=b0bfec4a`, `TRACE=perf`,
+    `GPU_CRUMBS_DRAW=1`. Lecture attendue : la première copie où les mots deviennent absurdes nomme le dispatch
+    fautif ; si même la copie juste après `d0af38b7` est propre et le draw lit du faux, l'écriture vient d'ailleurs
+    (un draw, une copie, ou un ordre GPU non garanti entre les dispatchs).
+    **Résultat `indcs:` (20/12, Samro, ZIP `20261219-225342`, `0.6.20-28-g2d9e317`, `import`, commentaire
+    7880075369)** : un blocage, un seul `indbad:` (f5024, `0xf39871d04`). Enregistrement du draw dans les copies :
+    `6 6 0 0 0` avant et après `d0af38b7` aux frames 5023 et 5024, puis **`6 ff000020 0 0 0` juste après `d0af38b7`
+    au dispatch 2470** (f5024) : `d0af38b7` écrit lui-même l'`instanceCount` absurde. Les mots lus à la fin de la passe
+    (`ic 0xa5eabcd4 fi 0x73ae9cd3`) viennent après le draw qui a perdu le périphérique : ne pas s'y fier.
+    **SPIR-V de `d0af38b7` décompilé (spirv-cross)** : c'est le `DrawIndirectArgsGen` de Niagara. Pour chaque tâche de 5
+    mots (texel buffer lié en 2/4) : `dest = t[0]`, `instanceCount = compteurs[t[1]]` (image `r32ui` liaison 6, le
+    tampon des compteurs d'instances GPU ; ou une indirection liaison 3/5 si `t[4] & 1`), décalé de 1 si `t[4] & 2`,
+    écrit avec `t[2]`, `t[3]`, 0, 0 dans les arguments (liaison 7) ; les invocations suivantes remettent à 0 les
+    compteurs listés après les tâches. `d0af38b7` ne fait que recopier : **le compteur valait déjà `0xff000020`**.
+    Correction de l'entrée du 19/12 : `e520a44d`/`41339f48` n'ajoutent pas au mot `5i+1` des arguments, ils font
+    `atomicAdd` sur ce tampon des compteurs, comme toutes les simulations Niagara.
+    **Le contrôle `cswatch` (déjà dans le runtime) l'a vu** : compteurs `[0xf397ea000, 0xf397ec000)`, case `0xb3` passée de
+    0 à `0xff000020` entre la copie après `abb2ff6c199dd8fa` et la copie après `efffe9fb9ccaa380` (f5023), dans la même
+    soumission. Écrivains compute de ce tampon dans la frame : `9e06e132` (x2), `5c2871db`, `abb2ff6c`, `efffe9fb`,
+    `c7f08c8e` (x2), `4c96b100` (x2), `d0af38b7`. `efffe9fb` (simulation, 64 invocations par groupe) compte ses
+    particules vivantes par un arbre de sommes en mémoire partagée puis un `imageAtomicAdd` du total (au plus 64) par
+    groupe ; barrières `OpControlBarrier(Workgroup, Workgroup, 0x108)` correctes ; rien ne peut y ajouter
+    `0xff000000`. Donc les bits hauts (`0xff000000`, comme `0xbf800000`, `0x3f800000`, `0xbe000000` = -1,0, 1,0, -0,125 :
+    des flottants) sont entrés dans la case sans passer par un dispatch compute : écriture CPU (en `import` la mémoire
+    est partagée, une écriture CPU arrive à tout moment), copie ou clear GPU (pas suivis par le ring `cswatch`), ou
+    draw. Signature : un flottant écrit dans une case de compteur, puis le compte ajouté par-dessus.
+    **Test suivant, sans nouveau build** (même exe, run 50462867766) : ajouter `ORBITALS_WRITE_WATCH=cs` (outil du
+    26/11, `nvn2.c`) : les pages du tampon des compteurs passent en lecture seule à chaque présentation et chaque
+    première écriture CPU par page et par frame donne une ligne `write watch: frame N write at ... from host rip`.
+    Une ligne à la frame du basculement `cswatch` désigne le CPU (le rip donne la fonction du jeu) ; aucune ligne
+    désigne une copie ou un clear GPU.
+    **Envoyé à Samro le 20/12** (commentaire 7883526219) : ce test, avec `SHADOW_WATCH_CS`, `IND_READ`, `TRACE=perf`
+    et `GPU_CRUMBS_DRAW` comme avant. En attente.
   - **Nettoyage de `orbitals-analysis` (16/12/2026, après la 0.6.20)** : 53 assets supprimés (3,6 Gio, toutes les
     captures et tous les diagnostics du 12 au 15/12 et les autres runs du 16/12) : leurs bugs sont corrigés et les
     entrées ci-dessous citent encore leurs identifiants, qui n'existent plus. Gardés (0,84 Gio) : `20261216-132145` et
@@ -294,6 +374,37 @@ sur la branche voulue et lui donner cette consigne :
   et 16/12 plus bas.
 - **Linux : pas une cible (mainteneur, 16/12).** Seuls des builds Windows sont publiés et Linux n'a jamais été testé ;
   ne pas proposer de test ni de travail Linux, ni le citer en « non testé ». Linux reste l'hôte de compilation de la CI.
+- **Rapport RecompLauncher 216824 (19/12, 0.6.20, i5-9600K 6 cœurs sans HT, RTX 4060, pilote 621.24, `mirror`,
+  RomFS sur `E:`)** : « pas de ZL/ZR pour le joueur navigateur » et « la version d'avant tournait à pleine vitesse ».
+  *ZL/ZR navigateur* (`runtime/stream/stream_win.c`, page) : la manette les a (LT/RT = boutons 6/7 en mapping
+  `standard` seulement ; une manette exposée en mapping non standard, triggers en axes, ne les envoie pas), le clavier
+  aussi (touches 1 et 3, bits 256 et 512) mais l'aide de la page et `docs/remote-play.md` ne le disent pas ; **les
+  commandes tactiles n'ont ni ZL ni ZR** (X, Y, A, B, L, R, -, + seulement). **Corrigé (19/12, branche
+  `feat/browser-touch-zl-zr`)** : boutons tactiles ZL/ZR (bits 8 et 9) sous L et R, « 1/3 = ZL/ZR » dans l'aide de la
+  page, `docs/remote-play.md` et les deux README. Pas encore testé sur un téléphone. **Manette en mapping non standard
+  (gâchettes en axes, Firefox et certaines manettes DirectInput ou Linux) aussi corrigée** : un axe qui vaut moins de
+  -0,5 au premier échantillon est une gâchette (repos à -1, un stick est à 0) ; les deux premiers sont ZL et ZR,
+  pressés au-delà de -0,5 (un quart de course), et les sticks prennent les quatre premiers autres axes (avant, un
+  trigger en axe 3 pouvait bloquer la caméra). Vérifié par un banc Node sur le code extrait de la page (pad standard,
+  DualShock 4 non standard de Firefox, pad non standard sans gâchette en axe). Limite : un navigateur qui donne 0
+  aux axes avant le premier mouvement fait prendre la gâchette pour un stick. **Stick droit tactile (caméra) ajouté
+  (19/12)** : il manquait aussi ; un second stick à gauche des boutons A/B/X/Y (au-dessus en portrait), même code que
+  le gauche. Vérifié dans Chromium sans interface à 844x390 et 390x844 : glisser le stick droit donne rx/ry (23169,
+  23169 en haut à droite), le gauche lx, relâcher remet à 0 ; aucun chevauchement.
+  **Testé par le mainteneur le 19/12 : tout fonctionne** (ZL/ZR tactiles, manette non standard, stick droit) ;
+  PR #153 fusionnée. *Vitesse* : le log ne couvre que les logos, le menu titre et
+  le menu F1 (pas de partie) ; 29,2 fps de moyenne sur 60 s pour un plafond de 30, donc pleine vitesse dans ce qu'il
+  montre. La génération d'images a été activée pendant la session (F1, 4x puis 2x, présentation passée en `fifo`).
+  Le disque ne joue que sur les chargements. Suspects si la partie est plus lente qu'en 0.6.19 : `WB_MIRROR=wait`
+  (+13,6 ms par trame mesurés sur un 4790K) et `WB_UNSIZED=merge` (ici 48 Mio comparés par trame au menu,
+  57 748 Mio sur 1 200 trames ; coût jamais mesuré sur un CPU lent). Test possible chez le joueur : un A/B dans un run
+  en partie (`ORBITALS_AB=30`, `ORBITALS_WB_MIRROR=ab`, puis `ORBITALS_WB_UNSIZED=ab`).
+  **Issue #156 (21/12, boxiiekick, sans doute le même joueur : `E:\orbitals-together`, i5-9600K)** : 14-16 fps et son
+  en retard dans les cinématiques ; il écrit « RTX 4090 » alors que le log du rapport 216824 montre une RTX 4060
+  (question posée). Son essai de l'A/B a échoué sur une erreur PowerShell : les deux lignes collées sur une seule, sans
+  `;` avant `.\orbitals-together.exe`. Réponse (commentaire 7905842362) : une ligne par run avec `;`, frame
+  generation coupée, envoyer `orbitals.log` et `orbitals.1.log`. En attente. Leçon : donner les commandes PowerShell
+  sur une seule ligne avec `;`, prêtes à coller.
 - **Autres bugs ouverts** : aucun hors #25 et #133. Polygones noirs en coop : **plus revus en 0.6.19** (mainteneur,
   16/12), considérés corrigés par le retour à `SUBMIT_CATCHUP=rec`. Ultrawide (#38) clos le 14/12 : en place
   depuis 0.6.16 (`ultrawide = 1`), confirmé en 21:9 ; la branche `feat/ultrawide-experiment` (première tentative,
@@ -307,6 +418,81 @@ sur la branche voulue et lui donner cette consigne :
   Le fork public `sinedgiveaways/tool` a été supprimé par le mainteneur (16/12, l'API répond 404).
 - **Vérifications** : `uv run tools/docs/check.py` passe de nouveau (14/12). Le hook de commit
   (`tools/git/pre-commit`) n'a donc plus de raison d'être contourné.
+
+### 22/12/2026 — patch complet du build LAN validé
+
+Reconstruction des modifications exactes du build `0.6.20-lan-platform-test` : patch applet original conservé et suppression de l'unique override de service en ligne. Base `5a4e9f702216113e92b3043424718b41a6d54954`. Copier le diff dans un fichier `.patch`, puis vérifier `git apply --check` avant application sur cette base (vérifié hors jeu le 22/12). Si la branche a avancé, comparer les trois fichiers avant intégration. Le libellé de version de test était un override de build, sans changement du code de version ni de l'ABI.
+
+```diff
+--- a/runtime/sdk/ov/ov_input.c
++++ b/runtime/sdk/ov/ov_input.c
+@@ -18,6 +18,7 @@
+ #include "host.h"
+ #include "input.h"
+ #include "ov.h"
++#include "ov_lansession.h"
+ #include "platform/platform.h"
+ #include "steam_rpt.h"
+ #include "ui/menu/menu.h"
+@@ -207,6 +208,9 @@
+     const int8_t *arg = arg_p(c, 1);
+     if (!arg) rt_fatal("nn::hid::ShowControllerSupport: null arg");
+     int lo = arg[0] < 1 ? 1 : arg[0], hi = arg[1] < 1 || arg[1] > INPUT_MAX_PLAYERS ? INPUT_MAX_PLAYERS : arg[1];
++    // The other LAN player is a separate Unreal process, not a local controller.
++    int lan = ov_lansession_local() != NULL;
++    if (lan) lo = hi = 1;
+     uint32_t mask = input_player_mask();
+     int have = 0;
+     while (have < hi && (mask >> have & 1)) have++;   // players 1..have, without a gap
+@@ -220,7 +224,7 @@
+     // Remote Play Together (steam/steam_rpt.h): picking local multiplayer opens the Steam invite list. It does not wait
+     // here for the guests: the game thread blocked in the applet would present no frame, so neither the overlay nor
+     // the guests' stream would move; the player picks the mode again once the friends' controllers are in.
+-    if (steam_rpt_multiplayer(lo, have)) {
++    if (!lan && steam_rpt_multiplayer(lo, have)) {
+     } else if (!players) {   // the game goes back to its title without a word (#106, #160): say why on screen
+         char text[256];
+         snprintf(text, sizeof text, menu_text(UI_NOTICE_PADS_MISSING), lo, have);
+--- a/runtime/stream/stream_win.c
++++ b/runtime/stream/stream_win.c
+@@ -29,6 +29,7 @@
+ #include "cfg.h"
+ #include "host.h"
+ #include "input.h"
++#include "ov_lansession.h"
+ #include "platform/platform.h"
+ #include "stream/stream.h"
+ #include "ui/menu/menu.h"
+@@ -793,6 +794,8 @@
+ }
+ 
+ int webplay_start(void) {
++    // LAN peers bring their own local inputs; browser player 2 belongs to split-screen.
++    if (ov_lansession_local()) return 0;
+     plat_mutex_lock(&g_lock);
+     int s = g_state;
+     char link[256];
+@@ -840,7 +843,7 @@
+     webplay_start();
+ }
+ 
+-int webplay_available(void) { return 1; }
++int webplay_available(void) { return !ov_lansession_local(); }
+ int webplay_state(void) { return g_state; }
+ int webplay_clients(void) { return g_running && C.active ? 1 : 0; }
+ 
+--- a/runtime/sdk/ov/ov_lansession.c
++++ b/runtime/sdk/ov/ov_lansession.c
+@@ -119,7 +119,7 @@
+             "+NetDriverDefinitions=(DefName=\"BeaconNetDriver\",DriverClassName=\"/Script/OnlineSubsystemUtils.IpNetDriver\","
+             "DriverClassNameFallback=\"/Script/OnlineSubsystemUtils.IpNetDriver\")\n";
+         length = snprintf(text, capacity,
+-                          "%.*s\n[OnlineSubsystem]\nDefaultPlatformService=Null\n"
++                          "%.*s\n"
+                           "[/Script/Engine.Engine]\n%s[/Script/Engine.GameEngine]\n%s"
+                           "[/Script/OnlineSubsystemUtils.IpNetDriver]\n"
+                           "NetConnectionClassName=/Script/OnlineSubsystemUtils.IpConnection\nMaxPortCountToTry=0\n"
+```
 
 ## Repères historiques vérifiables
 
