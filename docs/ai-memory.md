@@ -221,6 +221,12 @@ sur la branche voulue et lui donner cette consigne :
   pas mesuré au chapitre 6 ; depuis, 0.6.20 a mis `WB_MIRROR=wait` et `WB_UNSIZED=merge` par défaut (+13,6 ms par
   trame mesurés sur le 4790K, « rien de visible sur 4080 » sans scène nommée). Piste : A/B `wb_mirror = ab` avec
   `ab = 30` au chapitre 6, immobile après le chargement (pas pendant), proposé au mainteneur.
+  **Résultat (22/12, diagnostic `20261222-185038`, 0.7.1, RTX 4080 / 13700KF, `wb_mirror = ab`, `ab = 30`, chapitre 6)** :
+  `tools/run/ab.py` : A (`after`) 43 fenêtres, 43,48 ms par image (médiane 48,20), replay 18,33 ms, GPU 11,11 ms ;
+  B (`wait`, le défaut) 50 fenêtres, 55,75 ms (58,69), replay 30,26 ms, GPU 15,44 ms. **`wait` coûte +12,3 ms par
+  image (+28 %)** au chapitre 6 sur le 4080 : ~18 fps au lieu de ~23. Même sans lui, pas de 30 fps : il reste ~10 ms
+  au-dessus du budget (replay et autres attentes). `WB_GPU` (passe compute, branche `test/ch6-occlusion-capacity`)
+  avait été écarté sur le 4790K (plus lent, une perte Vulkan) : ne pas le reprendre tel quel.
 
   **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
   et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.
