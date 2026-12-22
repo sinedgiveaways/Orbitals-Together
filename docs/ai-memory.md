@@ -46,6 +46,10 @@ sur la branche voulue et lui donner cette consigne :
   disponibilité individuelle des bonus non vérifiée. Pas de test Windows indépendant par l'IA.
   Intégrer le correctif validé sur la branche LAN après comparaison avec son état actuel ; ne pas
   confondre ce build local avec une version publiée ni répéter les tests déjà validés.
+  **Intégré (22/12, Kiro)** : le patch de la section « patch complet du build LAN validé » appliqué tel quel
+  (`git apply --check` puis `git apply`, sans retouche) sur `codex/windows-lan-ip` (`80fe395`), `main` fusionné
+  (`83eec2a`), build Windows CI réussi (run 50958532724). Pas de nouveau test en jeu : c'est le code déjà validé.
+  PR vers `main` ouverte ; à publier avec la prochaine version.
 
 - **Version publiée** : 0.6.20 (16/12, tag `v0.6.20`, voir plus bas). Fusionnées sur `main` depuis (18/12, non publiées) :
   #134 (diagnostic `indw:` pour #25), #137 (diagnostic des bornes de profondeur, `ORBITALS_DEPTH_BOUNDS`, défaut
