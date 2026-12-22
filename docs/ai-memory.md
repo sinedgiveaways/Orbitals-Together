@@ -172,6 +172,8 @@ sur la branche voulue et lui donner cette consigne :
   bruit de deux parties. Sur RTX 4080 le jeu reste à 30 fps de toute façon : l'option sert aux cartes plus faibles.
   Garde de lecture de ChatGPT (c889932) appliquée : si `Engine.ini` existe (RomFS ou overlay LAN) mais ne se lit
   pas, rien n'est posé, pour ne pas masquer ses réglages.
+  **Fusionné (22/12, PR #172, demandé par le mainteneur).** `exefs.7z` (asset 921912870 de `analysis-data`) est
+  **gardé** sur la release privée pour les prochaines analyses (décision du mainteneur) : ne pas le supprimer.
 
   **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
   et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.
