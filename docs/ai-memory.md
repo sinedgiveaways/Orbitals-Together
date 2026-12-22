@@ -188,6 +188,9 @@ sur la branche voulue et lui donner cette consigne :
   **Publiée (22/12, demandé par le mainteneur)** : PR #179 fusionnée, tag `v0.7.1` sur `d958ea9`, run publish
   51113970826 réussi, `orbitals-together-0.7.1-windows-x64.zip` (177,6 Mo), notes posées avec `tools/build/notes.py`,
   release « latest ».
+  **README : section 7 « Réglages graphiques » / « Graphics settings » (22/12, Kiro, branche `docs/readme-graphics`,
+  demandé par le mainteneur)** : onglets Écran et Graphismes de F1, choix, défaut et moment d'application tirés de
+  `settings_tabs.cpp`, `cfg.c` et `fr.po` ; sections suivantes renumérotées (8 à 10). Montré au mainteneur avant fusion.
 
   **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
   et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.

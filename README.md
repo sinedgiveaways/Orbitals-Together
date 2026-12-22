@@ -27,9 +27,10 @@ make it better (see part 8). Development, test builds and bug reports happen her
 4. [Play two players locally](#4-play-two-players-locally)
 5. [Local play with a remote friend: Steam Remote Play Together](#5-local-play-with-a-remote-friend-steam-remote-play-together)
 6. [Online play in a browser](#6-online-play-in-a-browser)
-7. [If something goes wrong](#7-if-something-goes-wrong)
-8. [Fork and improve the project](#8-fork-and-improve-the-project)
-9. [Patch notes](#9-patch-notes)
+7. [Graphics settings](#7-graphics-settings)
+8. [If something goes wrong](#8-if-something-goes-wrong)
+9. [Fork and improve the project](#9-fork-and-improve-the-project)
+10. [Patch notes](#10-patch-notes)
 
 ---
 
@@ -175,7 +176,38 @@ no Steam, no port to open.
 - Your friend's gamepad follows your F1 > Controls > **Button layout**: in Automatic, an Xbox or PlayStation pad goes
   by its labels. For Xbox button icons on both halves of the screen, set F1 > Controls > **Button icons** to Xbox.
 
-## 7. If something goes wrong
+## 7. Graphics settings
+
+Open the menu with **F1**. Every setting starts at what the console does; the lighter ones are for weaker PCs.
+"At once" settings apply while you play, the others at the next game start.
+
+**Screen tab**
+
+| Setting | Choices (default first) | What it does |
+|---|---|---|
+| Fullscreen | Off, On | The game fills the screen; F11 toggles it. At once. |
+| Window size | 1920x1080, … | The window's size when not fullscreen. At once. |
+| Ultrawide FOV | Off, On | Keeps the game's vertical field of view, so a window wider than 16:9 shows more on the sides. The wider picture applies at the next start. |
+| Presentation | Mailbox, VSync, Immediate | How finished frames reach the screen. At once. |
+| Graphics card | automatic (the first dedicated card), … | The card that draws the game, when the PC has several. Next start. |
+| Performance overlay | Off, FPS, Full | Frame rate in the top right corner; Full adds frame times, CPU, GPU and memory load and temperatures. F10 cycles the modes. At once. |
+| Frame generation | Off, Automatic, 2x, 3x, 4x | Frames made between the game's own: 2x turns 30 fps into 60. Adds up to one frame of delay, and fast motion can smear. Not on the console. At once. |
+| Picture shape | Keep (bars), Stretch | When the window's shape differs from the game's 16:9 (the Steam Deck's 16:10 screen): black bars, or stretched. At once. |
+| HDR | Automatic, Off | The game's own HDR picture when Windows is in HDR (Settings > Display > Use HDR). At once. |
+
+**Graphics tab**
+
+| Setting | Choices (default first) | What it does |
+|---|---|---|
+| Scaling to the window | AMD FSR 1, Bilinear | How the picture is enlarged when the window is bigger than the game's 1920x1080. FSR keeps edges sharper. At once. |
+| FSR sharpness | 80 % (0 to 100) | Sharpening after FSR; 0 turns it off. At once. |
+| Quality | Console, Low, Medium, High, Very high, Custom | Sets texture filtering and texture quality at once. Changing one of them makes it Custom. |
+| Texture filtering | Game, 2x, 4x, 8x, 16x | Sharpness of textures seen far away or at a low angle. Game uses what each texture asks for. Small effect on the frame rate. Next start. |
+| Texture quality | Full, Half, Quarter | Half and Quarter skip the textures' finest levels: less work for the graphics card's memory, blurrier surfaces up close. Small effect on the frame rate. Next start. |
+| 3D resolution | Stock, 100 %, 75 %, 67 %, 50 % | The share of each view the game renders its 3D at, then scales up; the HUD stays sharp. At 50 % a split-screen view renders at 480x540 instead of 960x1080. Lighter for the graphics card, blurrier; it does not help a PC held back by its processor. Next start. |
+| Console mode | Docked, Handheld | Whether the game thinks it runs docked or handheld. Docked, it draws the scene smaller and enlarges it itself; handheld, at full resolution with smaller shadows: sharper but more work for the graphics card. Next start. |
+
+## 8. If something goes wrong
 
 Open an [issue](https://github.com/sinedgiveaways/Orbitals-Together/issues) and attach the logs from the game folder:
 
@@ -191,7 +223,7 @@ Say what you were doing, and add a screenshot or a video if you can.
 For a bug that comes and goes, turn on F1 > Advanced > Diagnostics > **Diagnostic mode** and restart: press **F9** when
 the bug is on screen, and the diagnostic zip takes that capture too ([docs/diagnostic-mode.md](docs/diagnostic-mode.md)).
 
-## 8. Fork and improve the project
+## 9. Fork and improve the project
 
 Anyone can **fork** this repository (the **Fork** button at the top of the page), change the code and publish their
 own version, under the terms of the GPL-3.0.
@@ -222,7 +254,7 @@ own version, under the terms of the GPL-3.0.
 
 ---
 
-## 9. Patch notes
+## 10. Patch notes
 
 What each version added or fixed, newest first. The full notes, with what was tested and the known issues, are in
 [CHANGELOG.md](CHANGELOG.md).

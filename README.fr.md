@@ -28,9 +28,10 @@ se font aussi ici.
 4. [Jouer à deux en local](#4-jouer-à-deux-en-local)
 5. [Partie locale avec un ami à distance : Steam Remote Play Together](#5-partie-locale-avec-un-ami-à-distance--steam-remote-play-together)
 6. [Partie en ligne dans un navigateur](#6-partie-en-ligne-dans-un-navigateur)
-7. [En cas de problème](#7-en-cas-de-problème)
-8. [Forker et améliorer le projet](#8-forker-et-améliorer-le-projet)
-9. [Notes de version](#9-notes-de-version)
+7. [Réglages graphiques](#7-réglages-graphiques)
+8. [En cas de problème](#8-en-cas-de-problème)
+9. [Forker et améliorer le projet](#9-forker-et-améliorer-le-projet)
+10. [Notes de version](#10-notes-de-version)
 
 ---
 
@@ -181,7 +182,38 @@ votre côté : pas de Steam, pas de port à ouvrir.
   Xbox ou PlayStation suit ce qui est écrit sur ses boutons. Pour des icônes Xbox sur les deux moitiés de l'écran,
   réglez F1 > Commandes > **Icônes des boutons** sur Xbox.
 
-## 7. En cas de problème
+## 7. Réglages graphiques
+
+Ouvrez le menu avec **F1**. Chaque réglage part de ce que fait la console ; les réglages plus légers sont pour les PC
+moins puissants. Les réglages « tout de suite » s'appliquent en jouant, les autres au prochain démarrage du jeu.
+
+**Onglet Écran**
+
+| Réglage | Choix (par défaut en premier) | Ce qu'il fait |
+|---|---|---|
+| Plein écran | Désactivé, Activé | Le jeu occupe tout l'écran ; F11 bascule. Tout de suite. |
+| Taille de la fenêtre | 1920x1080, … | La taille de la fenêtre hors plein écran. Tout de suite. |
+| Ultrawide FOV | Désactivé, Activé | Garde le champ de vision vertical du jeu : une fenêtre plus large que 16:9 montre plus sur les côtés. L'image élargie s'applique au prochain démarrage. |
+| Présentation | Mailbox, VSync, Immédiate | Comment les images terminées arrivent à l'écran. Tout de suite. |
+| Carte graphique | automatique (la première carte dédiée), … | La carte qui dessine le jeu, quand le PC en a plusieurs. Prochain démarrage. |
+| Indicateur de performances | Désactivé, FPS, Complet | Images par seconde en haut à droite ; Complet ajoute les temps d'image, la charge du CPU, du GPU et de la mémoire et les températures. F10 fait défiler les modes. Tout de suite. |
+| Génération d'images | Désactivé, Automatique, 2x, 3x, 4x | Des images créées entre celles du jeu : 2x transforme 30 fps en 60. Ajoute jusqu'à une image de retard, et les mouvements rapides peuvent baver. Absent de la console. Tout de suite. |
+| Forme de l'image | Garder (bandes), Étirer | Quand la forme de la fenêtre diffère du 16:9 du jeu (l'écran 16:10 du Steam Deck) : bandes noires, ou image étirée. Tout de suite. |
+| HDR | Automatique, Désactivé | L'image HDR du jeu quand Windows est en HDR (Paramètres > Affichage > Utiliser le HDR). Tout de suite. |
+
+**Onglet Graphismes**
+
+| Réglage | Choix (par défaut en premier) | Ce qu'il fait |
+|---|---|---|
+| Mise à l'échelle de la fenêtre | AMD FSR 1, Bilinéaire | Comment l'image est agrandie quand la fenêtre dépasse le 1920x1080 du jeu. FSR garde les bords plus nets. Tout de suite. |
+| Netteté FSR | 80 % (0 à 100) | Accentuation après FSR ; 0 la désactive. Tout de suite. |
+| Qualité | Console, Basse, Moyenne, Haute, Très haute, Personnalisée | Règle d'un coup le filtrage et la qualité des textures. Changer l'un des deux passe en Personnalisée. |
+| Filtrage des textures | Jeu, 2x, 4x, 8x, 16x | Netteté des textures vues de loin ou sous un angle rasant. « Jeu » utilise ce que demande chaque texture. Peu d'effet sur les images par seconde. Prochain démarrage. |
+| Qualité des textures | Complète, Moitié, Quart | Moitié et Quart sautent les niveaux les plus fins des textures : moins de travail pour la mémoire de la carte graphique, des surfaces plus floues de près. Peu d'effet sur les images par seconde. Prochain démarrage. |
+| Résolution 3D | Origine, 100 %, 75 %, 67 %, 50 % | La part de chaque vue à laquelle le jeu calcule sa 3D, avant de l'agrandir ; l'interface reste nette. À 50 %, une vue de l'écran partagé est calculée en 480x540 au lieu de 960x1080. Plus léger pour la carte graphique, plus flou ; n'aide pas un PC limité par son processeur. Prochain démarrage. |
+| Mode de la console | Mode TV, Mode portable | Si le jeu se croit en mode TV ou portable. En mode TV, il dessine la scène plus petite et l'agrandit lui-même ; en portable, à pleine résolution avec des ombres plus petites : plus net, mais plus de travail pour la carte graphique. Prochain démarrage. |
+
+## 8. En cas de problème
 
 Ouvrez une [issue](https://github.com/sinedgiveaways/Orbitals-Together/issues) et joignez les journaux du dossier du
 jeu :
@@ -199,7 +231,7 @@ Pour un bug qui va et vient, activez F1 > Avancé > Diagnostics > **Mode diagnos
 
 Dites ce que vous faisiez, et ajoutez une capture ou une vidéo si possible.
 
-## 8. Forker et améliorer le projet
+## 9. Forker et améliorer le projet
 
 Tout le monde peut **forker** ce dépôt (bouton **Fork** en haut de la page), modifier le code et publier sa propre
 version, dans le respect de la licence GPL-3.0.
@@ -230,7 +262,7 @@ version, dans le respect de la licence GPL-3.0.
 
 ---
 
-## 9. Notes de version
+## 10. Notes de version
 
 Ce que chaque version a ajouté ou corrigé, de la plus récente à la plus ancienne. Les notes complètes, avec ce qui a
 été testé et les problèmes connus, sont dans [CHANGELOG.md](CHANGELOG.md) (en anglais).
