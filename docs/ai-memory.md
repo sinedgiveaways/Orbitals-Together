@@ -68,6 +68,10 @@ sur la branche voulue et lui donner cette consigne :
   `docs/check.py`, build CI. Pas testé : un vrai partage (changement de profil en cours de partie, adaptation sur un
   lien lent, coût de 1080p sur un 6 cœurs). Ensuite : la détection des parties LAN, sur le port **7777** (choix du
   mainteneur) : réponse depuis le socket du jeu dans `ov_socket.c`.
+  **Testé par le mainteneur (22/12, diagnostic `20261222-054222`, `0.7.0-1-ga53f041`, i7-13700KF + RTX 4080)** :
+  « ça fonctionne ». 11 changements de profil en cours de partage (720p, 1080p, 480p), chacun réinitialise VP8 à la
+  bonne taille et au bon débit ; aucune ligne `FATAL` ; 28-30 fps côté hôte, 1080p compris. Aucune ligne
+  `stream: rate` : lien sans saturation, le débit adaptatif n'a pas été mis à l'épreuve. PR #160 fusionnée.
 - **Version publiée** : **0.7.0** (22/12, tag `v0.7.0`) : LAN Windows (#158), commandes du navigateur (#153), diagnostics
   #134 et #137 ; pas de nouveau setup (code du jeu et shaders inchangés). Avant : 0.6.20 (16/12, tag `v0.6.20`, voir plus bas). Fusionnées sur `main` depuis (18/12, non publiées) :
   #134 (diagnostic `indw:` pour #25), #137 (diagnostic des bornes de profondeur, `ORBITALS_DEPTH_BOUNDS`, défaut
