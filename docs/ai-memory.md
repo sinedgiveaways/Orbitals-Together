@@ -227,6 +227,10 @@ sur la branche voulue et lui donner cette consigne :
   image (+28 %)** au chapitre 6 sur le 4080 : ~18 fps au lieu de ~23. Même sans lui, pas de 30 fps : il reste ~10 ms
   au-dessus du budget (replay et autres attentes). `WB_GPU` (passe compute, branche `test/ch6-occlusion-capacity`)
   avait été écarté sur le 4790K (plus lent, une perte Vulkan) : ne pas le reprendre tel quel.
+  **Arrêté pour l'instant (22/12, mainteneur)** : chapitre 6 à ~18 fps sur RTX 4080 noté comme problème connu ; ni
+  réduction du coût de `wait` ni profil du reste sans nouvelle demande. Pistes gardées : n'attendre que pour les pages
+  qui posent problème (~12 ms possibles), profil du chapitre 6 pour les ~10 ms restantes. Traînées non vérifiables
+  pendant le test (personnage immobile) ; elles venaient des chapitres 2 et 8.
 
   **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
   et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.
