@@ -902,6 +902,11 @@ diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
   WebRTC, protection contre abus, TURN maintenu et chiffré selon besoin. Vérifier deux réseaux réels
   (direct et relais forcé), reconnection, latence et coop en jeu avant release. Pas d'installation chez
   le mainteneur ni de service publié par ChatGPT.
+  **Répartition (22/12, mainteneur)** : ChatGPT fait toute l'intégration du LAN par Internet ; Kiro la vérifie quand
+  le mainteneur la lui donne. Kiro ne commence rien de ce chantier de lui-même. Points que Kiro regardera : build
+  Windows de libdatachannel et de ses dépendances dans la CI (licences, sans binaire non vérifié), gardes du LAN actuel
+  inchangées, seul le pair authentifié accepté par `ov_socket.c`, comportement sans relais (CGNAT, 4G) et message clair
+  en cas d'échec, essai réel entre deux réseaux et en jeu.
 
   **23/12/2026 — build autonome Windows x64 (ChatGPT)** : à la demande du mainteneur, compilation du lanceur natif PE x64 via Zig 0.15.2 et paquet portable avec Node 24.24.0 et le binding Windows 0.33.7 officiel (libdatachannel 0.24.6). SHA256 de node.exe comparé au SHASUMS256 officiel ; ZIP vérifié. Le diagnostic direct est strictement loopback, sans TURN ni STUN, et échoue à la moindre perte ou corruption. Quatre sessions du même code sous Linux (trois directement et une via le lanceur compilé Linux), 4 800 datagrammes simultanés reçus intacts, toutes les 11 tailles et les 200 RTT par session validés. Ce n'est **pas** un build du jeu : aucun changement de runtime Orbitals ni lancement Windows effectué. Archive de test portable fournie au mainteneur : `Orbitals-LAN-P2P-Test-Windows-x64.zip`, SHA256 `90be0e5324b9d29dd900992e07d15bda2cb0a75d4554948287c7e00c4403ed77`. Prochaine étape réelle : intégration native dans les sockets LAN et signalisation autorisée avant un premier EXE du jeu. Ne pas répéter le test loopback déjà validé.
 
