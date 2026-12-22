@@ -28,6 +28,25 @@ sur la branche voulue et lui donner cette consigne :
 
 À relire en premier par l'IA qui prend le relais ; mettre à jour quand un point change.
 
+- **22/12/2026 — LAN natif Windows : correctif de test validé par le mainteneur, intégration Git encore à faire.**
+  Base : [`5a4e9f7`](https://github.com/sinedgiveaways/Orbitals-Together/commit/5a4e9f702216113e92b3043424718b41a6d54954)
+  sur `codex/windows-lan-ip`. Le LAN connecté déclenchait encore l'applet demandant une seconde manette
+  et proposait le partage navigateur. Le build local `0.6.20-lan-applet-test` limite l'applet à un joueur
+  local en mode LAN explicite et ne propose pas de partage navigateur dans ce mode
+  (`runtime/sdk/ov/ov_input.c`, `runtime/stream/stream_win.c`). Sined a confirmé le LAN en jeu sur
+  deux PC, mais le logo Deluxe du titre avait disparu. Les deux diagnostics du 22/12 confirment
+  le montage de l'add-on ; les vidéos d'introduction ne sont pas en cause selon Sined.
+  Deuxième build local `0.6.20-lan-platform-test` : conserver les corrections précédentes et, dans
+  `runtime/sdk/ov/ov_lansession.c`, ne plus imposer `DefaultPlatformService=Null` dans l'overlay
+  Engine.ini ; conserver le choix d'origine ainsi que les URL et le pilote réseau IP du LAN.
+  Six vérifications synthétiques de l'overlay, sept vérifications de l'applet et compilation Windows
+  runtime-only (257 unités) réussies ; identifiant de compatibilité DLL inchangé `6403bfc6dcab72c4`.
+  Remplacement de l'exécutable seul, sans Prepare. À 03:48 (heure française), Sined confirme que
+  cette deuxième variante fonctionne. Pas de modification des contrôles de possession du DLC ;
+  disponibilité individuelle des bonus non vérifiée. Pas de test Windows indépendant par l'IA.
+  Intégrer le correctif validé sur la branche LAN après comparaison avec son état actuel ; ne pas
+  confondre ce build local avec une version publiée ni répéter les tests déjà validés.
+
 - **Version publiée** : 0.6.20 (16/12, tag `v0.6.20`, voir plus bas). Fusionnées sur `main` depuis (18/12, non publiées) :
   #134 (diagnostic `indw:` pour #25), #137 (diagnostic des bornes de profondeur, `ORBITALS_DEPTH_BOUNDS`, défaut
   comme la console ; CI verte sur la fusion avec `main`, pas lancé en jeu), docs (#142, #143, #146, #147). **#135
