@@ -2189,6 +2189,18 @@ msgctxt "UI_MENU_STREAM_FAILED"
 msgid "failed (see the log)"
 msgstr "échec (voir le journal)"
 
+msgctxt "UI_MENU_STREAM_COPY_LINK"
+msgid "Copy the link"
+msgstr "Copier le lien"
+
+msgctxt "UI_MENU_STREAM_COPY_LINK_DESC"
+msgid ""
+"Copies the browser link to the clipboard again, to send it to your friend. The link is shown here "
+"while the stream is on."
+msgstr ""
+"Copie à nouveau le lien du navigateur dans le presse-papiers, pour l'envoyer à votre ami. Le lien "
+"s'affiche ici tant que le partage est lancé."
+
 msgctxt "UI_MENU_STREAM_QUALITY"
 msgid "Browser stream quality"
 msgstr "Qualité du partage navigateur"
