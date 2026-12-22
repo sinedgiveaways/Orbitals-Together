@@ -85,6 +85,16 @@ sur la branche voulue et lui donner cette consigne :
   du jeu puis remplace `d0` par `ORBITALS_RENDER_SCALE` quand il n'est pas `stock`. Autres CVars repérées :
   `r.DynamicRes.OperationMode` lu seulement par `main+0x35cfe00`, `r.DynamicRes.Min/MaxScreenPercentage` par
   `main+0x2d3a710`, `+0x45eaaa0`, `+0x45eb990`.
+  **Correctif fait (22/12, Kiro, branche `feat/render-scale`, PR #172)** : l'overlay INI/`-DPCVars` est retiré de
+  `romfs.c` (prouvé sans effet). Patch set `render-scale` (`ORBITALS_PATCH_RENDER_SCALE`, actif par défaut), site
+  `main+0x410e6c8` `96fd5eee` -> `adrp x16, page ; ldr x16, [x16, #0x128] ; blr x16`, fonction hôte
+  `runtime/core/boot/render_scale.c` : journalise `render scale: the game's upscaler setting writes
+  r.ScreenPercentage=…  (level N of [table])`, remplace `d0` si l'option n'est pas `stock`, puis appelle le `Printf` du
+  jeu (x8 et les autres registres intacts). Le niveau n'est plus dans un registre au site : retrouvé en cherchant la
+  valeur dans le tableau (`x20` = le réglage). Le site change le code généré : le setup régénère `orbitalgame.dll`
+  après la mise à jour (`patches-*.txt` est dans la clé de l'étape). Mot d'origine vérifié par `recomp/patches.py`
+  sur l'exefs. À vérifier en jeu : la ligne du log apparaît-elle (sinon le jeu n'appelle pas ce réglage et la valeur
+  vient d'ailleurs), puis dump Shift+F9 à 50 % (480x540 par vue attendu).
 
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
