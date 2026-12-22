@@ -23,8 +23,10 @@ How it flows:
 - While the browser is connected, each present blits the swapchain image to the profile's size (`ORBITALS_STREAM_QUALITY`: 480p, 720p,
   1080p) and reads it back
   (`gfx_present.c`); `webplay_push_video` copies the newest one for the encoder thread (30 per second at most). The
-  game's output stream hands its float samples over (`webplay_push_audio`). VP8 from 1.5, 4.5 or 8 Mb/s, then down a quarter when frames are dropped or the round trip passes
-  400 ms and back up after 5 clean seconds (`adapt_rate`); Opus 20 ms frames.
+  game's output stream hands its float samples over (`webplay_push_audio`). VP8 from 1.5, 4.5 or 8 Mb/s, then down a quarter when frames are dropped or the round trip grows past
+  twice its resting value plus 80 ms (or 400 ms), back up after 5 calm seconds (`adapt_rate`; the socket goes to
+  cloudflared on this PC, which buffers, so the round trip is what shows a slow link); a `stream: link:` log line
+  every 10 s; Opus 20 ms frames.
 - Once a second the page sends its clock, last round trip and decoded frames (0x12); the host answers (type 5) with
   the clock, its rate and the size: the page's Stats and F1's numbers (`webplay_stats`).
 - The address is the room's secret: anyone with it can join as player 2 while the stream runs. Stop ends it.

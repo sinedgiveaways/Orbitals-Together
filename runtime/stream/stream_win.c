@@ -41,7 +41,8 @@
 
 // ORBITALS_STREAM_QUALITY (F1 > Game): the picture size and its starting rate; 720p at 4.5 Mb/s is MTF's "Balanced"
 // preset, the only one before 0.7.1. The rate then follows the link (adapt_rate): down a quarter when frames had to be
-// dropped or the browser's round trip passes 400 ms, back up a tenth after 5 clean seconds, never below a third.
+// dropped or the browser's round trip grows well past its resting value, back up a tenth after 5 calm seconds, never
+// below a third.
 typedef struct { const char *name; int w, h, kbps; } StreamProfile;
 static const StreamProfile k_profiles[] = {{"480p", 854, 480, 1500}, {"720p", 1280, 720, 4500}, {"1080p", 1920, 1080, 8000}};
 static const StreamProfile *profile(void) {
@@ -76,6 +77,7 @@ static HANDLE g_cf_proc, g_cf_job, g_cf_pipe;
 // the link's state: frames ws_send dropped, the browser's last round trip and decoded frames a second (its 0x12
 // packet), the rate the encoder uses now; read by the menu through webplay_stats
 static volatile int g_drops, g_rtt_ms, g_fps_rx, g_kbps_now;
+static int g_rtt_base;   // adapt_rate's resting round trip, 0 again for each browser
 
 // encoder input, handed over by the present and audio threads
 static PlatEvent g_wake;
@@ -477,7 +479,7 @@ static void handle_conn(SOCKET s) {
     }
     plat_mutex_lock(&g_send_lock);
     C.sock = s, C.active = 1, C.player = p, C.need_kf = 1, C.last_input_ns = plat_now_ns();
-    g_rtt_ms = g_fps_rx = 0;
+    g_rtt_ms = g_fps_rx = g_rtt_base = 0;
     plat_mutex_unlock(&g_send_lock);
     rt_log("stream: a browser joined as player %d", p + 1);
     notice_text(UI_NOTICE_STREAM_JOINED, NULL, 6);
@@ -540,24 +542,38 @@ static void send_video(int kf, int w, int h, const uint8_t *data, size_t sz) {
 }
 
 // Once a second: the rate the link takes (see StreamProfile). cfg is the encoder's, changed in place.
+// Frames dropped at the socket hardly ever show a slow link: the socket goes to cloudflared on this PC, which buffers
+// (the owner's 1080p over 4G on 22/12/2026 dropped none). A filling buffer shows as a round trip that grows, so the
+// round trip is compared with its resting value (the lowest seen, drifting up slowly when the network changes):
+// down when it passes twice that plus 80 ms, or 400 ms; up only near rest. Every 10 s a "stream: link:" line.
 static void adapt_rate(vpx_codec_ctx_t *vpx, vpx_codec_enc_cfg_t *cfg, int target) {
     static uint64_t next_ns;
-    static int last_drops, clean, logged;
+    static int last_drops, clean, logged, tick, tick_drops;
+    int base = g_rtt_base;
     uint64_t now = plat_now_ns();
     if (now < next_ns) return;
     next_ns = now + 1000000000ull;
     int drops = g_drops - last_drops, rtt = g_rtt_ms, cur = (int)cfg->rc_target_bitrate, want = cur;
     last_drops = g_drops;
-    if (drops >= 2 || rtt > 400) want = cur * 3 / 4, clean = 0;
-    else if (!drops && rtt < 200 && ++clean >= 5) want = cur + cur / 10 + 50, clean = 0;
+    if (rtt > 0) base = g_rtt_base = !base || rtt < base ? rtt : base + (rtt - base + 31) / 32;
+    int late = rtt > 0 && (rtt > 400 || rtt > 2 * base + 80), calm = rtt > 0 && rtt < base + base / 3 + 40;
+    if (drops >= 2 || late) want = cur * 3 / 4, clean = 0;
+    else if (!drops && calm && ++clean >= 5) want = cur + cur / 10 + 50, clean = 0;
+    else if (!calm) clean = 0;
     if (want < target / 3) want = target / 3;
     if (want > target) want = target;
+    tick_drops += drops;
+    if (++tick >= 10) {
+        rt_log("stream: link: round trip %d ms (rest %d), %d fps in the browser, %d kb/s, %d frames dropped in 10 s", rtt,
+               base, g_fps_rx, want, tick_drops);
+        tick = tick_drops = 0;
+    }
     if (want == cur) return;
     cfg->rc_target_bitrate = (unsigned)want;
     if (vpx_codec_enc_config_set(vpx, cfg) != VPX_CODEC_OK) { cfg->rc_target_bitrate = (unsigned)cur; return; }
     g_kbps_now = want;
     if (logged++ < 40)
-        rt_log("stream: rate %d -> %d kb/s (%d frames dropped, round trip %d ms)", cur, want, drops, rtt);
+        rt_log("stream: rate %d -> %d kb/s (%d frames dropped, round trip %d ms, rest %d)", cur, want, drops, rtt, base);
 }
 
 static void encoder_main(void *arg) {
