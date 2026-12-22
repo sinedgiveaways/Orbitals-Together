@@ -106,7 +106,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_FREE_CORES` | `runtime/core/kernel/kernel_cores.c:27` | "0" keeps the gate, like unset |
 | `ORBITALS_FS_SOLID` | `runtime/gfx/vk/pipe/vk_pipeline.c:750` | ORBITALS_FS_SOLID=<hash>[,<hash>...] (diagnosis): fragment shaders with that SPIR-V hash (the dump's sh_<hash>, FNV-1a of the module's bytes) are replaced by solid.frag, which writes magenta; "all" replaces every fragmen |
 | `ORBITALS_FULLSCREEN` | `runtime/gfx/nvn/host/gfx_present.c:97` | ORBITALS_FULLSCREEN, which the back end applies at start and whenever a cfg_set changes them (window_settings_live -> gfx_window_apply_settings). |
-| `ORBITALS_GAME_DIR` | `runtime/core/base/cfg.c:670` |  |
+| `ORBITALS_GAME_DIR` | `runtime/core/base/cfg.c:671` |  |
 | `ORBITALS_GEN_WATCH` | `runtime/gfx/nvn/procs/nvn2.c:85` | ORBITALS_GEN_WATCH=1: who writes the generated programs. At the first one, a 32 MiB window around its code is made read-only (committed read-write pages only); each later write there logs the host instruction (addr2line  |
 | `ORBITALS_GLYPH_DUMP` | `runtime/ui/glyphs/glyphs.c:237` | ORBITALS_GLYPH_DUMP=<dir>: every RGBA8 1024x1024 upload is saved as <dir>/glyph_<addr>.rgba (raw rows, as uploaded) with its hash in the log, and the redrawn sheet beside it as glyph_<addr>_<kind>.rgba. |
 | `ORBITALS_GPL` | `runtime/gfx/vk/device/vk_caps.c:50` | ORBITALS_GPL=0 forces it): vk_caps.gpl = 0, the extension stays disabled, and pipelines are built whole. - no 32-lane pin (no subgroupSizeControl, 32 outside min..max, or ORBITALS_VK_SUBGROUP_PIN=0): stages run at the de |
@@ -217,7 +217,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_PUSH_SKIP` | `runtime/gfx/vk/exec/vk_exec_bind.c:966` | ORBITALS_PUSH_SKIP on) and nothing made the build unrepeatable; allocated sets are always bound to the one written last. |
 | `ORBITALS_PUSH_STAGE` | `runtime/gfx/vk/pipe/vk_pipeline.c:162` |  |
 | `ORBITALS_QORDER_LOG` | `runtime/gfx/vk/exec/vk_exec.c:510` | ORBITALS_QORDER_LOG=N (diagnosis): the first N queue switches, each with what the queue before it ran since its turn began (draws, dispatches, ops), to tell which stages the queues pass each other. |
-| `ORBITALS_QUALITY` | `runtime/ui/menu/settings_tabs.cpp:210` |  |
+| `ORBITALS_QUALITY` | `runtime/ui/menu/settings_tabs.cpp:212` |  |
 | `ORBITALS_QUEUE_HOLD_MS` | `runtime/gfx/vk/device/vk_backend.c:232` | ORBITALS_QUEUE_HOLD_MS (3: Hookshot's first) without them the front end lets it go as it stands. Replay thread, rl not held. |
 | `ORBITALS_QUEUE_WAITS` | `runtime/gfx/nvn/api/nvn_qorder.c:52` | ORBITALS_QUEUE_WAITS, default 0; 1 on, "ab": in the B blocks). MKW's two worker queues pass stages back and forth with nvnCommandBufferWaitEvent; replayed in submit order on our one Vulkan queue, a wait the signals submi |
 | `ORBITALS_RDOC` | `runtime/core/diag/rdoc.c:40` | ORBITALS_RDOC=<frame>[,<frame>...] captures those presented frames; ORBITALS_RDOC_DIR is the output directory (default build/captures); ORBITALS_RDOC_DLL overrides the library's path (renderdoc.dll, librenderdoc.so). Onl |
@@ -303,9 +303,9 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_SPLIT_US_B` | `runtime/gfx/vk/exec/vk_exec.c:370` |  |
 | `ORBITALS_STANDIN_MAGENTA` | `runtime/gfx/vk/exec/vk_exec_view.c:78` | ORBITALS_STANDIN_MAGENTA=1 (diagnosis) fills the sampled ones magenta, to see where they are drawn. |
 | `ORBITALS_STEAM_APPID` | `runtime/steam/steam_rpt.c:99` | ORBITALS_STEAM_APPID set (a number, or auto: the game Steam started), the game process starts Steam's API as that App ID before the game boots; Steam then streams the window and the sound to the guests itself, and this f |
-| `ORBITALS_STEAM_APPIDS` | `runtime/ui/menu/settings_tabs.cpp:262` |  |
+| `ORBITALS_STEAM_APPIDS` | `runtime/ui/menu/settings_tabs.cpp:264` |  |
 | `ORBITALS_STEAM_INVITE` | `runtime/steam/steam_rpt.c:193` |  |
-| `ORBITALS_STICK_DEADZONE` | `runtime/ui/menu/settings_tabs.cpp:397` | input.c |
+| `ORBITALS_STICK_DEADZONE` | `runtime/ui/menu/settings_tabs.cpp:399` | input.c |
 | `ORBITALS_STREAM_QUALITY` | `runtime/stream/stream_win.c:49` | ORBITALS_STREAM_QUALITY (F1 > Game): the picture size and its starting rate; 720p at 4.5 Mb/s is MTF's "Balanced" preset, the only one before 0.7.1. The rate then follows the link (adapt_rate): down a quarter when frames |
 | `ORBITALS_SUBMIT_CATCHUP` | `runtime/gfx/nvn/api/nvn_api_core.c:856` | ORBITALS_SUBMIT_CATCHUP (default rec, 0 on Linux; 1 the full wait; 0 no wait; "ab", "report"): with 1 the submit returns once its replay and GPU work are done, as on the console, where the GPU runs a submit right after i |
 | `ORBITALS_SUBMIT_THREAD` | `runtime/gfx/vk/device/vk_sync.c:540` | ORBITALS_SUBMIT_THREAD (default 1; "ab" in the B blocks only): a part's vkQueueSubmit2 (vk_sync_split_with) is not made on the replay thread, the race frame's critical path, but by the thread "vk submit": in the race ~1, |
@@ -352,8 +352,9 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_UBO_WATCH` | `runtime/gfx/vk/diag/vk_ubo_watch.c:24` | ORBITALS_UBO_WATCH=<hex address>[,...] (diagnosis): each dispatch or draw that binds a uniform block at one of those addresses logs, once per frame and address, the block's first 0x80 bytes as the replay binds them (the  |
 | `ORBITALS_ULTRAWIDE` | `runtime/core/boot/ultrawide.c:43` | ORBITALS_ULTRAWIDE): the four calls of FParse::Resolution (main+0x35d2360) come here. Unreal parses "WxH" strings there: the r.SetRes console command (main+0x34cadb0, main+0x34cae14), the game engine's resolution setting |
 | `ORBITALS_UPDATE_AS` | `runtime/ui/launcher/launcher.cpp:885` | ORBITALS_UPDATE_AS (tools/prepare/update.py: compare as that version). ORBITALS_LAUNCHER_UPDATE=1 takes the update offered at once, as its button does. The last run's notice (launcher_lastrun.h) is read during a shot onl |
-| `ORBITALS_UPDATE_CHECK` | `runtime/ui/menu/settings_tabs.cpp:417` | ui/launcher/launcher_update.cpp; not offered under RecompLauncher, which updates the game itself |
+| `ORBITALS_UPDATE_CHECK` | `runtime/ui/menu/settings_tabs.cpp:447` | ui/launcher/launcher_update.cpp; not offered under RecompLauncher, which updates the game itself |
 | `ORBITALS_UPDATE_REPO` | `runtime/ui/launcher/launcher.cpp:290` | Problems are reported where the updates come from, Orbitals-Together (update.py): development moved there and pmocer-latibro, where reports went until 27/11/2026, is retired (14/12/2026). ORBITALS_UPDATE_REPO, set for a  |
+| `ORBITALS_UPDATE_TEST` | `runtime/ui/launcher/launcher_update.cpp:130` | ORBITALS_UPDATE_TEST): a GitHub token that reads the private repository of the test builds (update.py TEST_REPO). Kept in test-builds.key next to the program, encrypted for this Windows account with DPAPI (crypt32, loade |
 | `ORBITALS_UPLOAD_TIME` | `runtime/gfx/vk/mem/vk_mem_uptime.c:28` | ORBITALS_UPLOAD_TIME=1 (diagnosis): the GPU time of each upload batch (vk_mem_upload.c), from a timestamp at its start to one at its end, logged with what it held when it took over 50 ms, and the longest so far. Why: the |
 | `ORBITALS_UPSCALER` | `runtime/gfx/vk/device/vk_fsr.c:161` | ORBITALS_UPSCALER=fsr\|bilinear picks it, ORBITALS_SHARPNESS (0..100, 0 = no RCAS pass) sets RCAS; both apply at the next frame.  Per frame: EASU reads the source through a view of its own format (the same colour conversi |
 | `ORBITALS_USNAP_AT_SUBMIT` | `runtime/gfx/vk/mem/vk_usnap_take.c:42` | On by default where submits no longer wait for their replay (Windows, ORBITALS_SUBMIT_CATCHUP, nvn_api_core.c): 12/12/2026, i7-4790K, chapters 6 and 10, no artefact without the wait with it on, about 20 ms a frame saved. |

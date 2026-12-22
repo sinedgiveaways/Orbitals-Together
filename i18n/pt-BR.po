@@ -1897,6 +1897,51 @@ msgstr ""
 "Ao iniciar, pergunta ao GitHub se há uma versão mais nova do port e a oferece na tela inicial "
 "(alguns segundos no máximo, nada sem conexão)."
 
+msgctxt "UI_MENU_UPDATE_TEST"
+msgid "Test builds"
+msgstr ""
+
+msgctxt "UI_MENU_UPDATE_TEST_DESC"
+msgid ""
+"Also offers the maintainer's test builds as updates, before they are final. They need the test "
+"builds key below. Checked at the next start of the launcher."
+msgstr ""
+
+msgctxt "UI_MENU_TEST_KEY"
+msgid "Test builds key"
+msgstr ""
+
+msgctxt "UI_MENU_TEST_KEY_DESC"
+msgid ""
+"Copy the key, then select this row: it is taken from the clipboard, which is then emptied, and "
+"kept encrypted for this Windows account next to the program. It is never shown, logged or put in "
+"the diagnostic. Select it again with another key to replace it."
+msgstr ""
+
+msgctxt "UI_MENU_TEST_KEY_NONE"
+msgid "not set"
+msgstr ""
+
+msgctxt "UI_MENU_TEST_KEY_SAVED"
+msgid "saved"
+msgstr ""
+
+msgctxt "UI_MENU_TEST_KEY_REFUSED"
+msgid "refused by GitHub"
+msgstr ""
+
+msgctxt "UI_MENU_TEST_KEY_NOT_KEY"
+msgid "no key in the clipboard"
+msgstr ""
+
+msgctxt "UI_MENU_TEST_KEY_FORGET"
+msgid "Forget the key"
+msgstr ""
+
+msgctxt "UI_MENU_TEST_KEY_FORGET_DESC"
+msgid "Removes the saved key: only final releases are offered then."
+msgstr ""
+
 msgctxt "UI_MENU_SKIP_LOGOS"
 msgid "Skip the startup logos"
 msgstr "Pular os logotipos iniciais"
