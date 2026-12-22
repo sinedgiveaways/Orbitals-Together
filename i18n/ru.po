@@ -2191,7 +2191,7 @@ msgctxt "UI_MENU_RENDER_SCALE_DESC"
 msgid ""
 "The resolution the game renders its 3D at, in percent of the picture; the HUD stays sharp. Lower "
 "is lighter for the graphics card, blurrier. Stock leaves the game's own setting. Applies at the "
-"next start. Test: it may have no effect."
+"next start."
 msgstr ""
 
 msgctxt "UI_MENU_RENDER_SCALE_STOCK"

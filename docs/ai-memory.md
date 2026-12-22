@@ -180,6 +180,11 @@ sur la branche voulue et lui donner cette consigne :
   parties (7–8 fps, intervalles ~130 ms, attentes de fence 13–27 %) : GPU ~34–36 ms en stock comme à 50 % (25–34 ms) ;
   la résolution ne l'allège pas, le coût de ce passage ne dépend pas des pixels. Pas de travail de perf lancé sur ce
   PC (règle no-4790k-tests).
+  **0.7.1 préparée (22/12, Kiro, branche `release/0.7.1`)** : CHANGELOG (résolution 3D, recherche LAN, qualité et
+  débit du stream, cadence, compteurs, correctif `added_init`; problème connu Cloudflare), README/README.fr (version,
+  zip, notes), phrase « En test : peut n'avoir aucun effet » retirée de la description de l'option (pot + fr ; les
+  autres langues montrent l'anglais). Code du jeu et shaders identiques à v0.7.0 : pas de nouveau setup. PR #176
+  (lien navigateur) hors de la version. Tag `v0.7.1` à poser après accord du mainteneur.
 
   **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
   et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.
