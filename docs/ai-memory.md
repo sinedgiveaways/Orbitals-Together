@@ -177,6 +177,10 @@ sur la branche voulue et lui donner cette consigne :
   version »). Rejoindre par IP sonde d'abord : autre version refusée, pas de réponse = rejoint comme avant. Vérifié
   ici : banc C sur la boucle locale (sonde, balayage, un paquet de jeu et un `OTLAN1` trop court passent au jeu),
   tests i18n. Pas testé : deux PC Windows (le socket de l'hôte n'existe qu'après les logos, ligne `bind ... :7777`).
+  **Testé par le mainteneur (22/12, build de test `test-8cb2df4`, diagnostics `20261222-133225` hôte i7-13700KF et
+  `20261222-133255` client i7-4790K)** : « ça fonctionne ». L'hôte a répondu 8 fois à la recherche du client
+  (`lan: answered a search from 192.168.x.170`), le client a rejoint `192.168.x.192:7777`, aucune ligne `FATAL`.
+  Les logs ne disent pas si la réponse venait du broadcast ou du balayage d'adresses. PR #169 fusionnée.
 - **Version publiée** : **0.7.0** (22/12, tag `v0.7.0`) : LAN Windows (#158), commandes du navigateur (#153), diagnostics
   #134 et #137 ; pas de nouveau setup (code du jeu et shaders inchangés). Avant : 0.6.20 (16/12, tag `v0.6.20`, voir plus bas). Fusionnées sur `main` depuis (18/12, non publiées) :
   #134 (diagnostic `indw:` pour #25), #137 (diagnostic des bornes de profondeur, `ORBITALS_DEPTH_BOUNDS`, défaut
