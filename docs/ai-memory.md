@@ -240,6 +240,17 @@ sur la branche voulue et lui donner cette consigne :
   de log. Raison : en portable le jeu redemandait ses manettes en boucle (diagnostic `20261222-180905`). Ne pas rouvrir
   ce chantier sans demande du mainteneur.
   Confirmé par le mainteneur sur `test-ad336e2` : l'option n'apparaît plus ; PR #181 fusionnée.
+- **22/12/2026 — plantage GPU intermittent au démarrage (NVIDIA RTX 4080, 13700KF).** Diagnostic
+  `20261222-190306` (`0.7.1-3-gad336e2`, mode TV) : `vk: device fault: write invalid at 0 (precision 0x1000)` puis
+  `FATAL: vk: upload submit failed (-4)` (appareil perdu). **Même signature** que la 1re partie en mode portable du
+  diagnostic `20261222-180905` (0.7.1) : image 23, après le lot d'envoi 91 (fini), dans une passe de rendu
+  (`colour formats 97, depth format 130`, 1920x1080 en mode TV, 1600x900 en portable), la barrière d'avant finie.
+  Donc pas lié au mode portable. Une écriture du GPU à l'adresse 0 (page nulle) juste après les logos
+  (`skip_logos = 1`). Fréquence : 2 sur une dizaine de parties distinctes du 22/12 ; aucune dans les builds
+  `e165137`, `2f995e1`, `ea08336`, `2be0ba0` (même code que 0.7.1 pour ces dernières), donc pas une régression
+  prouvée. L'ini avait encore `wb_mirror = ab` et `ab = 30` (pas la cause : la 1re fois ils n'y étaient pas).
+  Pistes : programmes de la fin de la liste `last 64 programs` (clés SPIR-V dans le log), adresse de stockage nulle
+  dans la passe de l'image 23.
 
   **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
   et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.
