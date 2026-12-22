@@ -61,7 +61,7 @@ From the `orbitals-together` folder, in PowerShell. Paths use forward slashes: a
 | `.\setup\python\python.exe setup/src/tools/shaders/class_diff.py --keys BAD,GOOD` | Two programs side by side: render targets, depth output and inputs from the header, the IPA addresses and constant words only one reads, the instruction forms whose counts differ |
 | `.\setup\python\python.exe setup/src/tools/shaders/base_origin.py --keys KEY,...` | Where the texture handles of those programs come from (constant words, OR'ed sampler words) |
 | `.\setup\python\python.exe setup/src/tools/shaders/show.py [--stage 2] [--keys PREFIX]` | The dumped programs of one stage as decoded instructions (geometry by default). Game code: into a chat only |
-| `uv run tools/analisis/disasm.py main+0x<offset> [--count N] [--exefs DIR]` | Disassembles game code at a crash address, with names from the binary DB; its output only goes into a chat, never into a file in a repository |
+| `uv run tools/analisis/disasm.py main+0x<offset> [--count N] [--exefs DIR]` | Disassembles game code at a crash address, with names from the binary DB; its output goes into a chat or the private release, never into a file in a repository |
 
 A run that meets new programs dumps them; translating them and running again is the loop that brought the level from
 211 to 687 programs. Each pass can reveal more.
@@ -78,11 +78,18 @@ its GitHub connection's allowed list. Until 14/12/2026 the release was on `sined
 repository that GitHub does not let be made private; its assets were moved and deleted there. Never upload game data to
 a public repository.
 
-Nothing derived from the game goes into a repository or stays on a release:
+What may go on that release (the owner's decision of 22/12/2026: the rule below was written while the analysis release
+was on the public `sinedgiveaways/tool`; `orbitals-analysis` is private, so game-derived files the analysis needs may
+go there, and nowhere else). Nothing of the game ever goes into a git repository or onto a public one, and a game file
+on the release is removed once no open investigation needs it:
 
-| May be uploaded | Must not be uploaded |
+| May be uploaded to `analysis-data` (private) | Never uploaded |
 |---|---|
-| `orbitals.log`, `spirv/failed.tsv`, the census outputs above, a frame dump's `images.txt`, `passes.txt`, `stats.txt`, screen recordings | `spirv-dump/`, `spirv/*.spv`, a dump's `.png` and `sh_*.spv`, `exefs/`, the RomFS, Lichii GPU traces (`.lxtrace`), disassembly |
+| `orbitals.log`, diagnostic ZIPs, `spirv/failed.tsv`, the census outputs above, frame dumps whole (`images.txt`, `passes.txt`, `stats.txt`, their `.png`), screen recordings, `spirv.7z` and `spirv-dump/` (the shaders), the game's `exefs/` (its code: `main`, `sdk`, `subsdk0`, `main.npdm`), `build/bindb.sqlite` | the RomFS (the game's assets, 23 GB, not needed to analyse), keys, saves, anything to a public repository or into git |
+
+Why it is still kept small: GitHub hosts a private release too, and its terms forbid hosting others' copyrighted
+works; a game file there is the owner's own copy, for the analysis, kept only as long as it is used. An assistant
+that downloads one keeps it out of the repository's working tree (`build/` or a temporary folder) and deletes it after.
 
 A recording is read by extracting frames and the audio level per second with ffmpeg (a contact sheet every few
 seconds; `astats` RMS per second to tell a silent logo from a quiet one).

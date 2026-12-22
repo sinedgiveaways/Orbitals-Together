@@ -23,6 +23,10 @@ sur la branche voulue et lui donner cette consigne :
   `sinedgiveaways/orbitals-analysis` (depuis le 14/12/2026). Avant : `sinedgiveaways/tool`, fork public de Lichii,
   supprimé le 14/12 : le port l'a dépassé, Lichii n'est plus une référence. Commandes dans
   [workflow](workflow.md#exchanging-data). L'IA doit avoir ce dépôt dans les dépôts autorisés de sa connexion GitHub.
+  **Règle changée le 22/12/2026 (mainteneur)** : le dépôt étant privé, la release peut recevoir les fichiers du jeu
+  utiles à l'analyse (`exefs/`, dumps complets avec leurs `.png`, shaders, `bindb.sqlite`), supprimés quand plus
+  aucune enquête ne s'en sert. Toujours interdits : la RomFS, les clés, les sauvegardes, git et tout dépôt public.
+  Une IA qui télécharge un de ces fichiers le garde hors de l'arbre du dépôt et l'efface ensuite.
 
 ## Où on en est (16/12/2026, `main` après la 0.6.20)
 
