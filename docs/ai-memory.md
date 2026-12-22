@@ -126,6 +126,18 @@ sur la branche voulue et lui donner cette consigne :
   pas de test demandé à Sined. Validation future : mêmes passes 3D, deux vues et HUD, stock vs 50 % ;
   les allocations peuvent être alignées, vérifier aussi les rectangles actifs, temps GPU hors capture.
 
+  **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
+  et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.
+  Le bloc romfs.c exact du build (blob `d7effe4f3dd9e46f8f5c016cd7b857f138e81ce2`) passe 42 combinaisons,
+  184 assertions (LAN absent/hôte/client, Engine.ini absent/existant, profils, stock et valeur invalide) et
+  200 stress tests déterministes (40 overlays par essai, 1595 lectures du dernier overlay), ASan/UBSan
+  sans erreur. Vérifié le dernier texte écrit ; fusion des sections par Unreal non vérifiée.
+  Cas limite reproductible hors jeu : si `romfs_read_top` échoue alors que l'Engine.ini original ou un
+  overlay existe, la branche peut poser un fichier avec seulement la CVar. Une garde (ci-dessous, non
+  appliquée) préserve le fichier et ne pose rien dans les deux cas simulés ; les 184 assertions et le
+  stress test restent verts. Pas de preuve de ce problème en jeu ni de besoin de test supplémentaire
+  du mainteneur. Le build normal est prêt à être validé en jeu, résolution réelle non encore confirmée.
+
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
   les profils 480p/720p/1080p, débit adaptatif et statistiques RTT/FPS. Ne pas les réimplémenter.
@@ -929,6 +941,30 @@ Base `main`, blob `runtime/sdk/fs/romfs.c` `c12264512280f53bfe1c46fcfcdcf4e5b7cc
      added_init();
      if (noverlay) qsort(overlays, noverlay, sizeof *overlays, overlay_order);
      // two dirs replacing one file: the later dir wins (MODS order); the loser's strings are freed
+```
+
+### 22/12/2026 — garde de lecture pour le code secondaire intégré
+
+Sur `ea08336`, blob `d7effe4f3dd9e46f8f5c016cd7b857f138e81ce2`. Le patch ci-dessous couvre seulement les échecs de lecture de la config existante.
+
+```diff
+--- a/runtime/sdk/fs/romfs.c
++++ b/runtime/sdk/fs/romfs.c
+@@ -440,7 +440,14 @@
+     const char *name = OV_LAN_ENGINE;   // Orbitals/Saved/Config/Switch2/Engine.ini, the player's config layer
+     uint64_t size = 0, i = lower(name);
+     if (i >= file_count || strcmp(entry_name(entry(i)), name)) i = ADDED;
++    int prior = 0;
++    for (size_t k = 0; k < noverlay; k++)
++        if (!strcmp(overlays[k].name, name)) prior = 1;
+     uint8_t *old = romfs_read_top(name, &size);
++    if (!old && (i != ADDED || prior)) {
++        rt_log("render scale: cannot read existing %s; the game's own resolution", name);
++        return;
++    }
+     size_t n = old ? (size_t)size : 0;
+     if (n > 64 * 1024 || (old && memchr(old, 0, n))) {
+         free(old);
 ```
 
 ## Repères historiques vérifiables
