@@ -50,6 +50,12 @@ sur la branche voulue et lui donner cette consigne :
   (`git apply --check` puis `git apply`, sans retouche) sur `codex/windows-lan-ip` (`80fe395`), `main` fusionné
   (`83eec2a`), build Windows CI réussi (run 50958532724). Pas de nouveau test en jeu : c'est le code déjà validé.
   PR vers `main` ouverte ; à publier avec la prochaine version.
+  **Build CI validé en jeu (22/12, mainteneur)** : `0.6.20-48-g83eec2a` (run 50958532724) sur deux PC, diagnostics
+  `20261222-041808` (hôte, i7-13700KF + RTX 4080) et `20261222-041832` (client, i7-4790K + RTX 2060 Super) sur
+  `analysis-data`. Trois sessions LAN : l'hôte écoute en UDP 7777, le client se joint en `192.168.1.x`, échanges dans
+  les deux sens sans erreur ; l'add-on monté des deux côtés ; aucune ligne `FATAL`. Hors LAN, le partage navigateur
+  marche toujours sur l'hôte (un navigateur joueur 2, deux sessions). Le client tourne à 12-21 fps : c'est le 4790K,
+  hors sujet (règle du 16/12). « Tout fonctionne » selon le mainteneur. PR #158 fusionnée.
 
 - **Version publiée** : 0.6.20 (16/12, tag `v0.6.20`, voir plus bas). Fusionnées sur `main` depuis (18/12, non publiées) :
   #134 (diagnostic `indw:` pour #25), #137 (diagnostic des bornes de profondeur, `ORBITALS_DEPTH_BOUNDS`, défaut
