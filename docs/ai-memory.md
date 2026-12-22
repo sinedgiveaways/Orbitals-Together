@@ -371,6 +371,34 @@ sur la branche voulue et lui donner cette consigne :
   recensement des plages géométriques explicitement bornées et auteurs connus, réutilisation et octets copiables.
   Si peu de plages éligibles ou coût PCIe supérieur au gain, abandonner. Aucun test demandé au mainteneur.
 
+- **22/12/2026 — mémoire hybride : validation complémentaire des chemins réels et des versions (ChatGPT).**
+  Fonctions exactes de vk_exec_xfer.c, vk_usnap.c (`1e09d5a5`), vk_usnap_take.c (`76e2b975`) et
+  bind_vertex_buffers (`32c73073`) extraites, dépendances mémoire/Vulkan simulées.
+  1. Confirmé hors jeu : signal_event WRITE/ADD, report_counter ordinaire, samples-passed via oq_cb
+     exécutent des écritures CPU à la fence sans entrer dans U.wr. Test avec 4 fixtures d'alias artificiels
+     (oq_report/segment et retour des queries simulés). Ne pas attribuer une corruption réelle à ces adresses.
+  2. Autre risque **reproduit conditionnellement** : même un auteur GPU déjà enregistré par vk_usnap_drop
+     peut être oublié si le take est copié à la soumission avant sa fin, puis le fence termine avant
+     vk_usnap_begin. wr_prune enlève l'auteur terminé selon done courant ; usnap_take_bytes retourne encore
+     les anciens octets ; vk_usnap_find accepte la plage. Ce n'est pas une occurrence observée dans le jeu.
+     Ne pas étendre le mécanisme de snapshot sans un watermark de fin observé *avant* le take et un historique
+     des auteurs conservé jusqu'à libération du plus ancien take actif. Verrou commun pour inscription capture,
+     ajout et purge. Repli vers import si liste incomplète/overflow/capture inconnue, y compris les callbacks.
+     Imports directs : coordonnées canoniques des pages hôte (adresse guest), pas simplement PoolRec* : différentes
+     allocations importées peuvent recouvrir des pages hôte. Physique/virtuel et alias indéterminé exclus.
+  3. Adaptation naïve de bind_vertex_buffers pour utiliser une copie géométrique : la clé actuelle B.vgen
+     (pool gen) peut garder l'ancien VkBuffer quand la région snapshot tombe. Ajouter un jeton de version snapshot
+     à la clé rétablit le tampon importé ; test exact de la fonction adaptée, 16 000 000 comparaisons de bindings
+     simulés. Pour un vrai patch parallèle, jeton atomique, journal des hits et réenregistrement en ordre requis ;
+     ne pas reprendre U.gen non atomique comme garantie de concurrence. Reuse encore à vérifier.
+  Prototype d'historique testé contre référence exhaustive : 300 429 décisions sur 10 000 scénarios
+  captures/écritures/fences mixtes, aucun écart ; ASan/UBSan stricts OK (fuites non testées, U.wr initialisé
+  car qsort(NULL,0,...) de l'original fait un avertissement UBSan sans effet sur ces fixtures).
+  Archive `orbitals-ch6-hybrid-writer-tests.zip` contient les extraits exacts, harness, modèle et garde, pas de
+  runtime intégré ni de données du jeu. Sans capture de commandes réelle/GPU, on ne peut pas mesurer le nombre
+  de plages effectivement promouvables ni FPS. Ne pas refaire les mêmes tests et ne pas livrer de build qui active
+  la promotion tant que ces invariants ne sont pas couverts.
+
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
   les profils 480p/720p/1080p, débit adaptatif et statistiques RTT/FPS. Ne pas les réimplémenter.
