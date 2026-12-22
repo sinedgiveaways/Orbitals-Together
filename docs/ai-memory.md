@@ -342,6 +342,10 @@ sur la branche voulue et lui donner cette consigne :
   **Validé (22/12 ~22:19, mainteneur, diagnostic `20261222-221909`, `test-6533089`)** : `tunnel registered 4.8 s after
   start`, `link ready` aussitôt, `the link's name resolves after 5 s`, l'ami a rejoint en 1080p ; « c'est mieux ».
   PR #176 fusionnée.
+- **0.7.2 préparée (22/12, Kiro, branche `release/0.7.2`, demandé par le mainteneur)** : #176 (lien à
+  l'enregistrement, avertissement DNS), #187 (Copier le lien), #181 (mode portable retiré), #186 (étiquette du log),
+  #182 (section README). Code du jeu et shaders identiques à v0.7.1 : pas de nouveau setup. Problèmes connus ajoutés :
+  chapitre 6 lent sur PC rapide, plantage GPU intermittent au démarrage sur RTX 4080.
 
 - **22/12/2026 — deux nouvelles pistes CPU, tests indépendants hors jeu (ChatGPT).** Ne pas refaire les
   mesures WB_SIMD/WB_BITS/COMP_PRIO/OQ_BATCH du 15/12, ni l'import sélectif écarté sur `test/ch6-wb-pool-trace`

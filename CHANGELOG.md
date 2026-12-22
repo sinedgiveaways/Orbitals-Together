@@ -5,6 +5,47 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.7.2] - 2026-12-22
+
+The browser link comes faster and says when Cloudflare is the problem, a **Copy the link** button, and the
+unused handheld console mode is gone. The game code and the shaders do not change: no new setup is needed after this
+update.
+
+### Changes
+
+- **Online play in a browser**:
+  - The link comes once Cloudflare has registered the tunnel, about 5 seconds after the start, instead of the moment
+    cloudflared prints an address that does not work yet. Its address is then checked in the background: when it still
+    does not resolve after 60 seconds, a notice says Cloudflare has not published it (your friend would see "address
+    not found") and to stop and start the stream again or try later. That was the case for hours on 22/12/2026.
+  - F1 > **Game**: a **Copy the link** row under **Start** shows the link while the stream is on and copies it to the
+    clipboard again (the notice that gives it lasts 20 seconds).
+- F1 > **Graphics**: the **Console mode** row (docked or handheld) is gone. In handheld mode the game asked for its
+  controllers over and over and never let the player in; on a PC it brought nothing. The game is always told it is
+  docked, as before by default; an `operation_mode = handheld` left in `orbitals.ini` is ignored.
+- The README has a **Graphics settings** section: the Screen and Graphics options checked in the game, their choices
+  and when each applies.
+- The log names the file a game read came from (`romfs: the game opened … (LAN session overlay)` or
+  `(render scale overlay)`) instead of saying `lan:` for both, also outside a LAN session.
+
+### Tested
+
+- Online play in a browser, Windows, RTX 4080 (owner, 22/12/2026, test builds of this code): the tunnel registered
+  4.8 s after the start, the link came at once, its address resolved 5 s later and a friend joined in 1080p. During
+  Cloudflare's outage the log said the address did not resolve after 60 s. **Copy the link** copied the link.
+- The Console mode row is no longer in the menu (owner, test build `ad336e2`).
+- The Windows build passes in CI.
+
+### Known issues
+
+- Chapter 6 is slow even on fast PCs: about 18 fps on an i7-13700KF and RTX 4080. About 12 ms of each frame is the
+  wait that keeps the GPU from rewriting the CPU's bytes (the fix of the streaks in 0.6.20); without it the scene
+  would still miss 30 fps.
+- On an RTX 4080 the game sometimes stops at the start, just after the logos, with `upload submit failed (-4)` in the
+  log (twice in about ten starts on 22/12/2026); starting again works. The cause is not found yet.
+- The GPU hang at a death in split screen on some AMD cards (#25) is not fixed yet.
+- LAN co-op is for two PCs on the same local network only, not over the internet.
+
 ## [0.7.1] - 2026-12-22
 
 A **3D resolution** setting for weaker graphics cards, **LAN games found on their own**, and a browser stream that keeps
