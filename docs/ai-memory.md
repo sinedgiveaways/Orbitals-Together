@@ -217,6 +217,10 @@ sur la branche voulue et lui donner cette consigne :
   Jeu, 14–16 fps. La génération coûte du GPU (~21 ms en 2x, ~25 ms en 3x, ~17 ms coupée) sans changer les fps du jeu.
   La lenteur vient de la scène : 30 fps dans les menus, ~15–18 fps en jeu sur RTX 4080 / 13700KF, la carte graphique
   occupée la moitié de l'image et le reste en attente de fence. Scène à identifier avec le mainteneur.
+  Scène : **début du chapitre 6** (mainteneur). Le 12/12 (0.6.17-24) le 4080 tenait 30 fps aux chapitres 4, 8 et 12,
+  pas mesuré au chapitre 6 ; depuis, 0.6.20 a mis `WB_MIRROR=wait` et `WB_UNSIZED=merge` par défaut (+13,6 ms par
+  trame mesurés sur le 4790K, « rien de visible sur 4080 » sans scène nommée). Piste : A/B `wb_mirror = ab` avec
+  `ab = 30` au chapitre 6, immobile après le chargement (pas pendant), proposé au mainteneur.
 
   **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
   et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.
