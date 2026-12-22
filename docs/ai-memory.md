@@ -211,6 +211,12 @@ sur la branche voulue et lui donner cette consigne :
   passe de ~6 ms à 18–19 ms ; les parties précédentes du même diagnostic, sans ces options, restaient à 30 fps et
   5–7 ms. Coupable non isolé (génération d'images ou filtrage 16x, ou scène plus lourde) : à départager par un A/B
   dans une partie (la génération d'images s'applique tout de suite), puis filtrage Jeu contre 16x.
+  **A/B (22/12, diagnostic `20261222-183116`)** : partie 1 `aniso = game`, génération auto puis 3x puis 2x puis coupée ;
+  partie 2 `framegen = off`, `aniso = 16`. **Ni l'une ni l'autre n'explique la chute** : génération coupée et filtrage
+  16x, le jeu tombe quand même à 16–18 fps (GPU 15–17 ms, fence 27–38 %, pacing 0) dès que la partie commence ; filtrage
+  Jeu, 14–16 fps. La génération coûte du GPU (~21 ms en 2x, ~25 ms en 3x, ~17 ms coupée) sans changer les fps du jeu.
+  La lenteur vient de la scène : 30 fps dans les menus, ~15–18 fps en jeu sur RTX 4080 / 13700KF, la carte graphique
+  occupée la moitié de l'image et le reste en attente de fence. Scène à identifier avec le mainteneur.
 
   **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
   et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.
