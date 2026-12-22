@@ -153,6 +153,13 @@ sur la branche voulue et lui donner cette consigne :
   `webplay_push_video` exige 30 ms depuis la capture précédente, donc une image présentée tôt après une image
   tardive (gigue) est refusée. Correctif proposé : une cadence (prochaine capture due toutes les 33,3 ms, recalée si
   on prend du retard) au lieu de l'écart minimal. PR #170 fusionnée.
+  **Correctif fait (22/12, branche `fix/stream-capture-cadence`)** : cadence de 33,3 ms avec un quart de période
+  d'avance admis, recalée si en retard. Simulé : 30 fps avec gigue ±8 ms donne 29,8 captures/s (23,2 avant),
+  30 fps régulier 30, 60 fps (génération d'images) 30, 20 fps 20. À vérifier : `captured` doit suivre les fps du jeu.
+  **Vérifié (22/12, mainteneur, diagnostic `20261222-141355`, `test-b68d334`, comparé au run précédent du même
+  ZIP)** : par minute, avant `18bae6a` jeu 28,1 / 24,7 fps pour 24,3 / 23,3 captures/s (1,4-3,8 perdues) ; après
+  `b68d334` jeu 24,3 / 24,2 pour 24,7 / 24,1 (écart nul). Toujours aucune perte après la capture. PR #171 fusionnée.
+  Ce qui reste sous 30 images/s dans le navigateur, ce sont les fps du jeu lui-même dans cette scène.
 - **Builds de test par le lanceur (22/12, Kiro, branche `feat/test-channel`, choix A du mainteneur)** : workflow
   `publish-test.yml` (lancé sur une branche) qui publie le paquet en release `test-<commit>` du dépôt **privé**
   `orbitals-analysis` (5 gardées), avec le secret `TEST_BUILDS_TOKEN` (jeton fin, Contents lecture/écriture sur
