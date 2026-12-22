@@ -188,11 +188,58 @@ sur la branche voulue et lui donner cette consigne :
   **Publiée (22/12, demandé par le mainteneur)** : PR #179 fusionnée, tag `v0.7.1` sur `d958ea9`, run publish
   51113970826 réussi, `orbitals-together-0.7.1-windows-x64.zip` (177,6 Mo), notes posées avec `tools/build/notes.py`,
   release « latest ».
+  **README : section 7 « Réglages graphiques » / « Graphics settings » (22/12, Kiro, branche `docs/readme-graphics`,
+  demandé par le mainteneur)** : onglets Écran et Graphismes de F1, choix, défaut et moment d'application tirés de
+  `settings_tabs.cpp`, `cfg.c` et `fr.po` ; sections suivantes renumérotées (8 à 10). Montré au mainteneur avant fusion.
+  Exemple Steam Deck retiré (pas de version Steam Deck). Vérifiées par le mainteneur (22/12) : génération d'images,
+  présentation VSync et Immédiate, carte graphique, indicateur de performances, forme de l'image, HDR automatique ;
+  déjà vues : résolution 3D, Ultrawide FOV, plein écran, taille de fenêtre, Mailbox, FSR 80, textures Complète,
+  mode TV. Restent à vérifier : Bilinéaire, filtrage des textures 2x-16x, qualité des textures Moitié/Quart, mode
+  portable.
+  **Mode portable ne marche pas (22/12, mainteneur, diagnostic `20261222-180905`, 0.7.1, RTX 4080)** : deux parties en
+  `handheld` (`orbitals.1.log`, `orbitals.2.log`). La 1re : `vk: device fault: write invalid at 0` à l'image 24 (logos),
+  puis `FATAL: vk: upload submit failed (-4)` (appareil perdu). La 2e : le jeu reçoit bien `handheld (performance
+  normal)` et `player 1 handheld`, mais l'applet manettes revient en boucle (`asks for 1-2 players, 1 with a
+  controller: 1 players`, ~40 fois) : le jeu ne prend pas le joueur unique sur la manette portable (id 0x20) et ne
+  quitte pas cet écran. En `docked` les mêmes étapes passent. Piste : `ov_input.c` répond `selected = 0x20`; vérifier le
+  `SetSupportedNpadStyleSet`/`SetSupportedNpadIdType` du jeu (non journalisés) : s'il exclut le style portable, la
+  réponse est refusée. Ligne « Mode de la console » retirée du README en attendant.
+  **Test des options (22/12, mainteneur, diagnostic `20261222-181555`, 0.7.1, RTX 4080, 3440x1440 plein écran)** :
+  `gpu_index = 0` (la 4080), `framegen = 2`, `aniso = 16` (Qualité Très haute), textures Complète. La génération
+  marche : `1789 frames made over 1800 game frames` (images 1920x1080, vecteurs 120x68). Mais en jeu le jeu tombe de
+  30 à ~20 fps (`game frame every 47.6 ms`, intervalles 45–51 ms, attentes de fence 20–36 %) et le temps GPU du jeu
+  passe de ~6 ms à 18–19 ms ; les parties précédentes du même diagnostic, sans ces options, restaient à 30 fps et
+  5–7 ms. Coupable non isolé (génération d'images ou filtrage 16x, ou scène plus lourde) : à départager par un A/B
+  dans une partie (la génération d'images s'applique tout de suite), puis filtrage Jeu contre 16x.
+  **A/B (22/12, diagnostic `20261222-183116`)** : partie 1 `aniso = game`, génération auto puis 3x puis 2x puis coupée ;
+  partie 2 `framegen = off`, `aniso = 16`. **Ni l'une ni l'autre n'explique la chute** : génération coupée et filtrage
+  16x, le jeu tombe quand même à 16–18 fps (GPU 15–17 ms, fence 27–38 %, pacing 0) dès que la partie commence ; filtrage
+  Jeu, 14–16 fps. La génération coûte du GPU (~21 ms en 2x, ~25 ms en 3x, ~17 ms coupée) sans changer les fps du jeu.
+  La lenteur vient de la scène : 30 fps dans les menus, ~15–18 fps en jeu sur RTX 4080 / 13700KF, la carte graphique
+  occupée la moitié de l'image et le reste en attente de fence. Scène à identifier avec le mainteneur.
+  Scène : **début du chapitre 6** (mainteneur). Le 12/12 (0.6.17-24) le 4080 tenait 30 fps aux chapitres 4, 8 et 12,
+  pas mesuré au chapitre 6 ; depuis, 0.6.20 a mis `WB_MIRROR=wait` et `WB_UNSIZED=merge` par défaut (+13,6 ms par
+  trame mesurés sur le 4790K, « rien de visible sur 4080 » sans scène nommée). Piste : A/B `wb_mirror = ab` avec
+  `ab = 30` au chapitre 6, immobile après le chargement (pas pendant), proposé au mainteneur.
+  **Résultat (22/12, diagnostic `20261222-185038`, 0.7.1, RTX 4080 / 13700KF, `wb_mirror = ab`, `ab = 30`, chapitre 6)** :
+  `tools/run/ab.py` : A (`after`) 43 fenêtres, 43,48 ms par image (médiane 48,20), replay 18,33 ms, GPU 11,11 ms ;
+  B (`wait`, le défaut) 50 fenêtres, 55,75 ms (58,69), replay 30,26 ms, GPU 15,44 ms. **`wait` coûte +12,3 ms par
+  image (+28 %)** au chapitre 6 sur le 4080 : ~18 fps au lieu de ~23. Même sans lui, pas de 30 fps : il reste ~10 ms
+  au-dessus du budget (replay et autres attentes). `WB_GPU` (passe compute, branche `test/ch6-occlusion-capacity`)
+  avait été écarté sur le 4790K (plus lent, une perte Vulkan) : ne pas le reprendre tel quel.
+  **Arrêté pour l'instant (22/12, mainteneur)** : chapitre 6 à ~18 fps sur RTX 4080 noté comme problème connu ; ni
+  réduction du coût de `wait` ni profil du reste sans nouvelle demande. Pistes gardées : n'attendre que pour les pages
+  qui posent problème (~12 ms possibles), profil du chapitre 6 pour les ~10 ms restantes. Traînées non vérifiables
+  pendant le test (personnage immobile) ; elles venaient des chapitres 2 et 8.
+  **README publié sans les options non vérifiées (22/12, mainteneur)** : pas de Bilinéaire, pas de ligne Qualité des
+  textures, Qualité limitée à Console / Haute / Très haute (Basse et Moyenne changent la qualité des textures). À
+  rajouter une fois testées.
   **Mode portable retiré (22/12, décision du mainteneur : « aucune utilité à travailler dessus »)**, branche
   `feat/remove-handheld` : plus de ligne « Mode de la console » dans F1 > Graphismes, textes retirés des catalogues,
   `ov_handheld()` renvoie toujours 0 (mode TV), un `operation_mode = handheld` resté dans l'ini est ignoré avec une ligne
   de log. Raison : en portable le jeu redemandait ses manettes en boucle (diagnostic `20261222-180905`). Ne pas rouvrir
   ce chantier sans demande du mainteneur.
+  Confirmé par le mainteneur sur `test-ad336e2` : l'option n'apparaît plus ; PR #181 fusionnée.
 
   **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
   et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.
