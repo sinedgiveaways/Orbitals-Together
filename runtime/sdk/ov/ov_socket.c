@@ -1,6 +1,6 @@
 // nn::socket for MKW: the console's BSD sockets over the host's, so the game's own network library (Pia, linked in
-// main: nn::pia::lan for LAN play, nn::pia::local over ldn) can reach other machines. main imports only datagram calls
-// (Socket, Bind, SendTo, RecvFrom, Poll, SetSockOpt, Shutdown, Close, EventFd*), no Connect/Listen/Accept.
+// main: nn::pia::lan for LAN play, nn::pia::local over ldn) can reach other machines. Orbitals also uses the BSD
+// connection and address-query calls, with Unreal's IPv4 datagrams in the Windows launcher's direct-IP mode.
 //
 // What differs between the console and the host, and what each side uses:
 // - sockaddr: the console's is FreeBSD's (sin_len, then a one-byte family); the host's has a two-byte family.
@@ -16,8 +16,8 @@
 // small numbers a console gives. A call that can wait (Poll with a timeout, RecvFrom on a blocking socket) gives its
 // virtual core up meanwhile (kern_core_away), as audio and NVN waits do, so a waiting network thread holds no core.
 //
-// ORBITALS_LAN on, LAN only: Bind and SendTo refuse any address outside a local network (lan_only), and GetAddrInfo resolves
-// nothing, so no datagram can go to a server on the internet.
+// ORBITALS_LAN on, LAN only: Bind and sends refuse addresses outside local networks (lan_only). The direct-IP mode
+// resolves numeric addresses locally and limits datagrams to the selected home network.
 // ORBITALS_LAN off (the default) keeps main's stub, a console whose network is down: every socket call -1, errno ENETDOWN,
 // IsInitialized 1, no WSAStartup, so the online menu takes its no-connection path as before (issue #63).
 //
@@ -48,6 +48,7 @@ typedef SOCKET HostSock;
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/eventfd.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
 typedef int HostSock;
@@ -59,13 +60,14 @@ typedef int HostSock;
 #include "cfg.h"
 #include "host.h"
 #include "ov.h"
+#include "ov_lansession.h"
 #include "platform/platform.h"
 
 // Linux errno values the game reads (its numbering on every host)
 enum { G_EINTR = 4, G_EIO = 5, G_EBADF = 9, G_EAGAIN = 11, G_EACCES = 13, G_EINVAL = 22, G_EMFILE = 24,
        G_ENOSYS = 38, G_ENOTSOCK = 88, G_EMSGSIZE = 90, G_ENOPROTOOPT = 92, G_EAFNOSUPPORT = 97,
        G_EADDRINUSE = 98, G_EADDRNOTAVAIL = 99, G_ENETUNREACH = 101, G_ECONNRESET = 104, G_ENOBUFS = 105,
-       G_ETIMEDOUT = 110, G_EHOSTUNREACH = 113 };
+       G_ENOTCONN = 107, G_ETIMEDOUT = 110, G_EHOSTUNREACH = 113 };
 
 // FreeBSD values of the console's side
 #define B_SOL_SOCKET 0xffff
@@ -86,7 +88,7 @@ static short ev_host(int g) {
     return (short)((g & G_POLLIN ? POLLRDNORM : 0) | (g & G_POLLPRI ? POLLRDBAND : 0) | (g & G_POLLOUT ? POLLWRNORM : 0));
 }
 static int ev_guest(int h) {
-    return (h & (POLLRDNORM | POLLRDBAND) ? G_POLLIN : 0) | (h & POLLPRI ? G_POLLPRI : 0) |
+    return (h & POLLRDNORM ? G_POLLIN : 0) | (h & (POLLRDBAND | POLLPRI) ? G_POLLPRI : 0) |
            (h & POLLWRNORM ? G_POLLOUT : 0) | (h & POLLERR ? G_POLLERR : 0) | (h & POLLHUP ? G_POLLHUP : 0) |
            (h & POLLNVAL ? G_POLLNVAL : 0);
 }
@@ -111,7 +113,7 @@ static _Thread_local int last_errno;   // per host thread: each guest thread is 
 static void fail(int e) { last_errno = e; }
 
 #define B_ENETDOWN 50   // what main's stub answered: the console's BSD errno for a network that is down
-int ov_lan(void) { return cfg_bool("ORBITALS_LAN"); }
+int ov_lan(void) { return ov_lansession_local() || cfg_bool("ORBITALS_LAN"); }
 // ORBITALS_LAN off: the call fails as main's stub did
 #define LAN_OR_DOWN(c)                                                                                                \
     do {                                                                                                               \
@@ -138,6 +140,7 @@ static int host_errno(void) {
     case WSAENETUNREACH: return G_ENETUNREACH;
     case WSAECONNRESET: return G_ECONNRESET;
     case WSAENOBUFS: return G_ENOBUFS;
+    case WSAENOTCONN: return G_ENOTCONN;
     case WSAETIMEDOUT: return G_ETIMEDOUT;
     case WSAEHOSTUNREACH: return G_EHOSTUNREACH;
     default: return G_EIO;
@@ -166,13 +169,27 @@ static int slot_new(HostSock s, int eventfd, int nonblock) {
     return fd;
 }
 
-static int set_nonblock(HostSock s) {
+static int set_nonblock(HostSock s, int enabled) {
 #ifdef _WIN32
-    u_long on = 1;
+    u_long on = enabled != 0;
     return ioctlsocket(s, FIONBIO, &on);
 #else
-    return fcntl(s, F_SETFL, fcntl(s, F_GETFL) | O_NONBLOCK);
+    int flags = fcntl(s, F_GETFL);
+    return flags < 0 ? -1 : fcntl(s, F_SETFL, enabled ? flags | O_NONBLOCK : flags & ~O_NONBLOCK);
 #endif
+}
+
+static int socket_set_nonblocking(int fd, int nonblock) {
+    int result = -1;
+    plat_mutex_lock(&slots_lock);
+    if (fd < 0 || fd >= NSOCK || !slots[fd].used || slots[fd].eventfd) fail(G_EBADF);
+    else {
+        result = set_nonblock(slots[fd].s, nonblock);
+        if (result < 0) fail(host_errno());
+        else slots[fd].nonblock = nonblock;
+    }
+    plat_mutex_unlock(&slots_lock);
+    return result;
 }
 
 // FreeBSD sockaddr_in (len, family, port, addr, zero[8]) <-> the host's; only IPv4 (all main asks for)
@@ -214,6 +231,14 @@ static int lan_check(const struct sockaddr_in *a, const char *call) {
         rt_log("socket: %s to %s refused: LAN play reaches only local network addresses", call, t);
     }
     return fail(G_ENETUNREACH), -1;
+}
+
+static void lan_trace(const char *action, int fd, const struct sockaddr_in *address, int result) {
+    if (!ov_lansession_local()) return;
+    char ip[INET_ADDRSTRLEN] = "?";
+    inet_ntop(AF_INET, &address->sin_addr, ip, sizeof ip);
+    rt_log("lan: %s socket %d %s:%u result %d errno %d", action, fd, ip, ntohs(address->sin_port), result,
+           result < 0 ? last_errno : 0);
 }
 
 static int msg_flags(int f, int *dontwait) {
@@ -259,6 +284,11 @@ static void ov_socket(Cpu *c) {
         ret_x(c, (uint64_t)-1);
         return;
     }
+    if (ov_lansession_local() && (type & ~B_SOCK_FLAGS) != SOCK_DGRAM) {
+        fail(G_EAFNOSUPPORT);
+        ret_x(c, (uint64_t)-1);
+        return;
+    }
     HostSock s = socket(AF_INET, (int)(type & ~B_SOCK_FLAGS), protocol);
     if (s == HOST_BAD) {
         fail(host_errno());
@@ -276,7 +306,12 @@ static void ov_socket(Cpu *c) {
     }
 #endif
     int nonblock = (type & B_SOCK_NONBLOCK) != 0;
-    if (nonblock) set_nonblock(s);
+    if (nonblock && set_nonblock(s, 1) < 0) {
+        fail(host_errno());
+        host_close(s);
+        ret_x(c, (uint64_t)-1);
+        return;
+    }
     int fd = slot_new(s, 0, nonblock);
     if (fd < 0) host_close(s), fail(G_EMFILE);
     ret_x(c, (uint64_t)(int64_t)fd);
@@ -315,51 +350,135 @@ static void ov_bind(Cpu *c) {
     int r = -1;
     LAN_OR_DOWN(c);
     if (!slot_get((int)arg_x(c, 0), &sl) && !addr_in(arg_p(c, 1), (uint32_t)arg_x(c, 2), &a) && !lan_check(&a, "Bind")) {
-        r = bind(sl.s, (struct sockaddr *)&a, sizeof a);
-        if (r < 0) fail(host_errno());
+        const uint8_t *local = ov_lansession_local();
+        if (local && !a.sin_addr.s_addr) memcpy(&a.sin_addr, local, 4);
+        if (local && memcmp(&a.sin_addr, local, 4)) fail(G_EADDRNOTAVAIL);
+        else {
+            r = bind(sl.s, (struct sockaddr *)&a, sizeof a);
+            if (r < 0) fail(host_errno());
+        }
+        lan_trace("bind", (int)arg_x(c, 0), &a, r);
     }
     ret_x(c, (uint64_t)(int64_t)r);
+}
+
+static void ov_connect(Cpu *c) {
+    Slot sl;
+    struct sockaddr_in a;
+    int r = -1;
+    LAN_OR_DOWN(c);
+    if (!slot_get((int)arg_x(c, 0), &sl) && !addr_in(arg_p(c, 1), (uint32_t)arg_x(c, 2), &a) &&
+        !lan_check(&a, "Connect")) {
+        if (!ov_lansession_accept((const uint8_t *)&a.sin_addr)) fail(G_ENETUNREACH);
+        else {
+            r = connect(sl.s, (struct sockaddr *)&a, sizeof a);
+            if (r < 0) fail(host_errno());
+        }
+        lan_trace("connect", (int)arg_x(c, 0), &a, r);
+    }
+    ret_x(c, (uint64_t)(int64_t)r);
+}
+
+static void ov_sockname(Cpu *c, int peer) {
+    Slot sl;
+    struct sockaddr_in a;
+    socklen_t len = sizeof a;
+    int r = -1;
+    LAN_OR_DOWN(c);
+    if (!slot_get((int)arg_x(c, 0), &sl)) {
+        if (peer) r = getpeername(sl.s, (struct sockaddr *)&a, &len);
+        else r = getsockname(sl.s, (struct sockaddr *)&a, &len);
+        if (r < 0) fail(host_errno());
+        else addr_out(&a, arg_p(c, 1), arg_p(c, 2));
+    }
+    ret_x(c, (uint64_t)(int64_t)r);
+}
+
+static void ov_getsockname(Cpu *c) { ov_sockname(c, 0); }
+static void ov_getpeername(Cpu *c) { ov_sockname(c, 1); }
+
+static void ov_ioctl(Cpu *c) {
+    LAN_OR_DOWN(c);
+    uint32_t *value = arg_p(c, 2);
+    int r = -1;
+    // FreeBSD FIONBIO is _IOW('f', 126, int). The host command number differs on Windows.
+    if (arg_x(c, 1) == 0x8004667e && value && arg_x(c, 3) == sizeof *value)
+        r = socket_set_nonblocking((int)arg_x(c, 0), *value != 0);
+    else if (arg_x(c, 1) == 0x4004667f && value && arg_x(c, 3) == sizeof *value) {
+        Slot sl;
+        if (!slot_get((int)arg_x(c, 0), &sl)) {
+#ifdef _WIN32
+            u_long count;
+            r = ioctlsocket(sl.s, FIONREAD, &count);
+#else
+            int count;
+            r = ioctl(sl.s, FIONREAD, &count);
+#endif
+            if (r < 0) fail(host_errno());
+            else *value = (uint32_t)count;
+        }
+    } else fail(G_EINVAL);
+    ret_x(c, (uint64_t)(int64_t)r);
+}
+
+static void ov_fcntl(Cpu *c) {
+    LAN_OR_DOWN(c);
+    int fd = (int)arg_x(c, 0), r = -1;
+    Slot sl;
+    switch (arg_x(c, 1)) {
+    case 3: if (!slot_get(fd, &sl)) r = sl.nonblock ? 4 : 0; break;   // F_GETFL, O_NONBLOCK
+    case 4: r = socket_set_nonblocking(fd, (arg_x(c, 2) & 4) != 0); break;
+    default: fail(G_EINVAL);
+    }
+    ret_x(c, (uint64_t)(int64_t)r);
+}
+
+static int socket_option(int level, int opt, int *hl) {
+    if (level == B_SOL_SOCKET) {
+        *hl = SOL_SOCKET;
+        switch (opt) {
+        case 0x4: return SO_REUSEADDR;
+#ifdef SO_REUSEPORT
+        case 0x200: return SO_REUSEPORT;
+#else
+        case 0x200: return SO_REUSEADDR;
+#endif
+        case 0x8: return SO_KEEPALIVE;
+        case 0x20: return SO_BROADCAST;
+        case 0x80: return SO_LINGER;
+        case 0x1001: return SO_SNDBUF;
+        case 0x1002: return SO_RCVBUF;
+        case 0x1007: return SO_ERROR;
+        case 0x1008: return SO_TYPE;
+        }
+    } else if (level == IPPROTO_IP) {
+        *hl = IPPROTO_IP;
+        switch (opt) {
+        case 3: return IP_TOS;
+        case 4: return IP_TTL;
+        case 9: return IP_MULTICAST_IF;
+        case 10: return IP_MULTICAST_TTL;
+        case 11: return IP_MULTICAST_LOOP;
+        case 12: return IP_ADD_MEMBERSHIP;
+        case 13: return IP_DROP_MEMBERSHIP;
+        }
+    }
+    return -1;
 }
 
 // int SetSockOpt(int fd, int level, int option, const void *value, socklen_t len)
 static void ov_setsockopt(Cpu *c) {
     Slot sl;
     LAN_OR_DOWN(c);
-    int level = (int)arg_x(c, 1), opt = (int)arg_x(c, 2), hl = -1, ho = -1;
+    int level = (int)arg_x(c, 1), opt = (int)arg_x(c, 2), hl;
+    int ho = socket_option(level, opt, &hl);
     const void *v = arg_p(c, 3);
     uint32_t len = (uint32_t)arg_x(c, 4);
     if (slot_get((int)arg_x(c, 0), &sl)) {
         ret_x(c, (uint64_t)-1);
         return;
     }
-    if (level == B_SOL_SOCKET) {
-        hl = SOL_SOCKET;
-        switch (opt) {
-        case 0x4: ho = SO_REUSEADDR; break;
-#ifdef SO_REUSEPORT
-        case 0x200: ho = SO_REUSEPORT; break;
-#else
-        case 0x200: ho = SO_REUSEADDR; break;
-#endif
-        case 0x8: ho = SO_KEEPALIVE; break;
-        case 0x20: ho = SO_BROADCAST; break;
-        case 0x80: ho = SO_LINGER; break;
-        case 0x1001: ho = SO_SNDBUF; break;
-        case 0x1002: ho = SO_RCVBUF; break;
-        case 0x800: ret_x(c, 0); return;   // SO_NOSIGPIPE: the host never raises SIGPIPE for datagrams
-        }
-    } else if (level == IPPROTO_IP) {
-        hl = IPPROTO_IP;
-        switch (opt) {
-        case 3: ho = IP_TOS; break;
-        case 4: ho = IP_TTL; break;
-        case 9: ho = IP_MULTICAST_IF; break;
-        case 10: ho = IP_MULTICAST_TTL; break;
-        case 11: ho = IP_MULTICAST_LOOP; break;
-        case 12: ho = IP_ADD_MEMBERSHIP; break;
-        case 13: ho = IP_DROP_MEMBERSHIP; break;
-        }
-    }
+    if (level == B_SOL_SOCKET && opt == 0x800) { ret_x(c, 0); return; }   // SO_NOSIGPIPE, UDP only
     if (ho < 0) {
         // ponytail: an option with no host equivalent is accepted and logged, so Pia's setup goes on; map it when the
         // log names one that matters
@@ -373,6 +492,27 @@ static void ov_setsockopt(Cpu *c) {
     ret_x(c, (uint64_t)(int64_t)r);
 }
 
+static void ov_getsockopt(Cpu *c) {
+    Slot sl;
+    LAN_OR_DOWN(c);
+    int hl, ho = socket_option((int)arg_x(c, 1), (int)arg_x(c, 2), &hl);
+    void *v = arg_p(c, 3);
+    uint32_t *len = arg_p(c, 4);
+    int r = -1;
+    if (!slot_get((int)arg_x(c, 0), &sl)) {
+        if (ho < 0) fail(G_ENOPROTOOPT);
+        else if (!v || !len || *len > INT32_MAX) fail(G_EINVAL);
+        else {
+            socklen_t host_len = (socklen_t)*len;
+            mem_commit_range((uint64_t)(uintptr_t)v, *len);
+            r = getsockopt(sl.s, hl, ho, v, &host_len);
+            if (r < 0) fail(host_errno());
+            else *len = (uint32_t)host_len;
+        }
+    }
+    ret_x(c, (uint64_t)(int64_t)r);
+}
+
 // Waits up to ms (-1: forever) for fd to be readable, giving the virtual core up meanwhile; 1 readable, 0 timeout
 static int wait_readable(HostSock s, int ms) {
     struct pollfd p = {.fd = s, .events = POLLIN};
@@ -382,8 +522,8 @@ static int wait_readable(HostSock s, int ms) {
     return r > 0;
 }
 
-// ssize_t RecvFrom(int fd, void *buf, size_t n, int flags, sockaddr *from, socklen_t *fromlen)
-static void ov_recvfrom(Cpu *c) {
+// Recv and RecvFrom use the same path so both check the selected network before returning a datagram.
+static void socket_receive(Cpu *c, int with_address) {
     Slot sl;
     LAN_OR_DOWN(c);
     if (slot_get((int)arg_x(c, 0), &sl)) {
@@ -399,18 +539,33 @@ static void ov_recvfrom(Cpu *c) {
     struct sockaddr_in a;
     socklen_t alen = sizeof a;
     mem_commit_range(arg_x(c, 1), arg_x(c, 2));
+    memset(&a, 0, sizeof a);
 #ifdef _WIN32
     int n = recvfrom(sl.s, arg_p(c, 1), (int)arg_x(c, 2), hf, (struct sockaddr *)&a, &alen);
 #else
     ssize_t n = recvfrom(sl.s, arg_p(c, 1), (size_t)arg_x(c, 2), hf | MSG_DONTWAIT, (struct sockaddr *)&a, &alen);
 #endif
     if (n < 0) fail(host_errno());
-    else addr_out(&a, arg_p(c, 4), arg_p(c, 5));
+    else if (a.sin_family == AF_INET && !ov_lansession_accept((const uint8_t *)&a.sin_addr)) {
+        if (hf & MSG_PEEK) {
+            char discard;
+            recvfrom(sl.s, &discard, 1, 0, NULL, NULL);
+        }
+        fail(G_EAGAIN);
+        n = -1;
+    } else {
+        static volatile int32_t received;
+        if (ov_lansession_local() && plat_inc32(&received) <= 4) lan_trace("received from", (int)arg_x(c, 0), &a, (int)n);
+        if (with_address) addr_out(&a, arg_p(c, 4), arg_p(c, 5));
+    }
     ret_x(c, (uint64_t)(int64_t)n);
 }
 
-// ssize_t SendTo(int fd, const void *buf, size_t n, int flags, const sockaddr *to, socklen_t tolen)
-static void ov_sendto(Cpu *c) {
+static void ov_recvfrom(Cpu *c) { socket_receive(c, 1); }
+static void ov_recv(Cpu *c) { socket_receive(c, 0); }
+
+// Send and SendTo share the same flags and memory checks. Send uses the peer previously checked by Connect.
+static void socket_send(Cpu *c, int with_address) {
     Slot sl;
     LAN_OR_DOWN(c);
     if (slot_get((int)arg_x(c, 0), &sl)) {
@@ -419,8 +574,14 @@ static void ov_sendto(Cpu *c) {
     }
     int dontwait, hf = msg_flags((int)arg_x(c, 3), &dontwait);
     struct sockaddr_in a, *to = NULL;
-    if (arg_p(c, 4)) {
+    if (with_address && arg_p(c, 4)) {
         if (addr_in(arg_p(c, 4), (uint32_t)arg_x(c, 5), &a) || lan_check(&a, "SendTo")) {
+            ret_x(c, (uint64_t)-1);
+            return;
+        }
+        uint32_t ip = ntohl(a.sin_addr.s_addr);
+        if (ip != UINT32_MAX && (ip >> 28) != 0xe && !ov_lansession_accept((const uint8_t *)&a.sin_addr)) {
+            fail(G_ENETUNREACH);
             ret_x(c, (uint64_t)-1);
             return;
         }
@@ -428,9 +589,74 @@ static void ov_sendto(Cpu *c) {
     }
     // ponytail: a datagram send does not wait on a LAN, so MSG_DONTWAIT changes nothing here
     mem_commit_range(arg_x(c, 1), arg_x(c, 2));
-    int64_t n = sendto(sl.s, arg_p(c, 1), (int)arg_x(c, 2), hf, (struct sockaddr *)to, to ? sizeof a : 0);
+    int64_t n = to ? sendto(sl.s, arg_p(c, 1), (int)arg_x(c, 2), hf, (struct sockaddr *)to, sizeof a)
+                   : send(sl.s, arg_p(c, 1), (int)arg_x(c, 2), hf);
     if (n < 0) fail(host_errno());
+    static volatile int32_t sent;
+    if (to && ov_lansession_local() && plat_inc32(&sent) <= 4) lan_trace("sent to", (int)arg_x(c, 0), to, (int)n);
     ret_x(c, (uint64_t)n);
+}
+
+static void ov_sendto(Cpu *c) { socket_send(c, 1); }
+static void ov_send(Cpu *c) { socket_send(c, 0); }
+
+// Select's Switch fd_set is a 1024-bit array, not the Windows array of SOCKET handles. Poll the host slots instead.
+static void ov_select(Cpu *c) {
+    LAN_OR_DOWN(c);
+    int n = (int)arg_x(c, 0);
+    int64_t *timeout = arg_p(c, 4);
+    if (n < 0 || n > 1024 || (timeout && (timeout[0] < 0 || timeout[1] < 0 || timeout[1] >= 1000000))) {
+        fail(G_EINVAL);
+        ret_x(c, (uint64_t)-1);
+        return;
+    }
+    uint64_t *sets[3] = {arg_p(c, 1), arg_p(c, 2), arg_p(c, 3)};
+    const int events[3] = {G_POLLIN, G_POLLOUT, G_POLLPRI};
+    struct pollfd host[NSOCK];
+    uint8_t ids[NSOCK];
+    unsigned count = 0;
+    for (int fd = 0; fd < n; fd++) {
+        int flags = 0;
+        for (int i = 0; i < 3; i++)
+            if (sets[i] && (sets[i][fd / 64] & (UINT64_C(1) << (fd % 64)))) flags |= events[i];
+        if (!flags) continue;
+        Slot sl;
+        if (slot_get(fd, &sl)) { ret_x(c, (uint64_t)-1); return; }
+        ids[count] = (uint8_t)fd;
+        host[count++] = (struct pollfd){.fd = sl.s, .events = ev_host(flags)};
+    }
+    int ms = -1;
+    if (timeout) {
+        int64_t value = timeout[0] > INT32_MAX / 1000 ? INT32_MAX : timeout[0] * 1000 + (timeout[1] + 999) / 1000;
+        ms = value > INT32_MAX ? INT32_MAX : (int)value;
+    }
+    int away = ms ? kern_core_away() : 0;
+    int ready;
+    if (count) ready = host_poll(host, count, ms);
+    else if (ms < 0) { fail(G_EINVAL); ready = -1; }
+    else { if (ms) plat_sleep_ms((uint32_t)ms); ready = 0; }
+    if (ready < 0 && count) fail(host_errno());
+    kern_core_back(&away);
+    if (ready < 0) { ret_x(c, (uint64_t)-1); return; }
+    uint64_t output[3] = {0};
+    int total = 0;
+    for (unsigned j = 0; j < count; j++) {
+        int in = ev_guest(host[j].revents), requested = ev_guest(host[j].events);
+        if (in & G_POLLNVAL) { fail(G_EBADF); ret_x(c, (uint64_t)-1); return; }
+        if (in & (G_POLLERR | G_POLLHUP)) in |= G_POLLIN | G_POLLOUT;
+        for (int i = 0; i < 3; i++) {
+            if (in & requested & events[i]) {
+                output[i] |= UINT64_C(1) << ids[j];
+                total++;
+            }
+        }
+    }
+    for (int i = 0; i < 3; i++) {
+        if (!sets[i]) continue;
+        memset(sets[i], 0, 128);
+        sets[i][0] = output[i];
+    }
+    ret_x(c, (uint64_t)total);
 }
 
 // int Poll(pollfd *fds, nfds_t n, int timeout_ms): the console's pollfd is {int fd; short events, revents}
@@ -542,11 +768,74 @@ static void ov_eventfd_write(Cpu *c) {
     ret_x(c, (uint64_t)(int64_t)r);
 }
 
-// ---- names: no resolver offline (online play would need one); EAI_FAIL is 4 in the console's AiErrno
-static void ov_getaddrinfo(Cpu *c) {
+// ---- names: Unreal can look up an address it already has. A direct-IP session needs no DNS.
+typedef struct {
+    uint32_t flags, family, type, protocol, length, padding;
+    void *first, *second, *next;   // nn::socket::AddrInfo swaps the address and canonical-name fields
+    uint8_t address[16];
+} NumericAddrInfo;
+
+static NumericAddrInfo *numeric_results;
+static uint32_t numeric_used;
+
+static void socket_addrinfo(Cpu *c, int native_layout) {
     void **out = arg_p(c, 3);
     if (out) *out = NULL;
+    ret_x(c, 4);   // EAI_FAIL
+    if (!out || !ov_lansession_local()) return;
+    const char *name = arg_p(c, 0), *service = arg_p(c, 1);
+    const NumericAddrInfo *hints = arg_p(c, 2);
+    struct sockaddr_in a = {.sin_family = AF_INET};
+    if (name && (inet_pton(AF_INET, name, &a.sin_addr) != 1 || !lan_only(a.sin_addr))) return;
+    if (service) {
+        char *end;
+        unsigned long port = strtoul(service, &end, 10);
+        if (end == service || *end || port > UINT16_MAX) return;
+        a.sin_port = htons((uint16_t)port);
+    }
+    if (hints && ((hints->family && hints->family != B_AF_INET) || (hints->type && hints->type != SOCK_DGRAM) ||
+                  (hints->protocol && hints->protocol != IPPROTO_UDP))) return;
+    plat_mutex_lock(&slots_lock);
+    if (!numeric_results) numeric_results = mem_kernel_alloc(32 * sizeof *numeric_results, 8);
+    if (numeric_results && numeric_used != UINT32_MAX) {
+        unsigned index = (unsigned)__builtin_ctz(~numeric_used);
+        numeric_used |= UINT32_C(1) << index;
+        NumericAddrInfo *info = &numeric_results[index];
+        *info = (NumericAddrInfo){.family = B_AF_INET, .type = SOCK_DGRAM, .protocol = IPPROTO_UDP, .length = 16};
+        addr_out(&a, info->address, &info->length);
+        if (native_layout) info->first = info->address;
+        else info->second = info->address;
+        *out = info;
+        ret_x(c, 0);
+    }
+    plat_mutex_unlock(&slots_lock);
+}
+
+static void ov_getaddrinfo(Cpu *c) { socket_addrinfo(c, 0); }
+static void ov_getaddrinfo_nn(Cpu *c) { socket_addrinfo(c, 1); }
+
+static void ov_freeaddrinfo(Cpu *c) {
+    uintptr_t address = (uintptr_t)arg_p(c, 0);
+    if (!address || !ov_lansession_local()) return;
+    plat_mutex_lock(&slots_lock);
+    uintptr_t offset = address - (uintptr_t)numeric_results;
+    if (numeric_results && offset < 32 * sizeof *numeric_results && offset % sizeof *numeric_results == 0)
+        numeric_used &= ~(UINT32_C(1) << (offset / sizeof *numeric_results));
+    plat_mutex_unlock(&slots_lock);
+}
+
+static void ov_getnameinfo(Cpu *c) {
+    struct sockaddr_in a;
     ret_x(c, 4);
+    if (!ov_lan() || addr_in(arg_p(c, 0), (uint32_t)arg_x(c, 1), &a) || !lan_only(a.sin_addr)) return;
+    char *host = arg_p(c, 2), *service = arg_p(c, 4);
+    uint32_t host_len = (uint32_t)arg_x(c, 3), service_len = (uint32_t)arg_x(c, 5);
+    if (host && !inet_ntop(AF_INET, &a.sin_addr, host, host_len)) return;
+    if (service) {
+        int n = snprintf(service, service_len, "%u", ntohs(a.sin_port));
+        if (n < 0 || (uint32_t)n >= service_len) return;
+    }
+    ret_x(c, 0);
 }
 
 HOST_OVERRIDE("_ZN2nn6socket8internal10InitializeEi", ov_init);
@@ -567,16 +856,34 @@ HOST_OVERRIDE("_ZN2nn6socket5CloseEi", ov_close);
 HOST_OVERRIDE("_ZN2nn6socket8ShutdownEii", ov_shutdown);
 HOST_OVERRIDE("_ZN2nn6socket4BindEiPK8sockaddrj", ov_bind);
 HOST_OVERRIDE("_ZN2nn6socket4BindEiPKNS0_8SockAddrEj", ov_bind);
+HOST_OVERRIDE("_ZN2nn6socket7ConnectEiPK8sockaddrj", ov_connect);
+HOST_OVERRIDE("_ZN2nn6socket7ConnectEiPKNS0_8SockAddrEj", ov_connect);
+HOST_OVERRIDE("_ZN2nn6socket11GetSockNameEiP8sockaddrPj", ov_getsockname);
+HOST_OVERRIDE("_ZN2nn6socket11GetPeerNameEiP8sockaddrPj", ov_getpeername);
+HOST_OVERRIDE("_ZN2nn6socket5IoctlEijPvm", ov_ioctl);
+HOST_OVERRIDE("_ZN2nn6socket5FcntlEiiz", ov_fcntl);
+HOST_OVERRIDE("_ZN2nn6socket5FcntlEiNS0_12FcntlCommandEz", ov_fcntl);
+HOST_OVERRIDE("_ZN2nn6socket10SetSockOptEiiiPKvj", ov_setsockopt);
 HOST_OVERRIDE("_ZN2nn6socket10SetSockOptEiNS0_5LevelENS0_6OptionEPKvj", ov_setsockopt);
+HOST_OVERRIDE("_ZN2nn6socket10GetSockOptEiiiPvPj", ov_getsockopt);
+HOST_OVERRIDE("_ZN2nn6socket10GetSockOptEiNS0_5LevelENS0_6OptionEPvPj", ov_getsockopt);
 HOST_OVERRIDE("_ZN2nn6socket8RecvFromEiPvmiP8sockaddrPj", ov_recvfrom);
 HOST_OVERRIDE("_ZN2nn6socket8RecvFromEiPvmNS0_7MsgFlagEPNS0_8SockAddrEPj", ov_recvfrom);
+HOST_OVERRIDE("_ZN2nn6socket4RecvEiPvmi", ov_recv);
+HOST_OVERRIDE("_ZN2nn6socket4RecvEiPvmNS0_7MsgFlagE", ov_recv);
 HOST_OVERRIDE("_ZN2nn6socket6SendToEiPKvmiPK8sockaddrj", ov_sendto);
 HOST_OVERRIDE("_ZN2nn6socket6SendToEiPKvmNS0_7MsgFlagEPKNS0_8SockAddrEj", ov_sendto);
+HOST_OVERRIDE("_ZN2nn6socket4SendEiPKvmi", ov_send);
+HOST_OVERRIDE("_ZN2nn6socket4SendEiPKvmNS0_7MsgFlagE", ov_send);
 HOST_OVERRIDE("_ZN2nn6socket4PollEP6pollfdmi", ov_poll);
+HOST_OVERRIDE("_ZN2nn6socket4PollEPNS0_6PollFdEmi", ov_poll);
+HOST_OVERRIDE("_ZN2nn6socket6SelectEiP6fd_setS2_S2_P7timeval", ov_select);
+HOST_OVERRIDE("_ZN2nn6socket6SelectEiPNS0_5FdSetES2_S2_PNS0_7TimeValE", ov_select);
 HOST_OVERRIDE("_ZN2nn6socket7EventFdEmNS0_12EventFdFlagsE", ov_eventfd);
 HOST_OVERRIDE("_ZN2nn6socket11EventFdReadEiPm", ov_eventfd_read);
 HOST_OVERRIDE("_ZN2nn6socket12EventFdWriteEim", ov_eventfd_write);
 HOST_OVERRIDE("_ZN2nn6socket11GetAddrInfoEPKcS2_PK8addrinfoPPS3_", ov_getaddrinfo);
-HOST_OVERRIDE("_ZN2nn6socket11GetAddrInfoEPKcS2_PKNS0_8AddrInfoEPPS3_", ov_getaddrinfo);
-HOST_OVERRIDE("_ZN2nn6socket12FreeAddrInfoEP8addrinfo", ov_nothing);   // nothing to free: GetAddrInfo gives none
-HOST_OVERRIDE("_ZN2nn6socket12FreeAddrInfoEPNS0_8AddrInfoE", ov_nothing);
+HOST_OVERRIDE("_ZN2nn6socket11GetAddrInfoEPKcS2_PKNS0_8AddrInfoEPPS3_", ov_getaddrinfo_nn);
+HOST_OVERRIDE("_ZN2nn6socket12FreeAddrInfoEP8addrinfo", ov_freeaddrinfo);
+HOST_OVERRIDE("_ZN2nn6socket12FreeAddrInfoEPNS0_8AddrInfoE", ov_freeaddrinfo);
+HOST_OVERRIDE("_ZN2nn6socket11GetNameInfoEPK8sockaddrjPcjS4_ji", ov_getnameinfo);

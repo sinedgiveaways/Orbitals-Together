@@ -1444,6 +1444,16 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 
 ## Transmettre une découverte
 
+### Build Windows de test, coop en LAN par IP
+
+- Branche `codex/windows-lan-ip`, base `dca64451`. Le lanceur Windows initialise le rôle et la carte réseau pour
+  le processus de jeu. Le runtime génère `UECommandLine.txt` et `Engine.ini` dans le RomFS en mémoire. La copie
+  1.0.5 (`d6efcc0a51c1c792`) contient bien `UECommandLine.txt` en UTF-8. Les signatures des appels UDP, dont
+  les variantes de `Select`, ont été comparées aux imports de cette copie et à son SDK.
+- Compilation Windows vérifiée. Le passage par Jeu en local sur les deux PC, le salon, les commandes distinctes
+  et un checkpoint partagé restent à valider en jeu. Les lignes `lan:` distinguent l'ouverture des deux fichiers,
+  les ports ouverts et les premiers paquets. Garder `logs/orbitals.log` de chaque PC si le test s'arrête.
+
 Garder ici un résumé court et un lien vers la preuve ou la documentation détaillée. Ajouter une entrée
 par résultat utile. Si deux sessions divergent, conserver les versions et les conditions des deux tests.
 Marquer une conclusion dépassée avec un renvoi vers la nouvelle. Ne jamais déposer de données du jeu,

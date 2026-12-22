@@ -8,6 +8,9 @@ most 768 UTF-8 bytes; paths ending in spaces or tabs are preserved.
 On Windows it must also fit 131 UTF-16 units, leaving space for generated files below `MAX_PATH`; the error message
 shows this platform-specific limit. Unsupported stored paths fall back to the launcher folder for recovery.
 
+On Windows, **LAN co-op** opens the host and direct-IP join options for two prepared installations on the same local
+network. The address and role apply to the next game process and are not written to the installation's settings.
+
 | File | What it is |
 |---|---|
 | `launcher.cpp`, `launcher.h` | Start screen before the game (a column on the left: the port's logo and the title, Play, the profile that plays, then Settings, Game files, Desktop shortcut and Quit; the game files' state at the lower left, the version at the lower right; the Game files page also says how many programs the setup could not translate, the distinct hashes of `spirv/failed-setup.tsv`) in its own window with SDL_Renderer; always in the player's build, with `--launcher` in `build/orbitals-together`. Test: `ORBITALS_LAUNCHER_SHOT=<frame>[:<page>[:<tab>]]` |

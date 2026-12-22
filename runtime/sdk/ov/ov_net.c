@@ -10,6 +10,7 @@
 #include "host.h"
 #include "nvn_api.h"
 #include "ov.h"
+#include "ov_lansession.h"
 #include "stream/stream.h"
 
 // nifm results (module 110); the description number is a hypothesis: any failure keeps the game offline.
@@ -17,7 +18,7 @@
 
 static int local_mode;   // SetLocalNetworkMode's last value
 
-static int lan_up(void) { return local_mode && ov_lan(); }
+static int lan_up(void) { return ov_lansession_local() || (local_mode && ov_lan()); }
 
 // ---- online play in a browser (the owner's choice, 27/11/2026: Steam Remote Play Together for Local Play,
 // Cloudflare for Online Play)
@@ -67,6 +68,15 @@ static void ov_request_result(Cpu *c) {
     ret_x(c, lan_up() ? 0 : NIFM_R_NO_NETWORK);
 }
 static void ov_no_network(Cpu *c) { ret_x(c, NIFM_R_NO_NETWORK); }
+static void ov_primary_ip(Cpu *c) {
+    uint8_t ip[4], mask[4];
+    if (!arg_p(c, 0) || !lan_up() || ov_lan_address(ip, mask)) {
+        ret_x(c, NIFM_R_NO_NETWORK);
+        return;
+    }
+    memcpy(arg_p(c, 0), ip, sizeof ip);
+    ret_x(c, 0);
+}
 // Result GetCurrentIpConfigInfo(in_addr *ip, in_addr *mask, in_addr *gateway, in_addr *dns1, in_addr *dns2)
 static void ov_ip_config(Cpu *c) {
     uint8_t ip[4], mask[4], gw[4];
@@ -93,6 +103,7 @@ HOST_OVERRIDE("_ZN2nn4nifm27SubmitNetworkRequestAndWaitEv", ov_submit_request);
 HOST_OVERRIDE("_ZN2nn4nifm31HandleNetworkRequestErrorResultEv", ov_request_result);
 HOST_OVERRIDE("_ZN2nn4nifm22GetCurrentIpConfigInfoEP7in_addrS2_S2_S2_S2_", ov_ip_config);
 HOST_OVERRIDE("_ZN2nn4nifm22GetCurrentProxySettingEPNS0_12ProxySettingE", ov_no_network);
+HOST_OVERRIDE("_ZN2nn4nifm26GetCurrentPrimaryIpAddressEPNS_6socket6InAddrE", ov_primary_ip);
 
 // ---- nn::friends: no friend list offline; play history registration is accepted and dropped.
 #define FRIENDS_R_UNAVAILABLE (121u | (1u << 9))   // module 121; description is a hypothesis

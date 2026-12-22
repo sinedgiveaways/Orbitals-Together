@@ -2228,3 +2228,41 @@ msgstr ""
 msgctxt "UI_MENU_RPT_APPID_ADD_HINT"
 msgid "type the number"
 msgstr "tapez le numéro"
+
+msgctxt "UI_LAUNCH_LAN"
+msgid "LAN co-op"
+msgstr "Coop en LAN"
+
+msgctxt "UI_LAUNCH_LAN_HELP"
+msgid "Start the host first. When both PCs reach the title screen, choose Play Local on each PC."
+msgstr ""
+"Lancez le jeu sur le PC hôte en premier. Quand les deux PC affichent l’écran titre, choisissez "
+"Jeu en local sur chacun."
+
+msgctxt "UI_LAUNCH_LAN_LOCAL"
+msgid "Share this address: %s"
+msgstr "Adresse à communiquer : %s"
+
+msgctxt "UI_LAUNCH_LAN_HOST"
+msgid "Host"
+msgstr "Héberger"
+
+msgctxt "UI_LAUNCH_LAN_IP"
+msgid "Host IPv4 address"
+msgstr "Adresse IPv4 de l’hôte"
+
+msgctxt "UI_LAUNCH_LAN_JOIN"
+msgid "Join by IP"
+msgstr "Rejoindre par IP"
+
+msgctxt "UI_LAUNCH_LAN_BAD_ADDRESS"
+msgid "Enter the host’s private IPv4 address."
+msgstr "Saisissez l’adresse IPv4 privée de l’hôte."
+
+msgctxt "UI_LAUNCH_LAN_NO_INTERFACE"
+msgid "No matching LAN interface. Check that both PCs are on the same local network."
+msgstr "Vérifiez que les deux PC sont sur le même réseau local."
+
+msgctxt "UI_LAUNCH_LAN_START_FAILED"
+msgid "Could not start the LAN session."
+msgstr "Impossible de démarrer la session LAN."

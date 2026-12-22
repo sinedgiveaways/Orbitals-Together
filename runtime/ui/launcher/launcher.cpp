@@ -50,6 +50,7 @@
 extern "C" {
 #include "cfg.h"
 #include "gamelib.h"
+#include "ov_lansession.h"
 #include "platform/platform.h"
 #include "ui_text.h"
 void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -57,7 +58,7 @@ extern const char rt_port_version[];
 void app_icon_set(SDL_Window *w);   // build/obj/rt/app_icon.c, drawn by tools/build/icon.py
 }
 
-enum Page { PAGE_MAIN, PAGE_SETTINGS, PAGE_FILES, PAGE_PLAYERS };
+enum Page { PAGE_MAIN, PAGE_SETTINGS, PAGE_FILES, PAGE_PLAYERS, PAGE_LAN };
 
 static struct {
     SDL_Window *win;
@@ -85,6 +86,10 @@ static struct {
     char shortcut_note[1200];       // what the shortcut button did
     char updated[96];               // the release the previous run installed (launcher_update.h)
     int relaunch;                   // an update is in place: start the new program when the window is gone
+#ifdef _WIN32
+    char lan_local[16], lan_peer[64];
+    UiTextId lan_error;
+#endif
     double intro_t0;                // when the main page was first shown (its intro, once a run); 0 not yet
     double page_t0;                 // when the page last changed (the new page fades in); 0 none yet
     Page shown;                     // the page drawn last frame
@@ -354,6 +359,9 @@ static void page_main(float w, float h) {
     // the column's height, to centre it: logo and title, the gap, Play, the menu, the gap and Quit
     float mark = 84 * s, items = item_height(), gap = 12 * s;
     float play_h = fmaxf(52.0f, 76 * s), col_h = mark + 48 * s + play_h + gap * 2 + items * 5;
+#ifdef _WIN32
+    col_h += items;
+#endif
     ImGui::SetNextWindowPos(ImVec2(left - 8 * s, fmaxf(32 * s, (h - col_h) * 0.45f) - 8 * s));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8 * s, 8 * s));   // room for the cursor's ring
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, gap));
@@ -386,6 +394,16 @@ static void page_main(float w, float h) {
     intro_apply(dl, v0, intro(1));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
     ImGui::Dummy(ImVec2(0, gap));
+#ifdef _WIN32
+    v0 = dl->VtxBuffer.Size;
+    if (menu_item(menu_text(UI_LAUNCH_LAN), cw, ready)) {
+        L.lan_local[0] = 0;
+        L.lan_error = UI_TEXT_COUNT;
+        ov_lansession_candidate("host", L.lan_local);
+        L.page = PAGE_LAN;
+    }
+    intro_apply(dl, v0, intro(2));
+#endif
     v0 = dl->VtxBuffer.Size;
     char profile[160];
     snprintf(profile, sizeof profile, menu_text(UI_LAUNCH_PLAYER), launcher_player_name());
@@ -474,6 +492,43 @@ static bool panel_back_row(UiTextId label = UI_LAUNCH_BACK) {
     ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - st.WindowPadding.x - bw, y));
     return ImGui::Button(back, ImVec2(bw, item_height()));
 }
+
+#ifdef _WIN32
+static void lan_play(const char *request) {
+    char local[16];
+    switch (ov_lansession_candidate(request, local)) {
+    case OV_LAN_BAD_ADDRESS: L.lan_error = UI_LAUNCH_LAN_BAD_ADDRESS; return;
+    case OV_LAN_NO_INTERFACE: L.lan_error = UI_LAUNCH_LAN_NO_INTERFACE; return;
+    }
+    if (!plat_setenv("ORBITALS_LAN_SESSION", request)) {
+        L.lan_error = UI_LAUNCH_LAN_START_FAILED;
+        return;
+    }
+    L.result = LAUNCHER_PLAY;
+}
+
+static void page_lan(float w, float h) {
+    panel_begin("##lan", UI_LAUNCH_LAN, w, h);
+    ImGui::TextWrapped("%s", menu_text(UI_LAUNCH_LAN_HELP));
+    ImGui::Spacing();
+    if (L.lan_local[0]) ImGui::Text(menu_text(UI_LAUNCH_LAN_LOCAL), L.lan_local);
+    else ImGui::TextWrapped("%s", menu_text(UI_LAUNCH_LAN_NO_INTERFACE));
+    ImGui::BeginDisabled(!L.lan_local[0]);
+    if (ImGui::Button(menu_text(UI_LAUNCH_LAN_HOST), ImVec2(0, item_height()))) lan_play("host");
+    ImGui::EndDisabled();
+    ImGui::Spacing();
+    ImGui::SetNextItemWidth(240 * L.scale);
+    if (ImGui::InputText(menu_text(UI_LAUNCH_LAN_IP), L.lan_peer, sizeof L.lan_peer,
+                         ImGuiInputTextFlags_CharsDecimal)) L.lan_error = UI_TEXT_COUNT;
+    ImGui::BeginDisabled(!L.lan_peer[0]);
+    if (ImGui::Button(menu_text(UI_LAUNCH_LAN_JOIN), ImVec2(0, item_height()))) lan_play(L.lan_peer);
+    ImGui::EndDisabled();
+    if (L.lan_error != UI_TEXT_COUNT) ImGui::TextColored(col4(LOOK_BAD), "%s", menu_text(L.lan_error));
+    bool back = panel_back_row() || (!ImGui::GetIO().WantTextInput && back_pressed());
+    ImGui::End();
+    if (back) go_main();
+}
+#endif
 
 static void page_players(float w, float h) {
     float bottom = panel_begin("##players", UI_LAUNCH_PLAYERS, w, h);
@@ -889,6 +944,9 @@ extern "C" int launcher_run(void) {
         case PAGE_SETTINGS: page_settings((float)pw, (float)ph); break;
         case PAGE_FILES: page_files((float)pw, (float)ph); break;
         case PAGE_PLAYERS: page_players((float)pw, (float)ph); break;
+#ifdef _WIN32
+        case PAGE_LAN: page_lan((float)pw, (float)ph); break;
+#endif
         }
         // the page just switched to comes in from its own colour in 0.15 s, over everything drawn this frame
         if (L.page_t0 > 0 && !launcher_fade(ImGui::GetForegroundDrawList(), (float)pw, (float)ph,
