@@ -44,7 +44,16 @@ sur la branche voulue et lui donner cette consigne :
   Premier test en jeu plus tard : vérifier rectangles/tailles des cibles 3D et temps GPU stock vs 50 % sur
   même scène, deux vues et HUD corrects. Si le jeu ignore/réécrit les CVars, aucun gain établi.
   Si confirmé, envisager mode dynamique à 33,3 ms. Le mainteneur demande de ne rien tester de son côté
-  pour l'instant. Ne pas reprendre les mesures du 4790K. [Documentation Epic sur la résolution dynamique](https://dev.epicgames.com/documentation/en-us/unreal-engine/dynamic-resolution-in-unreal-engine).
+  pour l'instant. Ne pas reprendre les mesures du 4790K.
+  **Intégré (22/12, Kiro, branche `feat/render-scale`, demandé par le mainteneur)** : Graphisme > **Résolution 3D**
+  (`ORBITALS_RENDER_SCALE`, `stock` par défaut = rien ajouté, 100/75/67/50, au démarrage). `romfs.c render_scale_init`
+  ajoute `[SystemSettings] r.ScreenPercentage=N, r.DynamicRes.OperationMode=0` à `Saved/Config/Switch2/Engine.ini`
+  (couche de config du joueur, le fichier ajouté que le LAN utilise déjà et que le jeu lit), par-dessus l'overlay LAN
+  (`romfs_read_top`). Risque connu : les CVars d'un device profile priment sur l'INI ; d'où un second chemin dans le
+  même build, `ORBITALS_RENDER_SCALE_VIA=cmdline` : `-DPCVars=` ajouté à `UECommandLine.txt`. Ligne
+  `render scale: N% ...` dans le log. Test : même scène à `stock` puis 50 %, comparer image (plus floue) et fps ;
+  si rien ne change, refaire avec `VIA=cmdline` ; preuve finale par un dump Shift+F9 (taille des cibles 3D). Build de
+  test `test-e165137`. [Documentation Epic sur la résolution dynamique](https://dev.epicgames.com/documentation/en-us/unreal-engine/dynamic-resolution-in-unreal-engine).
 
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
