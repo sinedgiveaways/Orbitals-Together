@@ -342,6 +342,35 @@ sur la branche voulue et lui donner cette consigne :
   Le reste du budget du chapitre 6 exige une piste plus importante que des gains locaux sous la ms.
   Exploiter en priorité une capture/profil déjà existant du 13700KF/4080 ; ne pas relancer le vieux PC.
  
+- **22/12/2026 — mémoire hybride par usage : premier prototype hors jeu (ChatGPT).**
+  Vérification de l'historique des deux dépôts : FASTFusion seulement étudié le 15/12 (14544c6) ;
+  l'import intégral sans traînées sur RTX 4080 (#127) et les copies transitoires existent séparément.
+  Dans Orbitals en import, les uniformes sont **déjà** pris en snapshot (vk_usnap.c) dans une arène, préférée
+  device-local par VMA ; le travail nouveau porte sur la géométrie explicitement bornée (sommets et indices),
+  sans copie des SSBO modifiables ni arguments indirects. Ne pas refaire le filtre par classe de pool ni
+  les modes WB_UNSIZED=merge/whole/vram (#138, cap 16 Mio ; seuls les vrais indices de stores restent à étudier).
+  `vk_exec_cb.c 32c73073` bind_vertex_buffers résout une plage et peut réutiliser B.vb_valid ; `vk_exec_ops.c
+  d8fad98d` op_draw_idx connaît count × 2/4 pour indices directs. Il faut refuser taille inconnue, GPU-only/sparse ou
+  alias indéterminé, conserver le chemin import pour écritures, valider la plage canonique complète et la durée de
+  vie jusqu'à la fence. Une copie de sommet sélectionnée doit invalider le mémo de bindings si sa version change.
+  ATTENTION : le tracker actuel vk_usnap_drop suit certaines écritures (copies, clear, storage), mais
+  signal_event/report_counter de vk_exec_xfer.c enregistrent des effets CPU différés sans l'appeler.
+  Ne pas supposer que le tracker des uniformes est exhaustif pour toute autre plage. OP_BIND_VBUF ne couvre
+  pas les bindings hérités, OP_DRAW_IDX_IND lit les comptes GPU. Prévoir recensement des auteurs complet
+  ou fallback import, et enregistrement parallèle qui conserve les versions, sans faire d'inférence de propriété
+  d'après les seuls flags ou la taille des pools.
+  Prototype indépendant C avec payloads exacts OP_BIND_VBUF et OP_DRAW_IDX, choix de sources explicitement
+  résolues, fusion des chevauchements du même backing, copie alignée sous budget, exclusion des intersections
+  avec écritures connues (y compris alias) ou source en vol, refus global si auteurs incomplets ou synchronisation
+  CPU non prouvée. Test ciblé : deux plages dans un même pool, seule la plage lue sans écriture est copiée ;
+  un cache naïf de la plage modifiée diverge. Tests différentiels 30 000 soumissions synthétiques, 912 038 lectures
+  admissibles, 405 834 redirigées, aucune incohérence (ASan/UBSan OK, fuites non mesurées). Volumes et fréquences
+  purement fictifs : ne pas les convertir en FPS. Archive de travail orbitals-ch6-hybrid-feasibility.zip remise
+  au mainteneur (code et harness, aucun fichier du jeu). Aucun ICD Vulkan disponible, ni build Windows ni jeu
+  RTX 4080. Ne pas intégrer le modèle comme runtime ; prochaine étape si capture réelle accessible :
+  recensement des plages géométriques explicitement bornées et auteurs connus, réutilisation et octets copiables.
+  Si peu de plages éligibles ou coût PCIe supérieur au gain, abandonner. Aucun test demandé au mainteneur.
+
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
   les profils 480p/720p/1080p, débit adaptatif et statistiques RTT/FPS. Ne pas les réimplémenter.
