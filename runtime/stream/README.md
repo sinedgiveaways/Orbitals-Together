@@ -12,7 +12,7 @@ offers it too, as a button of the question that `steam/steam_rpt.c` asks, next t
 |---|---|
 | `stream.h` | The interface (`webplay_*`, apart from the audio output streams' own `stream_*`): start, stop, state and link for the menu; the hand-over of frames (gfx_present.c) and samples (audren_sf.c) |
 | `stream_win.c` | Windows: HTTP and WebSocket server on 127.0.0.1, `cloudflared` (pinned 2026.11.2, sha256 checked) and its `trycloudflare.com` address, VP8 (libvpx) and Opus on a thread of their own, the browser page and its input as player 2 (`input_remote_pad`). Adapted from MTF Recomp (MIT) |
-| `h264_mf.c`, `h264_mf.h` | H.264 from the GPU's own encoder (NVENC, AMF, Quick Sync) behind Windows Media Foundation, for the browser stream: hardware MFT found with `MFTEnumEx`, driven by its events (asynchronous), low latency, CBR, no B-frames, baseline; NV12 conversion; `mfplat.dll` loaded at run time. Used when the page says its decoder takes H.264; VP8 otherwise and after an error (`ORBITALS_STREAM_CODEC=vp8` keeps VP8) |
+| `h264_mf_win.c`, `h264_mf_win.h` | H.264 from the GPU's own encoder (NVENC, AMF, Quick Sync) behind Windows Media Foundation, for the browser stream: hardware MFT found with `MFTEnumEx`, driven by its events (asynchronous), low latency, CBR, no B-frames, baseline; NV12 conversion; `mfplat.dll` loaded at run time. Used when the page says its decoder takes H.264; VP8 otherwise and after an error (`ORBITALS_STREAM_CODEC=vp8` keeps VP8) |
 | `linux_stream.c` | Linux: Online Play says the browser stream is Windows only |
 
 How it flows:

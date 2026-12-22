@@ -350,7 +350,7 @@ sur la branche voulue et lui donner cette consigne :
   `tools/build/notes.py`, release « latest ». Prochain chantier choisi : H.264 matériel (point 5), après la 0.7.2 ;
   le point 4 (jeu par Internet sans Cloudflare : UPnP, hole punching, IPv6 ou réseau virtuel) est remis à plus tard.
 - **H.264 matériel pour le partage navigateur (22/12, Kiro, branche `test/stream-h264`, demandé par le mainteneur)** :
-  `runtime/stream/h264_mf.c` : MFT matériel trouvé par `MFTEnumEx` (catégorie encodeur vidéo, NV12 -> H.264,
+  `runtime/stream/h264_mf_win.c` : MFT matériel trouvé par `MFTEnumEx` (catégorie encodeur vidéo, NV12 -> H.264,
   `MFT_ENUM_FLAG_HARDWARE`), asynchrone déverrouillé, piloté par ses événements (`METransformNeedInput` /
   `METransformHaveOutput`, sans attente bloquante : 250 ms au plus pour une demande d'image, 40 ms pour sa sortie),
   ICodecAPI : faible latence, CBR, GOP 60, pas de B-frames, profil baseline ; débit changé en marche par

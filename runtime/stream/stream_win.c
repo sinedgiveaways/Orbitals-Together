@@ -8,7 +8,7 @@
 // frame format, the browser page and its input packet, the VP8 and Opus settings and the cloudflared start-up. Kept
 // here: Cloudflare only (the owner's choice, 27/11/2026: no Local Host, no WebRTC), one browser (the game has 2 players), and the conversion and encoding on a thread of their own instead of the
 // present thread (AGENTS.md: nothing serial that can run elsewhere). VP8 only until 22/12/2026; since then H.264 from the
-// GPU's own encoder (h264_mf.c) when the browser decodes it and the PC has one (ORBITALS_STREAM_CODEC=vp8 keeps VP8),
+// GPU's own encoder (h264_mf_win.c) when the browser decodes it and the PC has one (ORBITALS_STREAM_CODEC=vp8 keeps VP8),
 // VP8 otherwise and after any encoder error.
 //
 // cloudflared is not shipped: the first start downloads Cloudflare's release pinned below (Apache-2.0) next to the
@@ -29,7 +29,7 @@
 #include <vpx/vpx_encoder.h>
 
 #include "cfg.h"
-#include "h264_mf.h"
+#include "h264_mf_win.h"
 #include "host.h"
 #include "input.h"
 #include "ov_lansession.h"

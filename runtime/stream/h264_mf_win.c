@@ -1,4 +1,4 @@
-// H.264 for the browser stream through the GPU's own encoder, behind Windows Media Foundation (h264_mf.h): the
+// H.264 for the browser stream through the GPU's own encoder, behind Windows Media Foundation (h264_mf_win.h): the
 // hardware encoder MFTs (NVENC, AMF, Quick Sync) are asynchronous, so the encoder thread drives them by their events:
 // a picture goes in on METransformNeedInput, access units come out on METransformHaveOutput. ChatGPT's proposal of
 // 22/12/2026 (docs/ai-memory.md: the NV12 conversion and an Annex B stream decoded by WebCodecs checked outside the game).
@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "h264_mf.h"
+#include "h264_mf_win.h"
 #include "host.h"
 
 // codecapi.h's GUIDs are C++-shaped in mingw-w64; their values (codecapi.h, STATIC_CODECAPI_*) and ICodecAPI's IID
