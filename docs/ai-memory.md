@@ -86,6 +86,21 @@ sur la branche voulue et lui donner cette consigne :
   `r.DynamicRes.OperationMode` lu seulement par `main+0x35cfe00`, `r.DynamicRes.Min/MaxScreenPercentage` par
   `main+0x2d3a710`, `+0x45eaaa0`, `+0x45eb990`.
 
+  **Revue indépendante du hook TSR (22/12, ChatGPT)** : `feat/render-scale` contient maintenant
+  `runtime/core/boot/render_scale.c` (blob `31bb541b24c73b4b0f201462f474e2d36ec90b66`) et le site de patch.
+  Vérifié hors jeu : parseur de patches réel, arithmétique du BL consigné vers `main+0x66280`, slot +0x128,
+  BLR x16 (layout synthétique, pas de relecture indépendante de l'ExeFS) ; 36 cas du wrapper exact avec
+  `Cpu` et le corps réel de `rt_call`, dispatch/mémoire simulés (ASan/UBSan) : stock conserve v0 bit
+  pour bit, profils remplacent d0, x8 et autres arguments conservés, LR/PC restaurés, un seul appel original.
+  Deux durcissements recommandés avant publication : les accès diagnostic LD64/LD32 à x20/table sont
+  inutiles à l'écriture du pourcentage et peuvent faire tomber le jeu s'ils sont invalides (SEGV reproduit
+  uniquement avec un mauvais x20 synthétique, pas un crash réel de la branche) ; les remplacer par
+  `plat_mem_read` et garde d'overflow. Utiliser `strtol` avec vérification de fin de chaîne au lieu d'`atoi`,
+  qui accepte `75oops`, en gardant la plage manuelle 25..100. Variante testée : 38 cas + 2 processus avec
+  objet/table non lisibles, tous réussis. Diff ci-dessous, pas appliqué au dépôt. Le changement de table
+  de Kiro nécessite une régénération du code du jeu ; le durcissement du wrapper seul n'ajoute pas de
+  changement au générateur. Aucune preuve de réduction des viewports Unreal ni de gain FPS pour l'instant.
+
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
   les profils 480p/720p/1080p, débit adaptatif et statistiques RTT/FPS. Ne pas les réimplémenter.
@@ -689,6 +704,59 @@ Reconstruction des modifications exactes du build `0.6.20-lan-platform-test` : p
                            "[/Script/Engine.Engine]\n%s[/Script/Engine.GameEngine]\n%s"
                            "[/Script/OnlineSubsystemUtils.IpNetDriver]\n"
                            "NetConnectionClassName=/Script/OnlineSubsystemUtils.IpConnection\nMaxPortCountToTry=0\n"
+```
+
+### 22/12/2026 — durcissement proposé du hook TSR
+
+Base : `render_scale.c` blob `31bb541b24c73b4b0f201462f474e2d36ec90b66`, branche `feat/render-scale`. Vérifier l'état actuel avant intégration.
+
+```diff
+--- a/runtime/core/boot/render_scale.c
++++ b/runtime/core/boot/render_scale.c
+@@ -21,6 +21,7 @@
+ 
+ #include "cfg.h"
+ #include "host.h"
++#include "platform/platform.h"
+ 
+ #define PRINTF_FN 0x7000066280ull   // main+0x66280: FString::Printf, result in *x8, format x0, value d0
+ #define LOG_CALLS 16
+@@ -42,8 +43,9 @@
+ static int wanted(void) {
+     const char *v = cfg_value("ORBITALS_RENDER_SCALE");
+     if (!v || !strcmp(v, "stock")) return 0;
+-    int p = atoi(v);
+-    return p >= 25 && p <= 100 ? p : 0;
++    char *end;
++    long p = strtol(v, &end, 10);
++    return end != v && !*end && p >= 25 && p <= 100 ? (int)p : 0;
+ }
+ 
+ void render_scale_percent(Cpu *c) {
+@@ -53,13 +55,20 @@
+     int pct = wanted();
+     if (n <= LOG_CALLS) {
+         // this (x20) is the setting: its table of percentages per level, to name the level the game applied
+-        uint64_t self = c->x[20], table = self ? LD64(self + 8) : 0;
+-        int32_t count = self ? (int32_t)LD32(self + 0x10) : 0;
++        uint64_t self = c->x[20], table = 0;
++        int32_t count = 0;
++        if (!self || self > UINT64_MAX - 0x14 ||
++            !plat_mem_read(self + 8, &table, sizeof table) ||
++            !plat_mem_read(self + 0x10, &count, sizeof count))
++            table = 0, count = 0;
+         char list[128] = "";
+         int level = -1;
+         size_t k = 0;
+         for (int32_t i = 0; table && i < count && i < 8; i++) {
+-            uint32_t bits = LD32(table + 4 * (uint64_t)i);
++            uint32_t bits;
++            uint64_t offset = 4 * (uint64_t)i;
++            if (table > UINT64_MAX - offset - sizeof bits ||
++                !plat_mem_read(table + offset, &bits, sizeof bits)) break;
+             float f;
+             memcpy(&f, &bits, sizeof f);
+             if ((double)f == game && level < 0) level = i;
 ```
 
 ## Repères historiques vérifiables
