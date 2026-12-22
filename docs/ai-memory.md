@@ -28,6 +28,24 @@ sur la branche voulue et lui donner cette consigne :
 
 À relire en premier par l'IA qui prend le relais ; mettre à jour quand un point change.
 
+- **22/12/2026 — résolution interne Unreal : prototype d'overlay testé hors jeu (ChatGPT).**
+  Le FSR existant redimensionne l'image finale ; ne pas confondre avec la résolution 3D interne. L'ancienne
+  méthode MKW a été retirée (voir [audit RomFS](romfs-res-audit.md)). Hypothèse : utiliser
+  `r.ScreenPercentage=N` (50, 67, 75, 100) et `r.DynamicRes.OperationMode=0` dans `[SystemSettings]`
+  d'Engine.ini pour un premier essai fixe. Stock = aucun overlay graphique, et non 100 % forcé.
+  Prototype C local de fusion INI : 29 assertions réussies (GCC, ASan/UBSan, fuite non vérifiée), préservation
+  stock octet pour octet, profils fixes, INI absent, BOM/CRLF, sections/valeurs concurrentes, idempotence,
+  paramètres invalides et composition avec la fonction exacte `ov_lansession_file` (blob
+  `911b9ec451ebe6c2db5a1b20035b82bfc365bfdd`) : hôte/client, service d'origine, pilote et URLs LAN intacts.
+  Pas de test Unreal, de build Windows ou de mesure de FPS, ni modification du dépôt source.
+  Intégration proposée : lire `romfs_read_top` (gère les overlays mémoire) sur
+  `Orbitals/Saved/Config/Switch2/Engine.ini` après les overlays LAN, mods et langue ; poser l'overlay graphique
+  en dernier uniquement si option non stock. Ne pas modifier le dump, UECommandLine ou les sauvegardes.
+  Premier test en jeu plus tard : vérifier rectangles/tailles des cibles 3D et temps GPU stock vs 50 % sur
+  même scène, deux vues et HUD corrects. Si le jeu ignore/réécrit les CVars, aucun gain établi.
+  Si confirmé, envisager mode dynamique à 33,3 ms. Le mainteneur demande de ne rien tester de son côté
+  pour l'instant. Ne pas reprendre les mesures du 4790K. [Documentation Epic sur la résolution dynamique](https://dev.epicgames.com/documentation/en-us/unreal-engine/dynamic-resolution-in-unreal-engine).
+
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
   les profils 480p/720p/1080p, débit adaptatif et statistiques RTT/FPS. Ne pas les réimplémenter.
