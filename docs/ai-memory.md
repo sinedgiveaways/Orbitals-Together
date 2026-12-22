@@ -414,6 +414,81 @@ sur la branche voulue et lui donner cette consigne :
 - **Vérifications** : `uv run tools/docs/check.py` passe de nouveau (14/12). Le hook de commit
   (`tools/git/pre-commit`) n'a donc plus de raison d'être contourné.
 
+### 22/12/2026 — patch complet du build LAN validé
+
+Reconstruction des modifications exactes du build `0.6.20-lan-platform-test` : patch applet original conservé et suppression de l'unique override de service en ligne. Base `5a4e9f702216113e92b3043424718b41a6d54954`. Copier le diff dans un fichier `.patch`, puis vérifier `git apply --check` avant application sur cette base (vérifié hors jeu le 22/12). Si la branche a avancé, comparer les trois fichiers avant intégration. Le libellé de version de test était un override de build, sans changement du code de version ni de l'ABI.
+
+```diff
+--- a/runtime/sdk/ov/ov_input.c
++++ b/runtime/sdk/ov/ov_input.c
+@@ -18,6 +18,7 @@
+ #include "host.h"
+ #include "input.h"
+ #include "ov.h"
++#include "ov_lansession.h"
+ #include "platform/platform.h"
+ #include "steam_rpt.h"
+ #include "ui/menu/menu.h"
+@@ -207,6 +208,9 @@
+     const int8_t *arg = arg_p(c, 1);
+     if (!arg) rt_fatal("nn::hid::ShowControllerSupport: null arg");
+     int lo = arg[0] < 1 ? 1 : arg[0], hi = arg[1] < 1 || arg[1] > INPUT_MAX_PLAYERS ? INPUT_MAX_PLAYERS : arg[1];
++    // The other LAN player is a separate Unreal process, not a local controller.
++    int lan = ov_lansession_local() != NULL;
++    if (lan) lo = hi = 1;
+     uint32_t mask = input_player_mask();
+     int have = 0;
+     while (have < hi && (mask >> have & 1)) have++;   // players 1..have, without a gap
+@@ -220,7 +224,7 @@
+     // Remote Play Together (steam/steam_rpt.h): picking local multiplayer opens the Steam invite list. It does not wait
+     // here for the guests: the game thread blocked in the applet would present no frame, so neither the overlay nor
+     // the guests' stream would move; the player picks the mode again once the friends' controllers are in.
+-    if (steam_rpt_multiplayer(lo, have)) {
++    if (!lan && steam_rpt_multiplayer(lo, have)) {
+     } else if (!players) {   // the game goes back to its title without a word (#106, #160): say why on screen
+         char text[256];
+         snprintf(text, sizeof text, menu_text(UI_NOTICE_PADS_MISSING), lo, have);
+--- a/runtime/stream/stream_win.c
++++ b/runtime/stream/stream_win.c
+@@ -29,6 +29,7 @@
+ #include "cfg.h"
+ #include "host.h"
+ #include "input.h"
++#include "ov_lansession.h"
+ #include "platform/platform.h"
+ #include "stream/stream.h"
+ #include "ui/menu/menu.h"
+@@ -793,6 +794,8 @@
+ }
+ 
+ int webplay_start(void) {
++    // LAN peers bring their own local inputs; browser player 2 belongs to split-screen.
++    if (ov_lansession_local()) return 0;
+     plat_mutex_lock(&g_lock);
+     int s = g_state;
+     char link[256];
+@@ -840,7 +843,7 @@
+     webplay_start();
+ }
+ 
+-int webplay_available(void) { return 1; }
++int webplay_available(void) { return !ov_lansession_local(); }
+ int webplay_state(void) { return g_state; }
+ int webplay_clients(void) { return g_running && C.active ? 1 : 0; }
+ 
+--- a/runtime/sdk/ov/ov_lansession.c
++++ b/runtime/sdk/ov/ov_lansession.c
+@@ -119,7 +119,7 @@
+             "+NetDriverDefinitions=(DefName=\"BeaconNetDriver\",DriverClassName=\"/Script/OnlineSubsystemUtils.IpNetDriver\","
+             "DriverClassNameFallback=\"/Script/OnlineSubsystemUtils.IpNetDriver\")\n";
+         length = snprintf(text, capacity,
+-                          "%.*s\n[OnlineSubsystem]\nDefaultPlatformService=Null\n"
++                          "%.*s\n"
+                           "[/Script/Engine.Engine]\n%s[/Script/Engine.GameEngine]\n%s"
+                           "[/Script/OnlineSubsystemUtils.IpNetDriver]\n"
+                           "NetConnectionClassName=/Script/OnlineSubsystemUtils.IpConnection\nMaxPortCountToTry=0\n"
+```
+
 ## Repères historiques vérifiables
 
 ### 25 novembre 2026 — crashs aléatoires, correction documentée
