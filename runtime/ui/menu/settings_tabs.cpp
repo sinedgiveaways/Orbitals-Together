@@ -325,6 +325,15 @@ static void rows_remote_play(void) {
 
 // Online play in a browser (stream/stream.h): the game's Online Play starts it too. Start copies the link again once
 // it is known; its value says where the stream is.
+struct ActionNote { uint64_t until; int result; };
+
+static const char *action_value(const ActionNote &a, UiTextId done_text) {
+    if (!a.result || plat_now_ns() > a.until) return "";
+    return menu_text(a.result > 0 ? done_text : UI_MENU_ACTION_FAILED);
+}
+
+static void action_done(ActionNote &a, bool ok) { a = {plat_now_ns() + 3000000000ull, ok ? 1 : -1}; }
+
 static void rows_stream(void) {
     opt_group(UI_MENU_GROUP_STREAM);
     int st = webplay_state();
@@ -339,6 +348,19 @@ static void rows_stream(void) {
         snprintf(value, sizeof value, "%s (%d ms, %d fps, %.1f Mb/s)", v, rtt, fps, kbps / 1000.0);
     else snprintf(value, sizeof value, "%s", v);
     if (opt_button("##webplay_start", UI_MENU_STREAM_START, UI_MENU_STREAM_START_DESC, value)) webplay_start();
+    {   // the link again, shown and copied: the notice that gave it lasts 20 s (22/12/2026)
+        static ActionNote copy_note;
+        static char link[256];
+        webplay_link(link, sizeof link);
+        const char *shown = action_value(copy_note, UI_MENU_COPY_INFO_DONE);
+        if (!*shown) shown = st == WEBPLAY_READY ? link : "";
+        if (st != WEBPLAY_READY)
+            opt_disable_next(st == WEBPLAY_STARTING ? UI_MENU_STREAM_STARTING
+                             : st == WEBPLAY_FAILED ? UI_MENU_STREAM_FAILED : UI_MENU_STREAM_OFF);
+        if (opt_button("##webplay_copy", UI_MENU_STREAM_COPY_LINK, UI_MENU_STREAM_COPY_LINK_DESC, shown) &&
+            st == WEBPLAY_READY)
+            action_done(copy_note, link[0] && plat_clipboard_set(link));
+    }
     static const char *const q[] = {"480p", "720p", "1080p"};
     opt_choice_list("ORBITALS_STREAM_QUALITY", UI_MENU_STREAM_QUALITY, q, q, 3, UI_MENU_STREAM_QUALITY_DESC);
     if (st == WEBPLAY_OFF) opt_disable_next(UI_MENU_STREAM_OFF);
@@ -487,15 +509,6 @@ static void reset_all(void) {
 }
 
 // A button's result shown in its value for a few seconds: 1 done (done_text), -1 failed.
-struct ActionNote { uint64_t until; int result; };
-
-static const char *action_value(const ActionNote &a, UiTextId done_text) {
-    if (!a.result || plat_now_ns() > a.until) return "";
-    return menu_text(a.result > 0 ? done_text : UI_MENU_ACTION_FAILED);
-}
-
-static void action_done(ActionNote &a, bool ok) { a = {plat_now_ns() + 3000000000ull, ok ? 1 : -1}; }
-
 // The Level tab (debug): the start of each chapter of the game's episode select, one row each, loaded at once by the
 // game's own LoadCheckpointWithTransition (core/hacks/zone.c). The chapters come from the "chapter" lines of
 // <game dir>/checkpoints.txt, which `tools/save/checkpoints.py romfs --exe ...` writes on the player's machine (the names

@@ -323,6 +323,10 @@ sur la branche voulue et lui donner cette consigne :
 - **Étiquette du log corrigée (22/12, Kiro, branche `fix/overlay-log-label`)** : l'ouverture d'un overlay texte par le
   jeu s'écrivait `lan: game opened …` même hors LAN (overlay de la résolution 3D). Elle devient
   `romfs: the game opened <fichier> (<LAN session|render scale> overlay)`. Aucun outil ne lisait l'ancienne ligne.
+- **Bouton « Copier le lien » (22/12, Kiro, branche `feat/stream-copy-link`, demandé par le mainteneur)** : F1 > Jeu,
+  groupe du partage navigateur, sous « Démarrer » : affiche le lien tant que le partage est prêt et le recopie dans le
+  presse-papiers (`webplay_link`, `plat_clipboard_set`), « Copié » ou « n'a pas fonctionné » 3 s ; grisé avec la raison
+  sinon. Textes en anglais et en français (les autres langues gardent l'anglais, choix du mainteneur).
 
 - **22/12/2026 — deux nouvelles pistes CPU, tests indépendants hors jeu (ChatGPT).** Ne pas refaire les
   mesures WB_SIMD/WB_BITS/COMP_PRIO/OQ_BATCH du 15/12, ni l'import sélectif écarté sur `test/ch6-wb-pool-trace`

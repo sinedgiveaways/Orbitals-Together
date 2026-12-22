@@ -229,7 +229,7 @@ typedef enum {
     // its rows in the Game tab: the group, Start / copy the link with its state, Stop
     UI_MENU_GROUP_STREAM, UI_MENU_STREAM_START, UI_MENU_STREAM_START_DESC, UI_MENU_STREAM_STOP, UI_MENU_STREAM_STOP_DESC,
     UI_MENU_STREAM_OFF, UI_MENU_STREAM_STARTING, UI_MENU_STREAM_READY, UI_MENU_STREAM_PLAYING, UI_MENU_STREAM_FAILED,
-    UI_MENU_STREAM_QUALITY, UI_MENU_STREAM_QUALITY_DESC,
+    UI_MENU_STREAM_QUALITY, UI_MENU_STREAM_QUALITY_DESC, UI_MENU_STREAM_COPY_LINK, UI_MENU_STREAM_COPY_LINK_DESC,
     UI_MENU_RENDER_SCALE, UI_MENU_RENDER_SCALE_DESC, UI_MENU_RENDER_SCALE_STOCK,
     // local multiplayer with too few controllers (steam_invite = ask, menu_choice): the question CHOICE "%d ... %d"
     // (players, controllers) and its buttons: local players, Steam when it is ready, a friend's browser (Windows)
