@@ -871,6 +871,38 @@ diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
   réelle sur GPU plus tard seulement. [MFTEnumEx](https://learn.microsoft.com/en-us/windows/win32/api/mfapi/nf-mfapi-mftenumex),
   [WebCodecs AVC](https://www.w3.org/TR/webcodecs-avc-codec-registration/).
 
+- **22/12/2026 — LAN sur Internet, test P2P natif (ChatGPT, demande mainteneur).**
+  Objectif : chacun lance sa propre copie, sans vidéo, sans VPN externe/compte Steam obligatoire.
+  Piste choisie [libdatachannel](https://github.com/paullouisageneau/libdatachannel) (MPL-2.0, interface C/C++),
+  ICE/STUN/TURN et signalisation d'invitation à fournir. GameNetworkingSockets possible mais son service SDR
+  Steam n'est pas fourni par l'édition autonome. ZeroTier libzt nécessite examen de la licence.
+  **Test natif effectué**, node-datachannel 0.33.7 charge libdatachannel 0.24.6 (binding natif, pas simulation JS
+  ni navigateur). Deux processus séparés, vraies sockets UDP loopback, signalisation SDP/ICE par IPC local,
+  channel unordered=true/maxRetransmits=0. Cadre binaire de test magic, jeton aléatoire 16 octets, ports
+  logiques 7777/29999, longueur et contenu ; destinations fixes aux deux sockets du test, aucun proxy général.
+  Trois essais directs UDP réussis : création 7–12 ms locale, 11 tailles 0 à 65 507 octets en aller-retour,
+  600 datagrammes par sens par session (3 600 au total) reçus sans perte, doublon ou corruption.
+  200 RTT applicatifs de 256 octets par session : p50 0,456–0,616 ms, p95 0,804–2,116 ms (même ordinateur,
+  pas une estimation Internet). Mauvaise source UDP et quatre cadres invalides rejetés, aucune livraison.
+  Reconnexion sur une nouvelle paire testée en relançant. L'énumération des interfaces est interdite dans
+  le sandbox : bindAddress=127.0.0.1 explicite, sans STUN externe pour le test direct.
+  Relais TURN **local uniquement**, node-turn 0.0.6 ancien, ne pas déployer : deux allocations authentifiées,
+  227 paquets/134 066 octets reçus sur les sockets relayées après ouverture. Paire initiale host/relay d'un côté,
+  puis ICE a migré vers host/prflx ; 1 200 datagrammes reçus intacts, mais relais exclusif forcé non démontré
+  malgré l'option relay. Pas de preuve CGNAT/NAT, pare-feux, latence réelle ni de lancement en jeu.
+  Archive `orbitals-lan-internet-native-test.zip` (package-lock, peer.cjs, test.cjs, README), sans binaires
+  ni dépendances embarquées, remise au mainteneur ; SHA256 979e5d9a569a615451ad0f52edf70b52fc6d228aa30a75a3c1bc562ddf09d613.
+  Test reproductible sur poste de développement : npm ci, node test.cjs, node test.cjs --relay.
+  **Intégration non commencée** : mode Internet explicite et distinct du LAN actuel. ov_lansession.c
+  refuse 100.64/10, ov_lanaddr.c refuse interfaces /32 (Pia 2318-0007). Ne pas élargir les gardes LAN
+  existantes. Présenter deux IPv4 virtuelles privées au jeu et traduire uniquement les sockets UDP de la
+  session autorisée derrière ov_socket.c : bind/connect/sendto/recvfrom, sockaddr/getsockname, poll/select,
+  ports, erreurs/fin de session. Garder les adresses et ports fixes au pair authentifié, pas de routage
+  général. Ajouter signalisation authentifiée code aléatoire expirant, association du pair/empreinte
+  WebRTC, protection contre abus, TURN maintenu et chiffré selon besoin. Vérifier deux réseaux réels
+  (direct et relais forcé), reconnection, latence et coop en jeu avant release. Pas d'installation chez
+  le mainteneur ni de service publié par ChatGPT.
+
 - **22/12/2026 — LAN natif Windows : correctif de test validé par le mainteneur, intégration Git encore à faire.**
   Base : [`5a4e9f7`](https://github.com/sinedgiveaways/Orbitals-Together/commit/5a4e9f702216113e92b3043424718b41a6d54954)
   sur `codex/windows-lan-ip`. Le LAN connecté déclenchait encore l'applet demandant une seconde manette
