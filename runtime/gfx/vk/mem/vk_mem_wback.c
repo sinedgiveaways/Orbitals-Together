@@ -173,8 +173,22 @@ uint64_t vk_mem_wb_mirror_pending(uint64_t addr, uint64_t fence) {
     return f && f < fence && f > vk_sync_fence_done() ? f : 0;
 }
 
-void vk_mem_wb_mirror_upload(uint64_t addr, uint64_t size, uint64_t fence) {
-    if (wb_order <= 0 || !fence || !size || addr + size > RT_ADDRESS_LIMIT || !RT_KNOB_ON(wb_order)) return;
+// ORBITALS_WB_POOL_TRACE=1 (a measurement, off by default): wbpool lines (vk_mem_mirror.c, the write-back each pool's
+// pages make a part wait for), wbshadow (the same from wb_order_note) and wbpart (vk_sync.c wb_wait: what each part
+// waited for, and how long). Several lines a submission: for a short run only.
+int vk_mem_wb_pool_trace(void) {
+    static int state = -1;
+    int on = __atomic_load_n(&state, __ATOMIC_RELAXED);
+    if (on < 0) {
+        const char *e = cfg_get("ORBITALS_WB_POOL_TRACE");
+        on = e && !strcmp(e, "1");
+        __atomic_store_n(&state, on, __ATOMIC_RELAXED);
+    }
+    return on;
+}
+
+uint64_t vk_mem_wb_mirror_upload(uint64_t addr, uint64_t size, uint64_t fence) {
+    if (wb_order <= 0 || !fence || !size || addr + size > RT_ADDRESS_LIMIT || !RT_KNOB_ON(wb_order)) return 0;
     uint64_t need = 0;
     for (uint64_t p = addr >> 12; p <= (addr + size - 1) >> 12; p++) {
         const uint64_t *s = mwb_slot(p, 0);
@@ -182,6 +196,7 @@ void vk_mem_wb_mirror_upload(uint64_t addr, uint64_t size, uint64_t fence) {
         if (f < fence && f > need) need = f;
     }
     if (need) wb_need_raise(need);   // already done: wb_wait counts it as a skip
+    return need;   // the dependency, for ORBITALS_WB_POOL_TRACE
 }
 
 static void wb_order_note(uint64_t addr, uint64_t size, uint64_t fence) {
@@ -196,6 +211,8 @@ static void wb_order_note(uint64_t addr, uint64_t size, uint64_t fence) {
     }
     if (!need || !RT_KNOB_ON(wb_order)) return;
     wb_need_raise(need);
+    if (vk_mem_wb_pool_trace())
+        rt_log("wbshadow: fence %llu need %llu", (unsigned long long)fence, (unsigned long long)need);
 }
 
 // The last GPU write noted at each 64-byte line (lossy, direct-mapped by its start): which submission wrote a range

@@ -89,19 +89,28 @@ static uint64_t wb_waits, wb_skips, wb_ns;   // sub_lock: parts that waited sinc
 
 static void wb_wait(uint64_t fence) {   // sub_lock held, before the queue lock
     uint64_t need = vk_mem_wb_need_take(fence);
-    if (!need) return;
-    if (need <= vk_sync_fence_done()) {
-        wb_skips++;
+    int trace = vk_mem_wb_pool_trace();   // wbpart: what this part waited for (ORBITALS_WB_POOL_TRACE)
+    uint64_t before = need || trace ? vk_sync_fence_done() : 0;
+    if (!need || need <= before) {
+        if (need) wb_skips++;
+        if (trace)
+            rt_log("wbpart: fence %llu need %llu done %llu wait_ns 0 ok 1", (unsigned long long)fence,
+                   (unsigned long long)need, (unsigned long long)before);
         return;
     }
     uint64_t t0 = kern_now_ns();
     // Submitted already (values reach the queue in order); the cap is against a lock the completion thread's write-backs
     // would need being held here.
-    if (!vk_sync_fence_wait(need, 500000000ull))
+    int ok = vk_sync_fence_wait(need, 500000000ull);
+    if (!ok)
         rt_log("vk: ORBITALS_WB_ORDER: the write-back of %llu did not come in 500 ms; part of %llu sent without it",
                (unsigned long long)need, (unsigned long long)fence);
-    wb_ns += kern_now_ns() - t0;
+    uint64_t elapsed = kern_now_ns() - t0;
+    wb_ns += elapsed;
     wb_waits++;
+    if (trace)
+        rt_log("wbpart: fence %llu need %llu done %llu wait_ns %llu ok %d", (unsigned long long)fence,
+               (unsigned long long)need, (unsigned long long)before, (unsigned long long)elapsed, ok);
 }
 
 // Shared with the completion thread (st_lock).

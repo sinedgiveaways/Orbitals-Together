@@ -569,7 +569,8 @@ uint64_t vk_sync_fence_done(void);         // highest done value
 uint64_t vk_sync_fence_queued(void);       // newest value with a part on the GPU queue
 uint64_t vk_mem_wb_need_take(uint64_t fence);   // ORBITALS_WB_ORDER: the earlier value whose write-back the part waits for
 void vk_mem_wb_mirror_mark(uint64_t addr, uint64_t size, uint64_t fence);   // ORBITALS_WB_ORDER, mirror: a merged write-back to come
-void vk_mem_wb_mirror_upload(uint64_t addr, uint64_t size, uint64_t fence);   // a sync uploads them: the part waits
+uint64_t vk_mem_wb_mirror_upload(uint64_t addr, uint64_t size, uint64_t fence);   // a sync uploads them: the part waits; the write-back it waits for
+int vk_mem_wb_pool_trace(void);   // ORBITALS_WB_POOL_TRACE=1: per-pool write-back dependencies in the log
 uint64_t vk_mem_wb_mirror_pending(uint64_t addr, uint64_t fence);   // that page's write-back still to run, else 0
 // vk_timeline.c (ORBITALS_TRACE_TL=1, a measurement): each frame's submissions on one clock, a line every 600 frames.
 int vk_tl_on(void);

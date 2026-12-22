@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -147,6 +148,41 @@ static void refuse(PoolRec *r, int why, const char *what) {
     plat_add64(&m_refused_bytes[why], (int64_t)n);
 }
 
+// ORBITALS_MIRROR_IMPORT_CLASS=<flags>:<size> (a test, off by default): the pools with exactly these flags and this size
+// stay imported, chosen before their first mirror use, so their pages never wait for a merged write-back
+// (ORBITALS_WB_MIRROR=wait) and the GPU reads them over PCIe instead. Every other pool keeps its mirror. No live mirror
+// is undone. The class comes from ORBITALS_WB_POOL_TRACE's wbpool lines (chapter 6 on an RTX 4080: wait costs 12.3 ms a
+// frame, 22/12/2026). ChatGPT's prototype (docs/ai-memory.md, 22/12/2026). mirror_create runs under use_lock.
+static int mirror_keep_import(uint32_t flags, uint64_t size) {
+    static int checked, enabled;
+    static uint32_t wanted_flags;
+    static uint64_t wanted_size;
+    if (!checked) {
+        checked = 1;
+        const char *s = cfg_get("ORBITALS_MIRROR_IMPORT_CLASS");
+        if (s && *s >= '0' && *s <= '9') {
+            char *end;
+            errno = 0;
+            unsigned long long f = strtoull(s, &end, 0);
+            if (!errno && end != s && *end == ':' && f <= UINT32_MAX && end[1] >= '0' && end[1] <= '9') {
+                const char *start = end + 1;
+                errno = 0;
+                unsigned long long n = strtoull(start, &end, 0);
+                if (!errno && end != start && !*end && n && n <= RT_ADDRESS_LIMIT) {
+                    wanted_flags = (uint32_t)f;
+                    wanted_size = (uint64_t)n;
+                    enabled = 1;
+                }
+            }
+        }
+        if (s && *s && !enabled) rt_log("mem: invalid ORBITALS_MIRROR_IMPORT_CLASS (flags:size); every pool mirrored as usual");
+        else if (enabled)
+            rt_log("mem: pools with flags %#x and size %llu stay imported (ORBITALS_MIRROR_IMPORT_CLASS)", wanted_flags,
+                   (unsigned long long)wanted_size);
+    }
+    return enabled && flags == wanted_flags && size == wanted_size;
+}
+
 // Replay thread: the pool's mirror on its first buffer use.
 static void mirror_create(PoolRec *r) {
     VkCtx *c = vk_ctx();
@@ -154,6 +190,11 @@ static void mirror_create(PoolRec *r) {
     r->mstate = MS_REFUSED;
     __atomic_add_fetch(&mirror_gen, 1, __ATOMIC_RELEASE);
     if (r->kind != POOL_IMPORT || !r->buf || !n) return;
+    if (mirror_keep_import(r->flags, r->size)) {
+        rt_log("wbimport: pool %#llx flags %#x size %llu stays imported", (unsigned long long)r->lo, r->flags,
+               (unsigned long long)r->size);
+        return;   // already MS_REFUSED: this pool's buffer choice does not change again
+    }
     plat_mutex_lock_shared(&pool_lock);
     int i = pidx_upper(&pool_index, r->lo) - 1;
     while (i >= 0 && pool_index.e[i].buf != r) i--;
@@ -388,6 +429,8 @@ static void mirror_sync(PoolRec *r) {
     uint32_t since = r->mgen;
     uint64_t fence = vk_exec_recording_fence();
     int wait = wb_mirror_wait();
+    int trace = vk_mem_wb_pool_trace();
+    uint64_t pool_need = 0;   // ORBITALS_WB_POOL_TRACE: the latest write-back this pool's pages make the part wait for
     if (__atomic_load_n(&nmdef, __ATOMIC_RELAXED)) {   // pages held back whose write-back has run since
         uint64_t done = vk_sync_fence_done();
         plat_mutex_lock(&mdef_lock);
@@ -436,7 +479,10 @@ static void mirror_sync(PoolRec *r) {
                     if (nrpg == crpg) vk_mem_grow((void **)&rpg, &crpg, sizeof *rpg);
                     rpg[nrpg++] = (RacePage){r, x - lo, race_hash((const void *)(uintptr_t)x)};
                 }
-                if (wait) vk_mem_wb_mirror_upload(x, 1ull << GEN_PAGE_SHIFT, fence);   // the part waits for it
+                if (wait) {   // the part waits for it
+                    uint64_t need = vk_mem_wb_mirror_upload(x, 1ull << GEN_PAGE_SHIFT, fence);
+                    if (trace && need > pool_need) pool_need = need;
+                }
                 if (reup_diag > 0)
                     for (int i = 0; i < nwbprev; i++)
                         if (wbprev[i].r == r && wbprev[i].off < x - lo + (1ull << GEN_PAGE_SHIFT) &&
@@ -456,8 +502,15 @@ static void mirror_sync(PoolRec *r) {
         plat_mutex_unlock(&flush_lock);
         a = a > lo ? a & ~0xfffull : lo;
         b = b < hi ? (b + 0xfff) & ~0xfffull : hi;
-        if (a < b) range_add(&pend, &npend, &cpend, r, a - lo, b - a), vk_mem_wb_mirror_upload(a, b - a, vk_exec_recording_fence());
+        if (a < b) {
+            range_add(&pend, &npend, &cpend, r, a - lo, b - a);
+            uint64_t need = vk_mem_wb_mirror_upload(a, b - a, vk_exec_recording_fence());
+            if (trace && need > pool_need) pool_need = need;
+        }
     }
+    if (pool_need)
+        rt_log("wbpool: fence %llu need %llu pool %#llx flags %#x size %llu", (unsigned long long)fence,
+               (unsigned long long)pool_need, (unsigned long long)r->lo, r->flags, (unsigned long long)r->size);
     mrep.syncs++;
     mrep.sync_t += qpc() - t0;
 }

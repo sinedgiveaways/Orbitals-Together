@@ -292,6 +292,12 @@ sur la branche voulue et lui donner cette consigne :
   une courte trace de chapitre 6 fixe avec le défaut wait; identifier les classes limitantes, désactiver la trace,
   tester la classe la plus prometteuse en import et contrôler scènes à traînées. Si nombreuses égalités,
   abandonner filtre, profiler callbacks et GPU/fences. Ne pas exiger de nouveau test du mainteneur maintenant.
+  **Intégré pour un test (22/12, Kiro, demandé par le mainteneur, branche `test/ch6-wb-pool-trace`)** : le prototype
+  ci-dessus appliqué à la main (le diff n'a pas les lignes `+++`), avec deux écarts : le second appel de
+  `vk_mem_wb_mirror_upload` garde `vk_exec_recording_fence()` comme avant (pas le `fence` gardé en début de fonction),
+  et `wb_wait` lit `vk_sync_fence_done()` une seule fois. Clés `WB_POOL_TRACE` et `MIRROR_IMPORT_CLASS` ajoutées à la
+  liste de `cfg.c` (l'ini les accepte). Pas compilé localement (pas d'en-têtes Vulkan) : build CI. Test 1 :
+  `wb_pool_trace = 1` seul, chapitre 6 immobile ~1 min, réglages normaux (sans `wb_mirror = ab`).
 
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
