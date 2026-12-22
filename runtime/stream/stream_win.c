@@ -78,6 +78,16 @@ static HANDLE g_cf_proc, g_cf_job, g_cf_pipe;
 // packet), the rate the encoder uses now; read by the menu through webplay_stats
 static volatile int g_drops, g_rtt_ms, g_fps_rx, g_kbps_now;
 static int g_rtt_base;   // adapt_rate's resting round trip, 0 again for each browser
+// Where frames go, counted at each step since the last "stream: link:" line (read and reset there): no dropped frame at
+// the socket did not mean none were lost (ChatGPT's review of 22/12/2026: a capture overwrites one the encoder has not
+// taken, and the page counted drawn frames over a window it did not time). Host: captures handed over (cap), of them
+// overwritten before the encoder took them (over), frames encoded (enc) and the time conversion and VP8 took (enc_us).
+// Browser (its 0x12 report): video messages received (rx), skipped while waiting for a key frame (kfwait), given to
+// the decoder (dec), drawn (drawn), the decoder's longest queue (queue) and the time its windows covered (ms).
+static volatile int s_cap, s_over, s_enc, s_enc_us;
+static volatile int s_rx, s_kfwait, s_dec, s_drawn, s_queue, s_ms;
+static int take(volatile int *x) { return __atomic_exchange_n(x, 0, __ATOMIC_RELAXED); }
+static void add(volatile int *x, int v) { __atomic_fetch_add(x, v, __ATOMIC_RELAXED); }
 
 // encoder input, handed over by the present and audio threads
 static PlatEvent g_wake;
@@ -268,7 +278,8 @@ static const char k_page[] =
 "adec.configure({codec:'opus',sampleRate:48000,numberOfChannels:2});}}"
 "function onMedia(ab){const u=new Uint8Array(ab),dv=new DataView(ab),t=u[0];"
 "if(t===1){const kf=(u[1]&1)===1,ts=dv.getUint32(6,true)*1000;if(!vdec||vdec.state!=='configured')return;"
-"if(needKf&&!kf)return;needKf=false;vdec.decode(new EncodedVideoChunk({type:kf?'key':'delta',timestamp:ts,data:u.subarray(10)}));}"
+"cRx++;if(needKf&&!kf){cKf++;return;}needKf=false;vdec.decode(new EncodedVideoChunk({type:kf?'key':'delta',timestamp:ts,data:u.subarray(10)}));"
+"cDec++;if(vdec.decodeQueueSize>cQ)cQ=vdec.decodeQueueSize;}"
 "else if(t===2&&adec&&adec.state==='configured'&&audioOn){adec.decode(new EncodedAudioChunk({type:'key',timestamp:dv.getUint32(4,true)*1000,data:u.subarray(8)}));}"
 "else if(t===5){lastRtt=Math.max(1,Math.round(performance.now()-dv.getFloat64(1,true)));"
 "statsEl.textContent=lastRtt+' ms \u00b7 '+fpsRx+' fps \u00b7 '+(dv.getUint32(9,true)/1000).toFixed(1)+' Mb/s \u00b7 '+dv.getUint16(15,true)+'p';}"
@@ -313,10 +324,13 @@ static const char k_page[] =
 "if(ax.length>=4&&ax[3]<gp.axes.length){const x=gp.axes[ax[2]],y=-gp.axes[ax[3]];if(Math.abs(x)>0.08)rx=(x*32767)|0;if(Math.abs(y)>0.08)ry=(y*32767)|0;}break;}"
 "return[b,lx,ly,rx,ry];}"
 // once a second: frames decoded, and the link report the host answers (its round trip, rate and size on the page)
-"let framesRx=0,fpsRx=0,lastRtt=0;const statsEl=document.getElementById('stats');"
+"let framesRx=0,fpsRx=0,lastRtt=0,cRx=0,cKf=0,cDec=0,cQ=0,cT=performance.now();const statsEl=document.getElementById('stats');"
 "document.getElementById('btnStats').onclick=()=>{statsEl.style.display=statsEl.style.display==='block'?'none':'block';};"
-"setInterval(()=>{fpsRx=framesRx;framesRx=0;if(!ws||ws.readyState!==1)return;const buf=new ArrayBuffer(13),dv=new DataView(buf);"
-"dv.setUint8(0,0x12);dv.setFloat64(1,performance.now(),true);dv.setUint16(9,Math.min(lastRtt,65535),true);dv.setUint16(11,fpsRx,true);ws.send(buf);},1000);"
+// the window's counts go with it, and its length (a timer does not fire every 1000 ms exactly), then start again
+"setInterval(()=>{const now=performance.now(),ms=Math.min(65535,Math.round(now-cT)),c=[cRx,cKf,cDec,framesRx,cQ,ms];cT=now;"
+"fpsRx=Math.round(framesRx*1000/Math.max(ms,1));framesRx=cRx=cKf=cDec=cQ=0;if(!ws||ws.readyState!==1)return;"
+"const buf=new ArrayBuffer(25),dv=new DataView(buf);dv.setUint8(0,0x12);dv.setFloat64(1,now,true);"
+"dv.setUint16(9,Math.min(lastRtt,65535),true);dv.setUint16(11,fpsRx,true);c.forEach((v,i)=>dv.setUint16(13+2*i,Math.min(v,65535),true));ws.send(buf);},1000);"
 "setInterval(()=>{if(!ws||ws.readyState!==1)return;const[b,lx,ly,rx,ry]=readInput(),buf=new ArrayBuffer(13),dv=new DataView(buf);"
 "dv.setUint8(0,0x11);dv.setUint32(1,b>>>0,true);dv.setInt16(5,lx,true);dv.setInt16(7,ly,true);dv.setInt16(9,rx,true);dv.setInt16(11,ry,true);ws.send(buf);},8);"
 "setInterval(()=>{if(ws&&ws.readyState===1)ws.send('{\"type\":\"ping\"}');},25000);connect();"
@@ -347,13 +361,21 @@ static void apply_input(const uint8_t *buf, size_t len) {
     input_remote_pad(p, b & 0xffffu, v[0], v[1], v[2], v[3]);
 }
 
-// The browser's 13-byte link report, once a second: 0x12, its clock (ms, f64), its last round trip (ms) and the frames it
-// decoded in the last second. Answered at once with type 5: that clock back (the round trip), the rate and the size.
+// The browser's link report, once a second: 0x12, its clock (ms, f64), its last round trip (ms) and the frames it drew a
+// second; from 0.7.1 (25 bytes) also, over that window, the video messages received, skipped waiting for a key frame,
+// given to the decoder and drawn, the decoder's longest queue and the window's length (ms), all u16. Answered at once
+// with type 5: that clock back (the round trip), the rate and the size.
 static void link_report(const uint8_t *buf, size_t len) {
     if (len < 13) return;
     uint16_t rtt, fps;
     memcpy(&rtt, buf + 9, 2), memcpy(&fps, buf + 11, 2);
     g_rtt_ms = rtt, g_fps_rx = fps;
+    if (len >= 25) {
+        uint16_t v[6];
+        memcpy(v, buf + 13, sizeof v);
+        add(&s_rx, v[0]), add(&s_kfwait, v[1]), add(&s_dec, v[2]), add(&s_drawn, v[3]), add(&s_ms, v[5]);
+        if (v[4] > s_queue) s_queue = v[4];
+    }
     const StreamProfile *pr = profile();
     uint8_t out[17];
     uint32_t kbps = (uint32_t)g_kbps_now;
@@ -480,6 +502,7 @@ static void handle_conn(SOCKET s) {
     plat_mutex_lock(&g_send_lock);
     C.sock = s, C.active = 1, C.player = p, C.need_kf = 1, C.last_input_ns = plat_now_ns();
     g_rtt_ms = g_fps_rx = g_rtt_base = 0;
+    s_cap = s_over = s_enc = s_enc_us = s_rx = s_kfwait = s_dec = s_drawn = s_queue = s_ms = 0;
     plat_mutex_unlock(&g_send_lock);
     rt_log("stream: a browser joined as player %d", p + 1);
     notice_text(UI_NOTICE_STREAM_JOINED, NULL, 6);
@@ -564,8 +587,22 @@ static void adapt_rate(vpx_codec_ctx_t *vpx, vpx_codec_enc_cfg_t *cfg, int targe
     if (want > target) want = target;
     tick_drops += drops;
     if (++tick >= 10) {
+        static uint64_t since_ns;
+        double secs = since_ns ? (now - since_ns) / 1e9 : 10, bsecs = s_ms / 1000.0;
+        since_ns = now;
+        int cap = take(&s_cap), over = take(&s_over), enc = take(&s_enc), enc_us = take(&s_enc_us);
+        int rx = take(&s_rx), kfw = take(&s_kfwait), dec = take(&s_dec), drawn = take(&s_drawn), q = take(&s_queue);
+        take(&s_ms);
+        if (secs <= 0) secs = 10;
+        if (bsecs <= 0) bsecs = secs;
         rt_log("stream: link: round trip %d ms (rest %d), %d fps in the browser, %d kb/s, %d frames dropped in 10 s", rtt,
                base, g_fps_rx, want, tick_drops);
+        // a second each: captured -> encoded -> (dropped at the socket) -> received -> decoded -> drawn: where the ones
+        // that do not arrive go
+        rt_log("stream: frames/s: host %.1f captured (%.1f overwritten), %.1f encoded (%.1f ms each), %.1f dropped; "
+               "browser %.1f received, %.1f waiting for a key frame, %.1f decoded, %.1f drawn, decoder queue up to %d",
+               cap / secs, over / secs, enc / secs, enc ? enc_us / 1000.0 / enc : 0.0, tick_drops / secs, rx / bsecs,
+               kfw / bsecs, dec / bsecs, drawn / bsecs, q);
         tick = tick_drops = 0;
     }
     if (want == cur) return;
@@ -643,10 +680,12 @@ static void encoder_main(void *arg) {
             if (!vpx_ok) continue;
         }
         adapt_rate(&vpx, &cfg, target);
+        uint64_t t0 = plat_now_ns();
         to_i420(g_vwork, stride, w, h, rgba, &img);
         int flags = 0;
         if (C.need_kf) flags |= VPX_EFLAG_FORCE_KF, C.need_kf = 0;
         if (vpx_codec_encode(&vpx, &img, (vpx_codec_pts_t)pts++, 1, flags, VPX_DL_REALTIME) != VPX_CODEC_OK) continue;
+        add(&s_enc, 1), add(&s_enc_us, (int)((plat_now_ns() - t0) / 1000));
         vpx_codec_iter_t it = NULL;
         const vpx_codec_cx_pkt_t *pkt;
         while ((pkt = vpx_codec_get_cx_data(&vpx, &it)))
@@ -682,6 +721,8 @@ void webplay_push_video(const uint8_t *px, int w, int h, int stride, int rgba) {
         if (b) g_vwork = b, g_vcap = need;
     }
     if (g_vcap >= need) {
+        add(&s_cap, 1);
+        if (g_vin_ready) add(&s_over, 1);   // the encoder has not taken the previous one: it is lost
         memcpy(g_vin, px, need);
         g_vin_ready = 1, g_vin_w = w, g_vin_h = h, g_vin_stride = stride, g_vin_rgba = rgba;
     }

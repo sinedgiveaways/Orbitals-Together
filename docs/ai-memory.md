@@ -138,6 +138,21 @@ sur la branche voulue et lui donner cette consigne :
   Shift+F9 existant donne déjà viewport/scissor et dimensions des attachments (`vk_dump.c`) : comparer
   les mêmes passes 3D des deux vues entre stock et 50 %, pas seulement les allocations ou la capture
   finale. Mesurer le temps GPU hors capture. Aucune nouvelle demande de test au mainteneur.
+  **Fait (22/12, Kiro, branche `feat/stream-counters`)** : une ligne `stream: frames/s:` toutes les 10 s à côté de
+  `stream: link:`. Hôte : captures remises, écrasées avant l'encodeur (`webplay_push_video` voyait `g_vin_ready`
+  encore à 1), encodées, temps conversion + VP8 par image, sautées au socket. Navigateur (rapport 0x12 étendu à
+  25 octets, l'ancien de 13 reste lu) : messages vidéo reçus, ignorés en attente d'image clé, donnés au décodeur,
+  dessinés, file du décodeur au plus haut, durée réelle des fenêtres (les taux en dépendent). Compteurs remis à 0 à
+  chaque navigateur. Lecture : la première étape où le taux baisse désigne le goulot.
+  **Mesuré (22/12, mainteneur, téléphone en 4G, diagnostic `20261222-135751`, `test-18bae6a`)** : 16 lignes, aucune
+  perte nulle part : 0 capture écrasée, 0 image sautée, 0 en attente d'image clé, reçues = décodées = dessinées =
+  encodées = capturées (à 0,5 près), file du décodeur ≤ 4. Encodage 5-6 ms par image en 1080p, 3-4 ms en 720p,
+  2 ms en 480p (i7-13700KF). **Ni le téléphone ni le réseau ni l'encodeur ne limitent** : le navigateur reçoit
+  exactement ce que l'hôte capture (19-30/s). Deux causes côté hôte : (1) le jeu lui-même descend à 24-28 fps de
+  moyenne dans ces minutes ; (2) les captures restent 1-3/s sous les fps du jeu (22,4 contre 24,7) : la porte de
+  `webplay_push_video` exige 30 ms depuis la capture précédente, donc une image présentée tôt après une image
+  tardive (gigue) est refusée. Correctif proposé : une cadence (prochaine capture due toutes les 33,3 ms, recalée si
+  on prend du retard) au lieu de l'écart minimal. PR #170 fusionnée.
 - **Builds de test par le lanceur (22/12, Kiro, branche `feat/test-channel`, choix A du mainteneur)** : workflow
   `publish-test.yml` (lancé sur une branche) qui publie le paquet en release `test-<commit>` du dépôt **privé**
   `orbitals-analysis` (5 gardées), avec le secret `TEST_BUILDS_TOKEN` (jeton fin, Contents lecture/écriture sur
