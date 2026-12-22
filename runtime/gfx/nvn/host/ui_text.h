@@ -231,6 +231,7 @@ typedef enum {
     UI_MENU_GROUP_STREAM, UI_MENU_STREAM_START, UI_MENU_STREAM_START_DESC, UI_MENU_STREAM_STOP, UI_MENU_STREAM_STOP_DESC,
     UI_MENU_STREAM_OFF, UI_MENU_STREAM_STARTING, UI_MENU_STREAM_READY, UI_MENU_STREAM_PLAYING, UI_MENU_STREAM_FAILED,
     UI_MENU_STREAM_QUALITY, UI_MENU_STREAM_QUALITY_DESC,
+    UI_MENU_RENDER_SCALE, UI_MENU_RENDER_SCALE_DESC, UI_MENU_RENDER_SCALE_STOCK,
     // local multiplayer with too few controllers (steam_invite = ask, menu_choice): the question CHOICE "%d ... %d"
     // (players, controllers) and its buttons: local players, Steam when it is ready, a friend's browser (Windows)
     UI_MENU_RPT_CHOICE, UI_MENU_RPT_CHOICE_LOCAL, UI_MENU_RPT_CHOICE_STEAM, UI_MENU_RPT_CHOICE_BROWSER,

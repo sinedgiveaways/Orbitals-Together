@@ -2112,6 +2112,21 @@ msgstr ""
 "ブラウザーに送る映像：回線が遅い場合は480p（1.5 Mb/s）、720p（4.5 Mb/s）、またはこのPCのプロセッサーへの負荷が大きい1080p（8 "
 "Mb/s）。その後、ビットレートは回線に合わせて変わります。すぐに反映されます。"
 
+msgctxt "UI_MENU_RENDER_SCALE"
+msgid "3D resolution"
+msgstr ""
+
+msgctxt "UI_MENU_RENDER_SCALE_DESC"
+msgid ""
+"The resolution the game renders its 3D at, in percent of the picture; the HUD stays sharp. Lower "
+"is lighter for the graphics card, blurrier. Stock leaves the game's own setting. Applies at the "
+"next start. Test: it may have no effect."
+msgstr ""
+
+msgctxt "UI_MENU_RENDER_SCALE_STOCK"
+msgid "Stock"
+msgstr ""
+
 #. printf format: keep every %... conversion, in the same order.
 msgctxt "UI_MENU_RPT_CHOICE"
 msgid "Local multiplayer for %d players: %d controllers connected. How do the other players join?"

@@ -2225,6 +2225,24 @@ msgstr ""
 "1080p (8 Mb/s), qui demande plus au processeur de ce PC. Le débit suit ensuite la connexion. "
 "S'applique tout de suite."
 
+msgctxt "UI_MENU_RENDER_SCALE"
+msgid "3D resolution"
+msgstr "Résolution 3D"
+
+msgctxt "UI_MENU_RENDER_SCALE_DESC"
+msgid ""
+"The resolution the game renders its 3D at, in percent of the picture; the HUD stays sharp. Lower "
+"is lighter for the graphics card, blurrier. Stock leaves the game's own setting. Applies at the "
+"next start. Test: it may have no effect."
+msgstr ""
+"La résolution à laquelle le jeu calcule sa 3D, en pourcentage de l'image ; l'interface reste "
+"nette. Plus bas, la carte graphique travaille moins et l'image est plus floue. Origine garde le "
+"réglage du jeu. S'applique au prochain démarrage. En test : peut n'avoir aucun effet."
+
+msgctxt "UI_MENU_RENDER_SCALE_STOCK"
+msgid "Stock"
+msgstr "Origine"
+
 #. printf format: keep every %... conversion, in the same order.
 msgctxt "UI_MENU_RPT_CHOICE"
 msgid "Local multiplayer for %d players: %d controllers connected. How do the other players join?"

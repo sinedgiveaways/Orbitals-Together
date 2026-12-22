@@ -390,6 +390,20 @@ static void skip_logos_init(void) {
     rt_log("skip logos: %s replaced by an empty file", STARTUP_LOGOS);
 }
 
+// An overlay made in memory for this process (text, taken over), on top of those loaded so far. i: the RomFS index of
+// name, or ADDED for a file the RomFS lacks.
+static void text_overlay(const char *name, uint64_t i, char *text, const char *label) {
+    char *path = strdup(label), *relative = strdup(name);
+    need(path && relative, "text overlay path");
+    if (noverlay == overlay_cap) {
+        overlay_cap = overlay_cap ? overlay_cap * 2 : 16;
+        overlays = realloc(overlays, overlay_cap * sizeof *overlays);
+        need(overlays != NULL, "overlay table");
+    }
+    overlays[noverlay++] = (Overlay){.index = i, .size = strlen(text), .path = path, .name = relative,
+                                    .ord = ++load_seq, .text = text};
+}
+
 static void lan_overlay(const char *name) {
     uint64_t size = 0, i = lower(name);
     if (i >= file_count || strcmp(entry_name(entry(i)), name)) i = ADDED;
@@ -399,16 +413,52 @@ static void lan_overlay(const char *name) {
     char *text = ov_lansession_file(name, original, (size_t)size);
     free(original);
     if (!text) rt_fatal("lan: could not prepare %s", name);
-    char *label = strdup("LAN session"), *relative = strdup(name);
-    need(label && relative, "LAN overlay path");
-    if (noverlay == overlay_cap) {
-        overlay_cap = overlay_cap ? overlay_cap * 2 : 16;
-        overlays = realloc(overlays, overlay_cap * sizeof *overlays);
-        need(overlays != NULL, "overlay table");
-    }
-    overlays[noverlay++] = (Overlay){.index = i, .size = strlen(text), .path = label, .name = relative,
-                                    .ord = ++load_seq, .text = text};
+    text_overlay(name, i, text, "LAN session");
     rt_log("lan: RomFS session overlay ready for %s", name);
+}
+
+// ORBITALS_RENDER_SCALE (Graphics tab, "stock" by default: the console's own): Unreal's 3D resolution, r.ScreenPercentage
+// with dynamic resolution off, read at start. FSR (ORBITALS_UPSCALER) only scales the finished picture; this is what the
+// GPU renders the 3D at, the HUD staying at full size. ChatGPT's proposal of 22/12/2026, the INI merge tried outside the
+// game. Untested in the game: Unreal ranks a device profile's CVars above the INI's, so two ways are kept to try in one
+// build (ORBITALS_RENDER_SCALE_VIA): "ini" (default) adds them to [SystemSettings] of Saved/Config/Switch2/Engine.ini,
+// the player's own config layer; "cmdline" adds -DPCVars= to UECommandLine.txt, which device profiles do not override.
+// Each goes on top of the LAN session's overlay of the same file (romfs_read_top), so both can be on.
+static void render_scale_init(void) {
+    const char *v = cfg_value("ORBITALS_RENDER_SCALE");
+    int pct = atoi(v);
+    if (!strcmp(v, "stock") || pct < 25 || pct > 100) return;
+    const char *via = cfg_get("ORBITALS_RENDER_SCALE_VIA");   // a diagnosis key, no menu row
+    int cmdline = via && !strcmp(via, "cmdline");
+    const char *name = cmdline ? "UECommandLine.txt" : "Orbitals/Saved/Config/Switch2/Engine.ini";
+    uint64_t size = 0, i = lower(name);
+    if (i >= file_count || strcmp(entry_name(entry(i)), name)) i = ADDED;
+    uint8_t *old = romfs_read_top(name, &size);
+    if (cmdline && !old) {
+        rt_log("render scale: the RomFS has no UECommandLine.txt; the game's own resolution");
+        return;
+    }
+    size_t n = old ? (size_t)size : 0;
+    if (n > 64 * 1024 || (old && memchr(old, 0, n))) {
+        free(old);
+        rt_log("render scale: %s is not a small text file; the game's own resolution", name);
+        return;
+    }
+    if (cmdline)
+        while (n && (old[n - 1] == '\n' || old[n - 1] == '\r')) n--;
+    size_t cap = n + 256;
+    char *text = malloc(cap);
+    need(text != NULL, "render scale text");
+    const char *was = old ? (const char *)old : "";
+    int len = cmdline ? snprintf(text, cap, "%.*s -DPCVars=r.ScreenPercentage=%d,r.DynamicRes.OperationMode=0\n",
+                                 (int)n, was, pct)
+                      : snprintf(text, cap, "%.*s%s[SystemSettings]\nr.ScreenPercentage=%d\nr.DynamicRes.OperationMode=0\n",
+                                 (int)n, was, n && was[n - 1] != '\n' ? "\n" : "", pct);
+    free(old);
+    need(len > 0 && (size_t)len < cap, "render scale text");
+    text_overlay(name, i, text, "render scale");
+    rt_log("render scale: %d%% of the 3D resolution, through %s (ORBITALS_RENDER_SCALE_VIA=%s)", pct, name,
+           cmdline ? "cmdline" : "ini");
 }
 
 static void overlay_init(void) {
@@ -435,6 +485,7 @@ static void overlay_init(void) {
         lan_overlay(OV_LAN_COMMAND);
         lan_overlay(OV_LAN_ENGINE);
     }
+    render_scale_init();
     added_init();
     if (noverlay) qsort(overlays, noverlay, sizeof *overlays, overlay_order);
     // two dirs replacing one file: the later dir wins (MODS order); the loser's strings are freed
