@@ -1453,6 +1453,11 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
 - Compilation Windows vérifiée. Le passage par Jeu en local sur les deux PC, le salon, les commandes distinctes
   et un checkpoint partagé restent à valider en jeu. Les lignes `lan:` distinguent l'ouverture des deux fichiers,
   les ports ouverts et les premiers paquets. Garder `logs/orbitals.log` de chaque PC si le test s'arrête.
+- 22/12/2026, premier essai `c53cef5` sur deux PC Windows. Les deux configurations sont lues. L’hôte écoute
+  sur UDP 7777. Le client ouvre sa socket à l’image 15 puis lit `0x4` dans `ntdll` avant le premier échange
+  journalisé. `GetAddrInfo` écrivait `EAI_FAIL` dans `x0` avant de lire l’adresse à résoudre. Même défaut dans
+  `GetNameInfo`. Les deux appels écrivent le retour après avoir lu les arguments. Refaire le test à deux sur
+  le nouveau build pour valider la connexion et les commandes.
 
 Garder ici un résumé court et un lien vers la preuve ou la documentation détaillée. Ajouter une entrée
 par résultat utile. Si deux sessions divergent, conserver les versions et les conditions des deux tests.

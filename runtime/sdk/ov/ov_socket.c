@@ -729,7 +729,7 @@ static void ov_eventfd(Cpu *c) {
     uint32_t f = (uint32_t)arg_x(c, 1);
     int e = eventfd((unsigned)arg_x(c, 0), (f & B_EFD_SEMAPHORE ? EFD_SEMAPHORE : 0) | EFD_CLOEXEC);
     int nonblock = (f & B_EFD_NONBLOCK) != 0;
-    if (e >= 0 && nonblock) set_nonblock(e);
+    if (e >= 0 && nonblock) set_nonblock(e, 1);
     int fd = e < 0 ? -1 : slot_new(e, 1, nonblock);
     if (e < 0) fail(errno);
     else if (fd < 0) close(e), fail(G_EMFILE);
@@ -778,23 +778,26 @@ typedef struct {
 static NumericAddrInfo *numeric_results;
 static uint32_t numeric_used;
 
-static void socket_addrinfo(Cpu *c, int native_layout) {
+enum { B_EAI_FAIL = 4 };
+
+// x0 holds the first input until the lookup completes. Writing EAI_FAIL there early makes the host read 0x4.
+static int socket_addrinfo(const Cpu *c, int native_layout) {
     void **out = arg_p(c, 3);
     if (out) *out = NULL;
-    ret_x(c, 4);   // EAI_FAIL
-    if (!out || !ov_lansession_local()) return;
+    if (!out || !ov_lansession_local()) return B_EAI_FAIL;
     const char *name = arg_p(c, 0), *service = arg_p(c, 1);
     const NumericAddrInfo *hints = arg_p(c, 2);
     struct sockaddr_in a = {.sin_family = AF_INET};
-    if (name && (inet_pton(AF_INET, name, &a.sin_addr) != 1 || !lan_only(a.sin_addr))) return;
+    if (name && (inet_pton(AF_INET, name, &a.sin_addr) != 1 || !lan_only(a.sin_addr))) return B_EAI_FAIL;
     if (service) {
         char *end;
         unsigned long port = strtoul(service, &end, 10);
-        if (end == service || *end || port > UINT16_MAX) return;
+        if (end == service || *end || port > UINT16_MAX) return B_EAI_FAIL;
         a.sin_port = htons((uint16_t)port);
     }
     if (hints && ((hints->family && hints->family != B_AF_INET) || (hints->type && hints->type != SOCK_DGRAM) ||
-                  (hints->protocol && hints->protocol != IPPROTO_UDP))) return;
+                  (hints->protocol && hints->protocol != IPPROTO_UDP))) return B_EAI_FAIL;
+    int result = B_EAI_FAIL;
     plat_mutex_lock(&slots_lock);
     if (!numeric_results) numeric_results = mem_kernel_alloc(32 * sizeof *numeric_results, 8);
     if (numeric_results && numeric_used != UINT32_MAX) {
@@ -806,13 +809,14 @@ static void socket_addrinfo(Cpu *c, int native_layout) {
         if (native_layout) info->first = info->address;
         else info->second = info->address;
         *out = info;
-        ret_x(c, 0);
+        result = 0;
     }
     plat_mutex_unlock(&slots_lock);
+    return result;
 }
 
-static void ov_getaddrinfo(Cpu *c) { socket_addrinfo(c, 0); }
-static void ov_getaddrinfo_nn(Cpu *c) { socket_addrinfo(c, 1); }
+static void ov_getaddrinfo(Cpu *c) { ret_x(c, (uint64_t)socket_addrinfo(c, 0)); }
+static void ov_getaddrinfo_nn(Cpu *c) { ret_x(c, (uint64_t)socket_addrinfo(c, 1)); }
 
 static void ov_freeaddrinfo(Cpu *c) {
     uintptr_t address = (uintptr_t)arg_p(c, 0);
@@ -824,19 +828,20 @@ static void ov_freeaddrinfo(Cpu *c) {
     plat_mutex_unlock(&slots_lock);
 }
 
-static void ov_getnameinfo(Cpu *c) {
+static int socket_nameinfo(const Cpu *c) {
     struct sockaddr_in a;
-    ret_x(c, 4);
-    if (!ov_lan() || addr_in(arg_p(c, 0), (uint32_t)arg_x(c, 1), &a) || !lan_only(a.sin_addr)) return;
+    if (!ov_lan() || addr_in(arg_p(c, 0), (uint32_t)arg_x(c, 1), &a) || !lan_only(a.sin_addr)) return B_EAI_FAIL;
     char *host = arg_p(c, 2), *service = arg_p(c, 4);
     uint32_t host_len = (uint32_t)arg_x(c, 3), service_len = (uint32_t)arg_x(c, 5);
-    if (host && !inet_ntop(AF_INET, &a.sin_addr, host, host_len)) return;
+    if (host && !inet_ntop(AF_INET, &a.sin_addr, host, host_len)) return B_EAI_FAIL;
     if (service) {
         int n = snprintf(service, service_len, "%u", ntohs(a.sin_port));
-        if (n < 0 || (uint32_t)n >= service_len) return;
+        if (n < 0 || (uint32_t)n >= service_len) return B_EAI_FAIL;
     }
-    ret_x(c, 0);
+    return 0;
 }
+
+static void ov_getnameinfo(Cpu *c) { ret_x(c, (uint64_t)socket_nameinfo(c)); }
 
 HOST_OVERRIDE("_ZN2nn6socket8internal10InitializeEi", ov_init);
 // The forms with a memory pool (Orbitals calls detail::Initialize(pool, size, alloc size, concurrency) from
