@@ -192,14 +192,14 @@ Open the menu with **F1**. Every setting starts at what the console does; the li
 | Graphics card | automatic (the first dedicated card), … | The card that draws the game, when the PC has several. Next start. |
 | Performance overlay | Off, FPS, Full | Frame rate in the top right corner; Full adds frame times, CPU, GPU and memory load and temperatures. F10 cycles the modes. At once. |
 | Frame generation | Off, Automatic, 2x, 3x, 4x | Frames made between the game's own: 2x turns 30 fps into 60. Adds up to one frame of delay, and fast motion can smear. Not on the console. At once. |
-| Picture shape | Keep (bars), Stretch | When the window's shape differs from the game's 16:9 (the Steam Deck's 16:10 screen): black bars, or stretched. At once. |
+| Picture shape | Keep (bars), Stretch | When the window's shape differs from the game's 16:9: black bars, or stretched. At once. |
 | HDR | Automatic, Off | The game's own HDR picture when Windows is in HDR (Settings > Display > Use HDR). At once. |
 
 **Graphics tab**
 
 | Setting | Choices (default first) | What it does |
 |---|---|---|
-| Scaling to the window | AMD FSR 1, Bilinear | How the picture is enlarged when the window is bigger than the game's 1920x1080. FSR keeps edges sharper. At once. |
+| Scaling to the window | AMD FSR 1, Bilinear | How the picture is enlarged when the window is bigger than the game's picture. FSR keeps edges sharper. At once. |
 | FSR sharpness | 80 % (0 to 100) | Sharpening after FSR; 0 turns it off. At once. |
 | Quality | Console, Low, Medium, High, Very high, Custom | Sets texture filtering and texture quality at once. Changing one of them makes it Custom. |
 | Texture filtering | Game, 2x, 4x, 8x, 16x | Sharpness of textures seen far away or at a low angle. Game uses what each texture asks for. Small effect on the frame rate. Next start. |

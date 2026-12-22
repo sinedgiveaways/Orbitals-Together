@@ -198,14 +198,14 @@ moins puissants. Les réglages « tout de suite » s'appliquent en jouant, les a
 | Carte graphique | automatique (la première carte dédiée), … | La carte qui dessine le jeu, quand le PC en a plusieurs. Prochain démarrage. |
 | Indicateur de performances | Désactivé, FPS, Complet | Images par seconde en haut à droite ; Complet ajoute les temps d'image, la charge du CPU, du GPU et de la mémoire et les températures. F10 fait défiler les modes. Tout de suite. |
 | Génération d'images | Désactivé, Automatique, 2x, 3x, 4x | Des images créées entre celles du jeu : 2x transforme 30 fps en 60. Ajoute jusqu'à une image de retard, et les mouvements rapides peuvent baver. Absent de la console. Tout de suite. |
-| Forme de l'image | Garder (bandes), Étirer | Quand la forme de la fenêtre diffère du 16:9 du jeu (l'écran 16:10 du Steam Deck) : bandes noires, ou image étirée. Tout de suite. |
+| Forme de l'image | Garder (bandes), Étirer | Quand la forme de la fenêtre diffère du 16:9 du jeu : bandes noires, ou image étirée. Tout de suite. |
 | HDR | Automatique, Désactivé | L'image HDR du jeu quand Windows est en HDR (Paramètres > Affichage > Utiliser le HDR). Tout de suite. |
 
 **Onglet Graphismes**
 
 | Réglage | Choix (par défaut en premier) | Ce qu'il fait |
 |---|---|---|
-| Mise à l'échelle de la fenêtre | AMD FSR 1, Bilinéaire | Comment l'image est agrandie quand la fenêtre dépasse le 1920x1080 du jeu. FSR garde les bords plus nets. Tout de suite. |
+| Mise à l'échelle de la fenêtre | AMD FSR 1, Bilinéaire | Comment l'image est agrandie quand la fenêtre est plus grande que l'image du jeu. FSR garde les bords plus nets. Tout de suite. |
 | Netteté FSR | 80 % (0 à 100) | Accentuation après FSR ; 0 la désactive. Tout de suite. |
 | Qualité | Console, Basse, Moyenne, Haute, Très haute, Personnalisée | Règle d'un coup le filtrage et la qualité des textures. Changer l'un des deux passe en Personnalisée. |
 | Filtrage des textures | Jeu, 2x, 4x, 8x, 16x | Netteté des textures vues de loin ou sous un angle rasant. « Jeu » utilise ce que demande chaque texture. Peu d'effet sur les images par seconde. Prochain démarrage. |
