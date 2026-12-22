@@ -46,6 +46,16 @@ sur la branche voulue et lui donner cette consigne :
   disponibilité individuelle des bonus non vérifiée. Pas de test Windows indépendant par l'IA.
   Intégrer le correctif validé sur la branche LAN après comparaison avec son état actuel ; ne pas
   confondre ce build local avec une version publiée ni répéter les tests déjà validés.
+  **Intégré (22/12, Kiro)** : le patch de la section « patch complet du build LAN validé » appliqué tel quel
+  (`git apply --check` puis `git apply`, sans retouche) sur `codex/windows-lan-ip` (`80fe395`), `main` fusionné
+  (`83eec2a`), build Windows CI réussi (run 50958532724). Pas de nouveau test en jeu : c'est le code déjà validé.
+  PR vers `main` ouverte ; à publier avec la prochaine version.
+  **Build CI validé en jeu (22/12, mainteneur)** : `0.6.20-48-g83eec2a` (run 50958532724) sur deux PC, diagnostics
+  `20261222-041808` (hôte, i7-13700KF + RTX 4080) et `20261222-041832` (client, i7-4790K + RTX 2060 Super) sur
+  `analysis-data`. Trois sessions LAN : l'hôte écoute en UDP 7777, le client se joint en `192.168.1.x`, échanges dans
+  les deux sens sans erreur ; l'add-on monté des deux côtés ; aucune ligne `FATAL`. Hors LAN, le partage navigateur
+  marche toujours sur l'hôte (un navigateur joueur 2, deux sessions). Le client tourne à 12-21 fps : c'est le 4790K,
+  hors sujet (règle du 16/12). « Tout fonctionne » selon le mainteneur. PR #158 fusionnée.
 
 - **Version publiée** : 0.6.20 (16/12, tag `v0.6.20`, voir plus bas). Fusionnées sur `main` depuis (18/12, non publiées) :
   #134 (diagnostic `indw:` pour #25), #137 (diagnostic des bornes de profondeur, `ORBITALS_DEPTH_BOUNDS`, défaut
@@ -1542,6 +1552,21 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   Vérifier stabilité, visibilité et autres scènes avant toute promotion. Aucun test sur RTX 4080 ici.
 
 ## Transmettre une découverte
+
+### Build Windows de test, coop en LAN par IP
+
+- Branche `codex/windows-lan-ip`, base `dca64451`. Le lanceur Windows initialise le rôle et la carte réseau pour
+  le processus de jeu. Le runtime génère `UECommandLine.txt` et `Engine.ini` dans le RomFS en mémoire. La copie
+  1.0.5 (`d6efcc0a51c1c792`) contient bien `UECommandLine.txt` en UTF-8. Les signatures des appels UDP, dont
+  les variantes de `Select`, ont été comparées aux imports de cette copie et à son SDK.
+- Compilation Windows vérifiée. Le passage par Jeu en local sur les deux PC, le salon, les commandes distinctes
+  et un checkpoint partagé restent à valider en jeu. Les lignes `lan:` distinguent l'ouverture des deux fichiers,
+  les ports ouverts et les premiers paquets. Garder `logs/orbitals.log` de chaque PC si le test s'arrête.
+- 22/12/2026, premier essai `c53cef5` sur deux PC Windows. Les deux configurations sont lues. L’hôte écoute
+  sur UDP 7777. Le client ouvre sa socket à l’image 15 puis lit `0x4` dans `ntdll` avant le premier échange
+  journalisé. `GetAddrInfo` écrivait `EAI_FAIL` dans `x0` avant de lire l’adresse à résoudre. Même défaut dans
+  `GetNameInfo`. Les deux appels écrivent le retour après avoir lu les arguments. Refaire le test à deux sur
+  le nouveau build pour valider la connexion et les commandes.
 
 Garder ici un résumé court et un lien vers la preuve ou la documentation détaillée. Ajouter une entrée
 par résultat utile. Si deux sessions divergent, conserver les versions et les conditions des deux tests.

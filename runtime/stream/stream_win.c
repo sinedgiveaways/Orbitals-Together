@@ -29,6 +29,7 @@
 #include "cfg.h"
 #include "host.h"
 #include "input.h"
+#include "ov_lansession.h"
 #include "platform/platform.h"
 #include "stream/stream.h"
 #include "ui/menu/menu.h"
@@ -793,6 +794,8 @@ static void start_main(void *arg) {
 }
 
 int webplay_start(void) {
+    // LAN peers bring their own local inputs; browser player 2 belongs to split-screen.
+    if (ov_lansession_local()) return 0;
     plat_mutex_lock(&g_lock);
     int s = g_state;
     char link[256];
@@ -840,7 +843,7 @@ void webplay_online(const char *what) {
     webplay_start();
 }
 
-int webplay_available(void) { return 1; }
+int webplay_available(void) { return !ov_lansession_local(); }
 int webplay_state(void) { return g_state; }
 int webplay_clients(void) { return g_running && C.active ? 1 : 0; }
 

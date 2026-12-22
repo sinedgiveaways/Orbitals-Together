@@ -45,6 +45,7 @@
 #include "sha256.h"
 #include "steam_rpt.h"
 #include "ui/launcher/launcher.h"
+#include "ov_lansession.h"
 
 #define MAX_MODULES 16
 
@@ -736,9 +737,10 @@ int main(int argc, char **argv) {
     cfg.profile = player_profile;
     if (!mode) {
         cfg.boot = cfg.seconds > 0;   // --seconds starts the game like --boot, with its checkpoints
+        if (!ov_lansession_start()) return 2;
         // Remote Play Together (ORBITALS_STEAM_APPID): before the boot creates the Vulkan device (the overlay) and scans
         // the gamepads (Steam's virtual ones); a game run only, not the probes or the start screen
-        steam_rpt_start();
+        if (!ov_lansession_local()) steam_rpt_start();
         rt_boot();
         return 0;
     }

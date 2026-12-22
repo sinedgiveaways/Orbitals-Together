@@ -18,6 +18,7 @@
 #include "host.h"
 #include "input.h"
 #include "ov.h"
+#include "ov_lansession.h"
 #include "platform/platform.h"
 #include "steam_rpt.h"
 #include "ui/menu/menu.h"
@@ -207,6 +208,9 @@ static void ov_controller_support(Cpu *c) {
     const int8_t *arg = arg_p(c, 1);
     if (!arg) rt_fatal("nn::hid::ShowControllerSupport: null arg");
     int lo = arg[0] < 1 ? 1 : arg[0], hi = arg[1] < 1 || arg[1] > INPUT_MAX_PLAYERS ? INPUT_MAX_PLAYERS : arg[1];
+    // The other LAN player is a separate Unreal process, not a local controller.
+    int lan = ov_lansession_local() != NULL;
+    if (lan) lo = hi = 1;
     uint32_t mask = input_player_mask();
     int have = 0;
     while (have < hi && (mask >> have & 1)) have++;   // players 1..have, without a gap
@@ -220,7 +224,7 @@ static void ov_controller_support(Cpu *c) {
     // Remote Play Together (steam/steam_rpt.h): picking local multiplayer opens the Steam invite list. It does not wait
     // here for the guests: the game thread blocked in the applet would present no frame, so neither the overlay nor
     // the guests' stream would move; the player picks the mode again once the friends' controllers are in.
-    if (steam_rpt_multiplayer(lo, have)) {
+    if (!lan && steam_rpt_multiplayer(lo, have)) {
     } else if (!players) {   // the game goes back to its title without a word (#106, #160): say why on screen
         char text[256];
         snprintf(text, sizeof text, menu_text(UI_NOTICE_PADS_MISSING), lo, have);

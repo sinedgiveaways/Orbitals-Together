@@ -340,6 +340,7 @@ static void probe_socket(void) {
     int32_t *pfd = (int32_t *)(b + 0x90);
     void **res = (void **)(b + 0xb0);
     plat_setenv("ORBITALS_LAN", "1");   // off, probe_offline's table checks main's stub
+    CHECK(CALL("nifm::GetCurrentPrimaryIpAddress", U(buf)) == NIFM_R_NO_NETWORK, "nifm still has no primary IP offline");
     CALL("socket::SetAllocator", 0);
     CHECK(CALL("socket::internal::Initialize", 4) == 0, "Initialize");
     CHECK(CALL("socket::IsInitialized") == 1, "IsInitialized");
@@ -394,8 +395,40 @@ static void probe_socket(void) {
           "SendTo an internet address: refused, ENETUNREACH");
     CHECK((int)CALL("socket::Bind", sb, U(from), 16) == -1 && CALL("socket::GetLastErrno") == 101,
           "Bind to an internet address: refused");
-    int sh = (int)CALL("socket::Shutdown", sa, 2);   // a datagram socket with no peer: 0, or ENOTCONN (107)
-    CHECK(sh == 0 || CALL("socket::GetLastErrno") == 107, "Shutdown: %d", sh);
+    *fromlen = 16;
+    CHECK((int)CALL("socket::GetSockName", sb, U(from), U(fromlen)) == 0 && !memcmp(from, ab, 8), "GetSockName");
+    char *name = (char *)(b + 0xc0), *service = (char *)(b + 0xe0);
+    CHECK(CALL("socket::GetNameInfo", U(ab), 16, U(name), 32, U(service), 16, 0) == 0 &&
+              !strcmp(name, "127.0.0.1") && atoi(service) == port, "GetNameInfo numeric");
+    *one = 1;
+    CHECK(CALL("socket::Ioctl", sb, 0x8004667e, U(one), 4) == 0, "Ioctl FIONBIO");
+    CHECK(CALL("socket::Fcntl(int)", sb, 3) == 4 && CALL("socket::Fcntl", sb, 4, 4) == 0, "Fcntl nonblocking");
+    CHECK(CALL("socket::SetSockOpt(int)", sb, SOL, 0x20, U(one), 4) == 0, "SetSockOpt BSD form");
+    *fromlen = 4;
+    CHECK(CALL("socket::GetSockOpt(int)", sb, SOL, 0x20, U(one), U(fromlen)) == 0 && *one != 0, "GetSockOpt broadcast");
+    *fromlen = 4;
+    CHECK(CALL("socket::GetSockOpt", sb, SOL, 0x1008, U(one), U(fromlen)) == 0 && *one == DGRAM, "GetSockOpt type");
+    CHECK(CALL("socket::Connect(sockaddr)", sa, U(ab), 16) == 0 && CALL("socket::Connect", sa, U(ab), 16) == 0, "UDP Connect");
+    *fromlen = 16;
+    CHECK(CALL("socket::GetPeerName", sa, U(from), U(fromlen)) == 0 && !memcmp(from, ab, 8), "GetPeerName");
+    memcpy(buf, "LAN", 3);
+    CHECK(CALL("socket::Send(int)", sa, U(buf), 3, 0) == 3 && CALL("socket::Send", sa, U(buf), 3, 0) == 3, "UDP Send");
+    uint64_t *reads = (uint64_t *)(b + 0x100), *timeout = (uint64_t *)(b + 0x180);
+    timeout[0] = 1;
+    timeout[1] = 0;
+    reads[0] = UINT64_C(1) << sb;
+    CHECK(CALL("socket::Select(fd_set)", sb + 1, U(reads), 0, 0, U(timeout)) == 1 && reads[0] == (UINT64_C(1) << sb),
+          "Select BSD form");
+    CHECK(CALL("socket::Select", sb + 1, U(reads), 0, 0, U(timeout)) == 1 && reads[0] == (UINT64_C(1) << sb),
+          "Select SDK form");
+    pfd[0] = sb;
+    pfd[1] = 1;
+    CHECK(CALL("socket::Poll(PollFd)", U(pfd), 1, 0) == 1, "Poll SDK form");
+    memset(buf, 0, 8);
+    CHECK(CALL("socket::Recv(int)", sb, U(buf), 64, 0) == 3 && !memcmp(buf, "LAN", 3), "Recv BSD form");
+    memset(buf, 0, 8);
+    CHECK(CALL("socket::Recv", sb, U(buf), 64, 0) == 3 && !memcmp(buf, "LAN", 3), "Recv SDK form");
+    CHECK((int)CALL("socket::Shutdown", sa, 2) == 0, "Shutdown connected UDP socket");
 #ifndef _WIN32
     int e = (int)CALL("socket::EventFd", 0, 4);
     *val = 0;

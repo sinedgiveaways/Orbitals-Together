@@ -23,10 +23,12 @@
 
 #include "cfg.h"
 #include "fs.h"
+#include "gamelib.h"
 #include "host.h"
 #include "nvn_api.h"
 #include "pack.h"
 #include "ov.h"
+#include "ov_lansession.h"
 #include "romfs_path.h"
 #include "platform/platform.h"
 #include "sha256.h"
@@ -40,7 +42,13 @@ typedef struct { uint64_t offset, size; uint32_t name, len; } Entry;
 _Static_assert(sizeof(Entry) == 24, "index entry layout");
 
 typedef struct { uint32_t volume, pad; uint64_t file_id, size, write_time, create_time; } Identity;   // no padding
-typedef struct { uint64_t index, size; char *path, *name; Identity id; unsigned ord; } Overlay;
+typedef struct {
+    uint64_t index, size;
+    char *path, *name;
+    Identity id;
+    unsigned ord;
+    char *text;   // generated for this process, without a host file
+} Overlay;
 
 static uint8_t *index_bytes;
 static size_t index_size;
@@ -254,7 +262,7 @@ static void overlay_load(const char *dir) {
         }
         char *copy = strdup(file), *rel = strdup(name);
         need(copy && rel, "overlay path copy");
-        overlays[noverlay++] = (Overlay){i, size, copy, rel, id, load_seq};
+        overlays[noverlay++] = (Overlay){i, size, copy, rel, id, load_seq, NULL};
         if (noverlay - first <= 16)
             rt_log("RomFS overlay: %s (%llu bytes) %s", name, size, add ? "is added" : "replaces the original");
     }
@@ -299,6 +307,7 @@ static void added_init(void) {
             rt_log("RomFS overlay: %s loses added %s to %s", list[kept - 1]->path, list[k]->name, list[k]->path);
             free(list[kept - 1]->path);
             free(list[kept - 1]->name);
+            free(list[kept - 1]->text);
             list[kept - 1] = list[k];
         } else {
             list[kept++] = list[k];
@@ -328,9 +337,13 @@ static const char *lang_overlay(void) {
 uint8_t *romfs_read_top(const char *rel, uint64_t *size) {
     const Overlay *top = NULL;
     for (size_t k = 0; k < noverlay; k++)
-        if (overlays[k].index != ADDED && !strcmp(overlays[k].name, rel) && (!top || overlays[k].ord >= top->ord))
+        if (!strcmp(overlays[k].name, rel) && (!top || overlays[k].ord >= top->ord))
             top = &overlays[k];
     if (!top) return romfs_read_whole(rel, size);
+    if (top->text) {
+        *size = top->size;
+        return (uint8_t *)strdup(top->text);
+    }
     return (uint8_t *)plat_file_read(top->path, size);
 }
 
@@ -373,8 +386,29 @@ static void skip_logos_init(void) {
         overlays = realloc(overlays, overlay_cap * sizeof *overlays);
         need(overlays != NULL, "overlay table");
     }
-    overlays[noverlay++] = (Overlay){i, 0, copy, rel, id, ++load_seq};
+    overlays[noverlay++] = (Overlay){i, 0, copy, rel, id, ++load_seq, NULL};
     rt_log("skip logos: %s replaced by an empty file", STARTUP_LOGOS);
+}
+
+static void lan_overlay(const char *name) {
+    uint64_t size = 0, i = lower(name);
+    if (i >= file_count || strcmp(entry_name(entry(i)), name)) i = ADDED;
+    uint8_t *original = romfs_read_top(name, &size);
+    if (!original && (i != ADDED || !strcmp(name, OV_LAN_COMMAND)))
+        rt_fatal("lan: could not read %s", name);
+    char *text = ov_lansession_file(name, original, (size_t)size);
+    free(original);
+    if (!text) rt_fatal("lan: could not prepare %s", name);
+    char *label = strdup("LAN session"), *relative = strdup(name);
+    need(label && relative, "LAN overlay path");
+    if (noverlay == overlay_cap) {
+        overlay_cap = overlay_cap ? overlay_cap * 2 : 16;
+        overlays = realloc(overlays, overlay_cap * sizeof *overlays);
+        need(overlays != NULL, "overlay table");
+    }
+    overlays[noverlay++] = (Overlay){.index = i, .size = strlen(text), .path = label, .name = relative,
+                                    .ord = ++load_seq, .text = text};
+    rt_log("lan: RomFS session overlay ready for %s", name);
 }
 
 static void overlay_init(void) {
@@ -396,6 +430,11 @@ static void overlay_init(void) {
         load_seq++;
         overlay_load(lang);
     }
+    if (ov_lansession_local()) {
+        if (rt_game()->version != 1) rt_fatal("lan: this test requires Orbitals with update 1.0.5");
+        lan_overlay(OV_LAN_COMMAND);
+        lan_overlay(OV_LAN_ENGINE);
+    }
     added_init();
     if (noverlay) qsort(overlays, noverlay, sizeof *overlays, overlay_order);
     // two dirs replacing one file: the later dir wins (MODS order); the loser's strings are freed
@@ -405,6 +444,7 @@ static void overlay_init(void) {
             rt_log("RomFS overlay: %s loses %s to %s", overlays[kept - 1].path, overlays[k].name, overlays[k].path);
             free(overlays[kept - 1].path);
             free(overlays[kept - 1].name);
+            free(overlays[kept - 1].text);
             overlays[kept - 1] = overlays[k];
         } else {
             overlays[kept++] = overlays[k];
@@ -696,11 +736,18 @@ uint32_t romfs_open(uint64_t *out, const char *path, int mode) {
     }
     if (ov) {
         const Overlay *o = &overlays[ov - 1];
-        f = open_read(o->path);
-        Identity id;
-        if (f) id = identity_of(f);
-        if (!f || memcmp(&id, &o->id, sizeof id))
-            rt_fatal("RomFS overlay %s is missing or changed since the start check (restart the game)", o->path);
+        if (o->text) {
+            mem = (uint8_t *)strdup(o->text);
+            need(mem != NULL, "LAN overlay bytes");
+            static volatile int32_t opened;
+            if (plat_inc32(&opened) <= 8) rt_log("lan: game opened %s", p);
+        } else {
+            f = open_read(o->path);
+            Identity id;
+            if (f) id = identity_of(f);
+            if (!f || memcmp(&id, &o->id, sizeof id))
+                rt_fatal("RomFS overlay %s is missing or changed since the start check (restart the game)", o->path);
+        }
     }
     plat_mutex_lock(&lock);
     for (unsigned j = 1; j < NH; j++)

@@ -18,6 +18,7 @@
 #include "cfg.h"
 #include "host.h"
 #include "ov.h"
+#include "ov_lansession.h"
 
 static int lan_only(struct in_addr a) { return ov_lan_only(ntohl(a.s_addr)); }
 
@@ -77,7 +78,16 @@ static int linux_default_route(const char *ifname) {
 }
 #endif
 
-int ov_lan_address(uint8_t ip[4], uint8_t mask[4]) {
+#ifdef _WIN32
+static int same_subnet(struct in_addr a, struct in_addr mask, const uint8_t *peer) {
+    uint32_t other;
+    memcpy(&other, peer, sizeof other);
+    return mask.s_addr && mask.s_addr != UINT32_MAX && a.s_addr != other &&
+           (a.s_addr & mask.s_addr) == (other & mask.s_addr);
+}
+#endif
+
+int ov_lan_find_address(uint8_t ip[4], uint8_t mask[4], const uint8_t *peer, int session) {
     struct in_addr want = {0}, a = {0}, m = {0};
     LanBest best = {0};
     const char *e = cfg_get("ORBITALS_LAN_IP");
@@ -88,26 +98,31 @@ int ov_lan_address(uint8_t ip[4], uint8_t mask[4]) {
     const ULONG flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER |
                         GAA_FLAG_INCLUDE_GATEWAYS;
     ULONG size = 16 << 10;
-    IP_ADAPTER_ADDRESSES *list = malloc(size);
-    if (list && GetAdaptersAddresses(AF_INET, flags, NULL, list, &size) == ERROR_BUFFER_OVERFLOW) {
+    IP_ADAPTER_ADDRESSES *list = NULL;
+    ULONG result;
+    do {
         free(list);
         list = malloc(size);
-        if (list && GetAdaptersAddresses(AF_INET, flags, NULL, list, &size) != NO_ERROR) free(list), list = NULL;
-    }
-    for (IP_ADAPTER_ADDRESSES *i = list; i; i = i->Next) {
+        result = list ? GetAdaptersAddresses(AF_INET, flags, NULL, list, &size) : ERROR_NOT_ENOUGH_MEMORY;
+    } while (result == ERROR_BUFFER_OVERFLOW);
+    for (IP_ADAPTER_ADDRESSES *i = result == NO_ERROR ? list : NULL; i; i = i->Next) {
         if (i->OperStatus != IfOperStatusUp || i->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
         char name[64];
         snprintf(name, sizeof name, "%ls", i->FriendlyName ? i->FriendlyName : L"?");
         for (IP_ADAPTER_UNICAST_ADDRESS *u = i->FirstUnicastAddress; u; u = u->Next) {
+            if (!u->Address.lpSockaddr || u->Address.lpSockaddr->sa_family != AF_INET) continue;
             struct in_addr x = ((struct sockaddr_in *)u->Address.lpSockaddr)->sin_addr, xm;
-            if (!lan_pick(x, want)) continue;
             uint8_t bits = u->OnLinkPrefixLength > 32 ? 24 : u->OnLinkPrefixLength;
             xm.s_addr = htonl(bits ? 0xffffffffu << (32 - bits) : 0);
+            if (!lan_pick(x, want) || (session && (!ov_lan_private(ntohl(x.s_addr)) || bits == 32 || !bits)) ||
+                (peer && !same_subnet(x, xm, peer))) continue;
             lan_offer(&best, x, xm, i->FirstGatewayAddress != NULL, name);
         }
     }
     free(list);
+    WSACleanup();
 #else
+    (void)peer;
     struct ifaddrs *list, *i;
     if (!getifaddrs(&list)) {
         for (i = list; i; i = i->ifa_next)
@@ -120,7 +135,7 @@ int ov_lan_address(uint8_t ip[4], uint8_t mask[4]) {
     }
 #endif
     if (best.seen) a = best.a, m = best.m;
-    if (!a.s_addr && want.s_addr) a = want, m.s_addr = htonl(0xffffff00u);   // ORBITALS_LAN_IP not on an interface: /24
+    if (!session && !a.s_addr && want.s_addr) a = want, m.s_addr = htonl(0xffffff00u);
     if (!a.s_addr) {
         rt_log("nifm: no network interface with a local network address: no LAN");
         return -1;
@@ -134,5 +149,13 @@ int ov_lan_address(uint8_t ip[4], uint8_t mask[4]) {
     }
     memcpy(ip, &a, 4);
     memcpy(mask, &m, 4);
+    return 0;
+}
+
+int ov_lan_address(uint8_t ip[4], uint8_t mask[4]) {
+    const uint8_t *local = ov_lansession_local();
+    if (!local) return ov_lan_find_address(ip, mask, NULL, 0);
+    memcpy(ip, local, 4);
+    memcpy(mask, ov_lansession_mask(), 4);
     return 0;
 }
