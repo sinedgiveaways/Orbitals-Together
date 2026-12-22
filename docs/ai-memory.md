@@ -110,6 +110,46 @@ sur la branche voulue et lui donner cette consigne :
   `503 Busy` : impossible de savoir si le navigateur a atteint l'hôte. Piste Cloudflare (adresse quick tunnel non
   résolue) ou côté client, à confirmer par ce que le client voyait.
 
+  **Revue indépendante du hook TSR (22/12, ChatGPT)** : `feat/render-scale` contient maintenant
+  `runtime/core/boot/render_scale.c` (blob `31bb541b24c73b4b0f201462f474e2d36ec90b66`) et le site de patch.
+  Vérifié hors jeu : parseur de patches réel, arithmétique du BL consigné vers `main+0x66280`, slot +0x128,
+  BLR x16 (layout synthétique, pas de relecture indépendante de l'ExeFS) ; 36 cas du wrapper exact avec
+  `Cpu` et le corps réel de `rt_call`, dispatch/mémoire simulés (ASan/UBSan) : stock conserve v0 bit
+  pour bit, profils remplacent d0, x8 et autres arguments conservés, LR/PC restaurés, un seul appel original.
+  Deux durcissements recommandés avant publication : les accès diagnostic LD64/LD32 à x20/table sont
+  inutiles à l'écriture du pourcentage et peuvent faire tomber le jeu s'ils sont invalides (SEGV reproduit
+  uniquement avec un mauvais x20 synthétique, pas un crash réel de la branche) ; les remplacer par
+  `plat_mem_read` et garde d'overflow. Utiliser `strtol` avec vérification de fin de chaîne au lieu d'`atoi`,
+  qui accepte `75oops`, en gardant la plage manuelle 25..100. Variante testée : 38 cas + 2 processus avec
+  objet/table non lisibles, tous réussis. Diff ci-dessous, pas appliqué au dépôt. Le changement de table
+  de Kiro nécessite une régénération du code du jeu ; le durcissement du wrapper seul n'ajoute pas de
+  changement au générateur. Aucune preuve de réduction des viewports Unreal ni de gain FPS pour l'instant.
+
+  **Suite (22/12, ChatGPT)** : l'émetteur réel `gen.py` / lifter / regs / flags sur un appel entouré
+  d'instructions synthétiques produit les deux chemins corrects ; 52 cas exécutés pour le code d'origine
+  et 52 pour la variante durcie (ASan/UBSan, Printf simulé). Mais le retour Kiro sur la branche `feat/render-scale`
+  (commit `b956a9a`, diagnostic `20261222-155312`, build `2f995e1`) écarte ce site en jeu : patch actif,
+  aucun appel journalisé, deux viewports toujours 960x1080. **Ne pas répéter le test du hook TSR.**
+  **Piste secondaire vérifiée dans Liftoff (22/12, ChatGPT).** [Liftoff, GRAPHICS_SETTINGS.md, aeb9c5e](https://github.com/Dimi-Sama/OrbitalsPCRecomp/blob/aeb9c5effc59b723652764232f64016320d43fc0/GRAPHICS_SETTINGS.md)
+  documente les mêmes échecs du primaire, de sg.ResolutionQuality et de -DPCVars, puis valide
+  `r.SecondaryScreenPercentage.GameViewport` dans le même Engine.ini Switch2. En 720p ils observent
+  les deux vues ~640x720 et le HUD en 1920x1080. [Génération INI](https://github.com/Dimi-Sama/OrbitalsPCRecomp/blob/aeb9c5effc59b723652764232f64016320d43fc0/launcher/graphics.py#L117-L129).
+  Tester cette CVar seule, sans modifier `r.ScreenPercentage` ni `r.DynamicRes.OperationMode` ; pas de
+  code copié du port tiers. Réglage `ORBITALS_RENDER_SCALE`: stock/absence = aucun overlay, 50, 67 (66.6667), 75, 100.
+  Prototype sur `main` (blob romfs.c `c12264512280f53bfe1c46fcfcdcf4e5b7ccde93`) : 42 combinaisons,
+  211 assertions réussies (ASan/UBSan, IO simulée, fonctions exactes overlay_init/romfs_read_top/added_init
+  et générateur LAN). Stock, hôte/client, settings originaux conservés, fichiers absents/présents, INI concurrent.
+  **Défaut indépendant trouvé** : dans `added_init` actuel, deux overlays ajoutant le même chemin
+  libèrent le nom, le chemin et le texte du perdant, mais conservent son entrée. Lecture ultérieure de
+  `romfs_read_top` : heap-use-after-free reproduit sous ASan sur la fixture exacte. Le patch compacte
+  les perdants après la numérotation ; cette régression passe. Aucun crash en jeu attribué à ce défaut.
+  Patch exact ci-dessous, non intégré. Utiliser le réglage de la PR #172 avec l'overlay secondaire et
+  retirer le hook primaire inactif. Le test minimal sur main lit l'env directement, pas de nouveau
+  changement au générateur/ABI. Attention à la DLL déjà régénérée pour le précédent build expérimental.
+  **Candidat le plus solide**, mais pas de build Windows/essai Unreal dans notre environnement ;
+  pas de test demandé à Sined. Validation future : mêmes passes 3D, deux vues et HUD, stock vs 50 % ;
+  les allocations peuvent être alignées, vérifier aussi les rectangles actifs, temps GPU hors capture.
+
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
   les profils 480p/720p/1080p, débit adaptatif et statistiques RTT/FPS. Ne pas les réimplémenter.
@@ -713,6 +753,206 @@ Reconstruction des modifications exactes du build `0.6.20-lan-platform-test` : p
                            "[/Script/Engine.Engine]\n%s[/Script/Engine.GameEngine]\n%s"
                            "[/Script/OnlineSubsystemUtils.IpNetDriver]\n"
                            "NetConnectionClassName=/Script/OnlineSubsystemUtils.IpConnection\nMaxPortCountToTry=0\n"
+```
+
+### 22/12/2026 — durcissement proposé du hook TSR
+
+Base : `render_scale.c` blob `31bb541b24c73b4b0f201462f474e2d36ec90b66`, branche `feat/render-scale`. Vérifier l'état actuel avant intégration.
+
+```diff
+--- a/runtime/core/boot/render_scale.c
++++ b/runtime/core/boot/render_scale.c
+@@ -21,6 +21,7 @@
+ 
+ #include "cfg.h"
+ #include "host.h"
++#include "platform/platform.h"
+ 
+ #define PRINTF_FN 0x7000066280ull   // main+0x66280: FString::Printf, result in *x8, format x0, value d0
+ #define LOG_CALLS 16
+@@ -42,8 +43,9 @@
+ static int wanted(void) {
+     const char *v = cfg_value("ORBITALS_RENDER_SCALE");
+     if (!v || !strcmp(v, "stock")) return 0;
+-    int p = atoi(v);
+-    return p >= 25 && p <= 100 ? p : 0;
++    char *end;
++    long p = strtol(v, &end, 10);
++    return end != v && !*end && p >= 25 && p <= 100 ? (int)p : 0;
+ }
+ 
+ void render_scale_percent(Cpu *c) {
+@@ -53,13 +55,20 @@
+     int pct = wanted();
+     if (n <= LOG_CALLS) {
+         // this (x20) is the setting: its table of percentages per level, to name the level the game applied
+-        uint64_t self = c->x[20], table = self ? LD64(self + 8) : 0;
+-        int32_t count = self ? (int32_t)LD32(self + 0x10) : 0;
++        uint64_t self = c->x[20], table = 0;
++        int32_t count = 0;
++        if (!self || self > UINT64_MAX - 0x14 ||
++            !plat_mem_read(self + 8, &table, sizeof table) ||
++            !plat_mem_read(self + 0x10, &count, sizeof count))
++            table = 0, count = 0;
+         char list[128] = "";
+         int level = -1;
+         size_t k = 0;
+         for (int32_t i = 0; table && i < count && i < 8; i++) {
+-            uint32_t bits = LD32(table + 4 * (uint64_t)i);
++            uint32_t bits;
++            uint64_t offset = 4 * (uint64_t)i;
++            if (table > UINT64_MAX - offset - sizeof bits ||
++                !plat_mem_read(table + offset, &bits, sizeof bits)) break;
+             float f;
+             memcpy(&f, &bits, sizeof f);
+             if ((double)f == game && level < 0) level = i;
+```
+
+### 22/12/2026 — candidat résolution secondaire et déduplication RomFS
+
+Base `main`, blob `runtime/sdk/fs/romfs.c` `c12264512280f53bfe1c46fcfcdcf4e5b7ccde93`. Prototype testé hors jeu ; vérifier la branche avant application. Le réglage est lu depuis l'environnement dans ce diff minimal, reprendre la ligne de menu existante de #172 à l'intégration sans garder son hook TSR.
+
+```diff
+--- a/runtime/sdk/fs/romfs.c
++++ b/runtime/sdk/fs/romfs.c
+@@ -308,6 +308,7 @@
+             free(list[kept - 1]->path);
+             free(list[kept - 1]->name);
+             free(list[kept - 1]->text);
++            list[kept - 1]->name = NULL;   // remove the losing entry after numbering
+             list[kept - 1] = list[k];
+         } else {
+             list[kept++] = list[k];
+@@ -321,6 +322,10 @@
+         added[k] = list[k]->name;
+     }
+     free(list);
++    size_t live = 0;
++    for (size_t k = 0; k < noverlay; k++)
++        if (overlays[k].name) overlays[live++] = overlays[k];
++    noverlay = live;
+     rt_log("RomFS overlay: %zu files added to the RomFS", nadded);
+ }
+ 
+@@ -411,6 +416,110 @@
+     rt_log("lan: RomFS session overlay ready for %s", name);
+ }
+ 
++/* Experimental pure INI overlay; no actual Unreal code included.
++   Caller skips this helper when scale==0 (stock). */
++static unsigned scale_ascii_lower(unsigned c){return c>='A'&&c<='Z'?c+('a'-'A'):c;}
++static int scale_eq(const char *p,size_t n,const char *q){
++    if(n!=strlen(q))return 0;
++    for(size_t i=0;i<n;i++)if(scale_ascii_lower((unsigned char)p[i])!=scale_ascii_lower((unsigned char)q[i]))return 0;
++    return 1;
++}
++static void scale_trim(const char **p,size_t *n){
++    while(*n&&(**p==' '||**p=='\t'))++*p,--*n;
++    while(*n&&((*p)[*n-1]==' '||(*p)[*n-1]=='\t'||(*p)[*n-1]=='\r'||(*p)[*n-1]=='\n'))--*n;
++}
++static int scale_section(const char *p,size_t n){
++    scale_trim(&p,&n);if(!n||p[0]!='[')return -1;
++    const char *q=memchr(p,']',n);if(!q)return -1;
++    if(scale_eq(p+1,(size_t)(q-p-1),"SystemSettings"))return 1;
++    if(scale_eq(p+1,(size_t)(q-p-1),"ConsoleVariables"))return 2;
++    return 0;
++}
++static int scale_target(const char *p,size_t n){
++    const char *q=memchr(p,'=',n);if(!q)return 0;size_t len=(size_t)(q-p);scale_trim(&p,&len);
++    return scale_eq(p,len,"r.SecondaryScreenPercentage.GameViewport");
++}
++static char *render_scale_ini(const uint8_t *input,size_t size,int scale){
++    if(!input&&size)return NULL;
++    if(scale!=0&&scale!=50&&scale!=67&&scale!=75&&scale!=100)return NULL;
++    if(size>65536||(size&&memchr(input,0,size)))return NULL;
++    const char *text=input?(const char*)input:"";
++    char *out=malloc(size+160);if(!out)return NULL;
++    if(scale==0){memcpy(out,text,size);out[size]=0;return out;}
++    size_t bom=size>=3&&!memcmp(text,"\xef\xbb\xbf",3)?3:0;
++    size_t last=SIZE_MAX;
++    for(size_t i=bom;i<size;){
++        size_t end=i;while(end<size&&text[end]!='\n')end++;if(end<size)end++;
++        if(scale_section(text+i,end-i)==1)last=end;
++        i=end;
++    }
++    const char *nl="\n";
++    for(size_t i=bom;i+1<size;i++)if(text[i]=='\r'&&text[i+1]=='\n'){nl="\r\n";break;}
++    const char *pct=scale==67?"66.6667":scale==50?"50":scale==75?"75":"100";
++    char settings[112];int k=snprintf(settings,sizeof settings,"r.SecondaryScreenPercentage.GameViewport=%s%s",pct,nl);
++    if(k<0||(size_t)k>=sizeof settings){free(out);return NULL;}
++    size_t used=bom;memcpy(out,text,bom);
++    int sec=0;
++    for(size_t i=bom;i<size;){
++        size_t end=i;while(end<size&&text[end]!='\n')end++;if(end<size)end++;
++        int next=scale_section(text+i,end-i);
++        if(next>=0)sec=next;
++        if(next>=0||!((sec==1||sec==2)&&scale_target(text+i,end-i))){
++            memcpy(out+used,text+i,end-i);used+=end-i;
++        }
++        if(end==last){
++            if(used&&out[used-1]!='\n'){size_t len=strlen(nl);memcpy(out+used,nl,len);used+=len;}
++            memcpy(out+used,settings,(size_t)k);used+=(size_t)k;
++        }
++        i=end;
++    }
++    if(last==SIZE_MAX){
++        if(used>bom&&out[used-1]!='\n'){size_t len=strlen(nl);memcpy(out+used,nl,len);used+=len;}
++        int n=snprintf(out+used,size+160-used,"[SystemSettings]%s%s",nl,settings);
++        if(n<0||(size_t)n>=size+160-used){free(out);return NULL;}used+=(size_t)n;
++    }
++    out[used]=0;return out;
++}
++
++
++
++// Secondary percentage is the verified direction in Liftoff's GRAPHICS_SETTINGS.md (same game).
++// Keep the primary and dynamic resolution CVars at the game's values. Stock has no overlay.
++static void render_scale_init(void) {
++    const char *v = cfg_get("ORBITALS_RENDER_SCALE");
++    int scale = !v ? 0 : !strcmp(v, "50") ? 50 : !strcmp(v, "67") ? 67 :
++                !strcmp(v, "75") ? 75 : !strcmp(v, "100") ? 100 : 0;
++    if (!scale) return;
++    const char *name = OV_LAN_ENGINE;
++    uint64_t size = 0, index = lower(name);
++    if (index >= file_count || strcmp(entry_name(entry(index)), name)) index = ADDED;
++    int prior = 0;
++    for (size_t k = 0; k < noverlay; k++)
++        if (!strcmp(overlays[k].name, name)) prior = 1;
++    uint8_t *old = romfs_read_top(name, &size);
++    if (size > 64 * 1024 || (!old && (index != ADDED || prior))) {
++        free(old);
++        rt_log("render scale: cannot read a small Engine.ini; keeping stock");
++        return;
++    }
++    char *text = render_scale_ini(old, (size_t)size, scale);
++    free(old);
++    if (!text) {
++        rt_log("render scale: invalid Engine.ini; keeping stock");
++        return;
++    }
++    char *label = strdup("render scale"), *relative = strdup(name);
++    need(label && relative, "render scale path");
++    if (noverlay == overlay_cap) {
++        overlay_cap = overlay_cap ? overlay_cap * 2 : 16;
++        overlays = realloc(overlays, overlay_cap * sizeof *overlays);
++        need(overlays != NULL, "overlay table");
++    }
++    overlays[noverlay++] = (Overlay){.index=index, .size=strlen(text), .path=label, .name=relative,
++                                    .ord=++load_seq, .text=text};
++    rt_log("render scale: secondary screen percentage %s%% in %s", scale==67?"66.6667":v,name);
++}
++
+ static void overlay_init(void) {
+     skip_logos_init();
+     // ORBITALS_ROMFS_PATCHES (an overlay directory given by hand) goes first
+@@ -435,6 +544,7 @@
+         lan_overlay(OV_LAN_COMMAND);
+         lan_overlay(OV_LAN_ENGINE);
+     }
++    render_scale_init();
+     added_init();
+     if (noverlay) qsort(overlays, noverlay, sizeof *overlays, overlay_order);
+     // two dirs replacing one file: the later dir wins (MODS order); the loser's strings are freed
 ```
 
 ## Repères historiques vérifiables
