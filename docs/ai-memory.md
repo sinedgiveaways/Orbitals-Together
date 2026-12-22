@@ -527,6 +527,259 @@ sur la branche voulue et lui donner cette consigne :
  void vk_usnap_summary(void) { summary(1); }
 ```
 
+- **22/12/2026 — chapitre 6, recensement géométrie potentiellement copiable (ChatGPT).**
+  Après les tests d'ordre/versions, **la décision d'architecture exige une mesure réelle des plages**.
+  Patch diagnostic local `ORBITALS_HYBRID_TRACE=N` (0/par défaut off, 1 toutes les soumissions,
+  N 2..1024 une sur N). Le cfg_get lit directement la variable d'environnement ; aucun changement de
+  binding, de copie, de fence, de politique mémoire ou de défaut. Ne pas fusionner comme optimisation.
+  Hook dans bind_vertex_buffers avant le retour de mémo, op_draw_idx pour 16/32 bits directs,
+  uniquement backing hôte direct et taille explicite ≤1 Mio. Les écritures recensées par vk_usnap_drop,
+  signal_event, report_counter et bind_range non aligné (destination voulue, repli conservateur) sont
+  exclues par recouvrement. Fin de soumission : tri/union des références et des écritures, rejet des plages
+  entières qui croisent une écriture connue. Une ligne seulement, pas d'adresses/octets du jeu :
+  `hybrid: fence F frame P vb ... ib ... ref_vb ... ref_ib ... skipped ... writes ... unique ... eligible_upper ... ref_eligible ... rejected ... incomplete ...`.
+  frame = dernière présentation observée. La limite 65536 reads/writes par soumission rend le groupe
+  incomplet et les stats d'union nulles, jamais interprétées. Déduplication exacte des intervalles,
+  mais les réenregistrements de chunks peuvent doubler les références ; refs/unique n'est pas le débit GPU.
+  **eligible_upper** est une borne du volume de plages explicites candidates selon les seuls auteurs observés
+  de la soumission ; autres écritures, fences précédentes, alias et versions CPU empêchent de déclarer ces
+  plages réellement sûres. Union ≠ allocations ou trafic PCIe exact. ReUse doit rester off pour une prise
+  exhaustive ; indirects et indices 8 bits exclus. Mesure à caméra fixe sans changer le mode mémoire,
+  prise courte (instrumentation coûteuse, ne pas comparer les FPS sous trace) si un futur test est autorisé.
+  Tests hors jeu : 20 000 résumés d'intervalles comparés bit à bit à une référence, bornes/overflow,
+  sampling off/invalide, 4 threads/4000 lectures +40 écritures. Fonctions exactes de bind_vertex_buffers
+  et op_draw_idx extraites : même nombre de commandes et mêmes buffers avec trace on/off, mémo VB
+  testé. ASan/UBSan stricts OK ; parseur Python rejette lignes incomplètes/incohérentes et doublons
+  conflictuels, sélection d'intervalle de frames. Le patch s'applique aux 6 blobs et donne exactement
+  les fichiers préparés. Pas de compilation Windows/GPU ni mesure réelle du chapitre 6. Archive
+  `orbitals-ch6-hybrid-census.zip` contient patch, harness et summarize.py, remise au mainteneur.
+  Ne pas répéter les simulations : sans capture ou trace réelle, le nombre de plages éligibles et bénéfice FPS
+  restent inconnus. Aucun test demandé au mainteneur maintenant. SHA-256 archive
+  `9b40088f43bbe2cf29b14f95ba4921b83b0429226a9146e5814998d39ab72168`.
+
+  Diff diagnostic exact (sur main, séparé du correctif peek/log précédent) :
+
+```diff
+diff -ru a/runtime/gfx/vk/device/vk.h b/runtime/gfx/vk/device/vk.h
+--- a/runtime/gfx/vk/device/vk.h	2026-12-22 21:34:35.826915848 +0100
++++ b/runtime/gfx/vk/device/vk.h	2026-12-22 21:34:35.928364665 +0100
+@@ -237,6 +237,12 @@
+ void vk_usnap_end(uint64_t fence);
+ int vk_bind_memo_on(void);   // ORBITALS_BIND_MEMO (vk_exec_ops.c): lookups try their last answer first
+ int vk_usnap_find(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out);
++// Diagnostic counts only; no effects on render state. kind=0 vertex, 1 direct index.
++extern int vk_hybrid_trace_active;
++void vk_hybrid_trace_read(uint64_t addr, uint64_t n, int kind);
++void vk_hybrid_trace_write(uint64_t addr, uint64_t n);
++#define VK_HYBRID_READ(a, n, k) do { if (__atomic_load_n(&vk_hybrid_trace_active, __ATOMIC_RELAXED)) vk_hybrid_trace_read((a), (n), (k)); } while (0)
++#define VK_HYBRID_WRITE(a, n) do { if (__atomic_load_n(&vk_hybrid_trace_active, __ATOMIC_RELAXED)) vk_hybrid_trace_write((a), (n)); } while (0)
+ void vk_usnap_drop(uint64_t addr, uint64_t n);   // the replay makes the GPU write [addr, addr+n) of guest memory
+ uint64_t vk_usnap_gen(void);                      // changes whenever a binding may resolve differently
+ const uint8_t *vk_usnap_peek(uint64_t addr, uint64_t n, uint64_t align);   // vk_usnap_find's host copy, uncounted
+diff -ru a/runtime/gfx/vk/exec/vk_exec_bind.c b/runtime/gfx/vk/exec/vk_exec_bind.c
+--- a/runtime/gfx/vk/exec/vk_exec_bind.c	2026-12-22 21:34:36.635443813 +0100
++++ b/runtime/gfx/vk/exec/vk_exec_bind.c	2026-12-22 21:34:36.744907689 +0100
+@@ -133,6 +133,7 @@
+     // A shader storing into the copy below stores into nothing the game sees: say so for the first few (since 6906362 a
+     // buffer texture viewed there works, so such stores reach a real view; a freeze followed it once, logs75).
+     if (written) {
++        VK_HYBRID_WRITE(addr, n);   // intended target, conservatively exclude even though this is a transient copy
+         static volatile int32_t n_said;
+         int32_t k = __atomic_add_fetch(&n_said, 1, __ATOMIC_RELAXED);
+         if (k <= 8 || !(k & (k - 1)))
+diff -ru a/runtime/gfx/vk/exec/vk_exec_cb.c b/runtime/gfx/vk/exec/vk_exec_cb.c
+--- a/runtime/gfx/vk/exec/vk_exec_cb.c	2026-12-22 21:34:36.026573420 +0100
++++ b/runtime/gfx/vk/exec/vk_exec_cb.c	2026-12-22 21:34:36.116924342 +0100
+@@ -324,6 +324,13 @@
+         uint64_t n = r->size && r->size < sp.avail ? r->size : sp.avail;
+         vb[b] = sp.buffer, vo[b] = sp.offset, vsz[b] = n, vcls[b] = sp.cls, vpool[b] = sp.pool;
+     }
++    if (__atomic_load_n(&vk_hybrid_trace_active, __ATOMIC_RELAXED)) {
++        for (int b = 0; b < 16; b++) if (streams >> b & 1) {
++            const NVNbufferRange *r = &ex->vbuf[b];
++            int host = vpool[b] && (vcls[b] == VK_MCLS_HOST_CACHED || vcls[b] == VK_MCLS_HOST_UNC);
++            vk_hybrid_trace_read(r->address, host && r->size == vsz[b] ? r->size : 0, 0);
++        }
++    }
+     memcpy(B.vcls, vcls, sizeof vcls), memcpy(B.vpool, vpool, sizeof vpool);
+     memcpy(B.vin, ex->vbuf, sizeof B.vin);
+     B.vin_used = streams;
+diff -ru a/runtime/gfx/vk/exec/vk_exec_ops.c b/runtime/gfx/vk/exec/vk_exec_ops.c
+--- a/runtime/gfx/vk/exec/vk_exec_ops.c	2026-12-22 21:34:36.218262685 +0100
++++ b/runtime/gfx/vk/exec/vk_exec_ops.c	2026-12-22 21:34:36.320209862 +0100
+@@ -120,6 +120,10 @@
+         return warn_once(W_INDEX, "index buffer %#llx is not aligned to its index size: draw skipped", (unsigned long long)d->ibuf);
+     } else {
+         VK_MEM_USE(sp);
++        if (__atomic_load_n(&vk_hybrid_trace_active, __ATOMIC_RELAXED)) {
++            int host = sp.pool && !sp.alloc && (sp.cls == VK_MCLS_HOST_CACHED || sp.cls == VK_MCLS_HOST_UNC);
++            vk_hybrid_trace_read(d->ibuf, host && bytes <= sp.avail ? bytes : 0, 1);
++        }
+         vkCmdBindIndexBuffer(ex->cb, sp.buffer, sp.offset, d->itype == NVN_INDEX_TYPE_UNSIGNED_SHORT ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
+         ex->recorded++;
+         vk_mem_count(sp.cls, VK_MUSE_IB, bytes);
+diff -ru a/runtime/gfx/vk/exec/vk_exec_xfer.c b/runtime/gfx/vk/exec/vk_exec_xfer.c
+--- a/runtime/gfx/vk/exec/vk_exec_xfer.c	2026-12-22 21:34:36.418489093 +0100
++++ b/runtime/gfx/vk/exec/vk_exec_xfer.c	2026-12-22 21:34:36.528060592 +0100
+@@ -404,6 +404,7 @@
+     EventWrite *e = malloc(sizeof *e);
+     if (!e) rt_fatal("vk: out of memory");
+     *e = (EventWrite){p->val, p->mode, p->value};
++    VK_HYBRID_WRITE((uint64_t)(uintptr_t)p->val, sizeof *p->val);
+     vk_completion_add(ex->fence, event_cb, e);
+ }
+ 
+@@ -417,6 +418,7 @@
+     VkMemSpan m;
+     if (!vk_mem_resolve(p->addr, sizeof(NVNcounterData), &m))
+         rt_fatal("vk: counter report at %#llx is in no memory pool", (unsigned long long)p->addr);
++    VK_HYBRID_WRITE(p->addr, sizeof(NVNcounterData));
+     vk_mem_count(m.cls, VK_MUSE_GPU_WRITE, sizeof(NVNcounterData));
+     if (samples) oq_report(ex, p->addr);
+     plat_mutex_lock(&pending_lock);   // chunks record timestamp reports on several threads (ORBITALS_REPLAY_PAR)
+diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
+--- a/runtime/gfx/vk/mem/vk_usnap.c	2026-12-22 21:34:35.598743717 +0100
++++ b/runtime/gfx/vk/mem/vk_usnap.c	2026-12-22 21:35:28.398737661 +0100
+@@ -20,6 +20,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ 
++#include "cfg.h"
+ #include "host.h"
+ #include "nvn_api.h"
+ #include "vk.h"
+@@ -255,7 +256,113 @@
+                         (unsigned long long)n, (unsigned long long)diff);
+ }
+ 
++// ORBITALS_HYBRID_TRACE=N: one diagnostic sample every N nonempty submissions.
++// No binding, copy, fence or memory policy is changed. These are bound ranges,
++// not actual GPU traffic. Known same-submission writes exclude whole candidates;
++// missed writers, earlier fences and ownership prevent interpreting the result
++// as proof of safe promotion. No guest contents or addresses leave the process.
++#define HYBRID_LIMIT 65536
++#define HYBRID_MAX_RANGE (1ull << 20)
++typedef struct { uint64_t lo, hi; } HybridRange;
++static struct {
++    HybridRange rd[HYBRID_LIMIT], wr[HYBRID_LIMIT];
++    size_t nr, nw;
++    uint64_t fence, frame, count[2], ref[2], skipped;
++    int overflow;
++} HT;
++static PlatMutex ht_lock = PLAT_MUTEX_INIT;
++int vk_hybrid_trace_active;
++static int ht_every = -1;
++static uint64_t ht_seq;
++static int ht_range_cmp(const void *p, const void *q) {
++    const HybridRange *a = p, *b = q;
++    return a->lo < b->lo ? -1 : a->lo > b->lo;
++}
++static uint64_t ht_union_add(uint64_t *end, HybridRange r) {
++    uint64_t before = *end > r.lo ? *end : r.lo;
++    if (r.hi <= before) return 0;
++    *end = r.hi;
++    return r.hi - before;
++}
++static void hybrid_trace_begin(uint64_t fence) {
++    if (ht_every < 0) {
++        const char *v = cfg_get("ORBITALS_HYBRID_TRACE");
++        char *end = NULL;
++        unsigned long n = v ? strtoul(v, &end, 10) : 0;
++        ht_every = v && end != v && !*end && n <= 1024 ? (int)n : 0;
++        if (ht_every) rt_log("vk: hybrid trace: sampling every %d submissions (bound ranges, not GPU traffic)", ht_every);
++    }
++    if (!ht_every || ht_seq++ % (uint64_t)ht_every) return;
++    HT.nr = HT.nw = 0;
++    HT.count[0] = HT.count[1] = HT.ref[0] = HT.ref[1] = HT.skipped = 0;
++    HT.overflow = 0;
++    HT.fence = fence;
++    HT.frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
++    __atomic_store_n(&vk_hybrid_trace_active, 1, __ATOMIC_RELEASE);
++}
++void vk_hybrid_trace_read(uint64_t addr, uint64_t n, int kind) {
++    plat_mutex_lock(&ht_lock);
++    if (!addr || !n || n > HYBRID_MAX_RANGE || addr > UINT64_MAX - n || kind < 0 || kind > 1) HT.skipped++;
++    else if (HT.nr == HYBRID_LIMIT) HT.overflow = 1;
++    else {
++        HT.rd[HT.nr++] = (HybridRange){addr, addr + n};
++        HT.count[kind]++;
++        HT.ref[kind] += n;
++    }
++    plat_mutex_unlock(&ht_lock);
++}
++void vk_hybrid_trace_write(uint64_t addr, uint64_t n) {
++    plat_mutex_lock(&ht_lock);
++    if (n) {
++        if (!addr || addr > UINT64_MAX - n || HT.nw == HYBRID_LIMIT) HT.overflow = 1;
++        else HT.wr[HT.nw++] = (HybridRange){addr, addr + n};
++    }
++    plat_mutex_unlock(&ht_lock);
++}
++typedef struct { uint64_t unique, eligible, eligible_ref, rejected; } HybridStats;
++static HybridStats hybrid_trace_stats(void) {
++    HybridStats s = {0};
++    if (HT.overflow) return s;
++    qsort(HT.wr, HT.nw, sizeof HT.wr[0], ht_range_cmp);
++    size_t w = 0;
++    for (size_t i = 0; i < HT.nw; i++) {
++        HybridRange r = HT.wr[i];
++        if (w && r.lo <= HT.wr[w - 1].hi) {
++            if (r.hi > HT.wr[w - 1].hi) HT.wr[w - 1].hi = r.hi;
++        } else HT.wr[w++] = r;
++    }
++    qsort(HT.rd, HT.nr, sizeof HT.rd[0], ht_range_cmp);
++    uint64_t all_end = 0, good_end = 0;
++    size_t wi = 0;
++    for (size_t i = 0; i < HT.nr; i++) {
++        HybridRange r = HT.rd[i];
++        s.unique += ht_union_add(&all_end, r);
++        while (wi < w && HT.wr[wi].hi <= r.lo) wi++;
++        if (wi < w && HT.wr[wi].lo < r.hi) s.rejected++;
++        else {
++            s.eligible += ht_union_add(&good_end, r);
++            s.eligible_ref += r.hi - r.lo;
++        }
++    }
++    return s;
++}
++static void hybrid_trace_end(void) {
++    if (!__atomic_exchange_n(&vk_hybrid_trace_active, 0, __ATOMIC_ACQ_REL)) return;
++    // vk_usnap_end runs after all recording chunks have joined.
++    plat_mutex_lock(&ht_lock);
++    HybridStats s = hybrid_trace_stats();
++    rt_log("hybrid: fence %llu frame %llu vb %llu ib %llu ref_vb %llu ref_ib %llu skipped %llu writes %llu "
++           "unique %llu eligible_upper %llu ref_eligible %llu rejected %llu incomplete %d",
++           (unsigned long long)HT.fence, (unsigned long long)HT.frame, (unsigned long long)HT.count[0], (unsigned long long)HT.count[1],
++           (unsigned long long)HT.ref[0], (unsigned long long)HT.ref[1], (unsigned long long)HT.skipped,
++           (unsigned long long)HT.nw, (unsigned long long)s.unique, (unsigned long long)s.eligible,
++           (unsigned long long)s.eligible_ref, (unsigned long long)s.rejected, HT.overflow);
++    plat_mutex_unlock(&ht_lock);
++}
++
++
+ void vk_usnap_begin(const uint64_t *handles, int n, uint64_t fence) {
++    hybrid_trace_begin(fence);
+     if (!U.mode) U.mode = rt_knob("UBO_SNAPSHOT", "1") + 1;   // stored +1: 0 is "not read yet"
+     U.on = 0, U.fence = fence, U.gen++;
+     summary(0);
+@@ -334,6 +441,7 @@
+ }
+ 
+ void vk_usnap_end(uint64_t fence) {
++    hybrid_trace_end();
+     if (U.arena) vk_completion_add(fence, arena_done, U.arena), U.arena = NULL;
+     U.on = 0, U.gen++;
+ }
+@@ -400,6 +508,7 @@
+ uint64_t vk_usnap_drop_at(int region) { return __atomic_load_n(&U.reg[region].drop_at, __ATOMIC_ACQUIRE); }
+ 
+ void vk_usnap_drop(uint64_t addr, uint64_t n) {
++    VK_HYBRID_WRITE(addr, n);
+     if (!U.mode || !n) return;
+     plat_mutex_lock(&drop_lock);
+     if (U.nwr == U.cwr) U.wr = grow(U.wr, &U.cwr, sizeof *U.wr);
+```
+
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
   les profils 480p/720p/1080p, débit adaptatif et statistiques RTT/FPS. Ne pas les réimplémenter.
