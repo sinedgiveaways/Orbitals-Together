@@ -349,6 +349,19 @@ sur la branche voulue et lui donner cette consigne :
   **Publiée (22/12)** : PR #188, tag `v0.7.2` sur `2ad78bb`, run publish 51176249742 réussi, notes posées avec
   `tools/build/notes.py`, release « latest ». Prochain chantier choisi : H.264 matériel (point 5), après la 0.7.2 ;
   le point 4 (jeu par Internet sans Cloudflare : UPnP, hole punching, IPv6 ou réseau virtuel) est remis à plus tard.
+- **H.264 matériel pour le partage navigateur (22/12, Kiro, branche `test/stream-h264`, demandé par le mainteneur)** :
+  `runtime/stream/h264_mf.c` : MFT matériel trouvé par `MFTEnumEx` (catégorie encodeur vidéo, NV12 -> H.264,
+  `MFT_ENUM_FLAG_HARDWARE`), asynchrone déverrouillé, piloté par ses événements (`METransformNeedInput` /
+  `METransformHaveOutput`, sans attente bloquante : 250 ms au plus pour une demande d'image, 40 ms pour sa sortie),
+  ICodecAPI : faible latence, CBR, GOP 60, pas de B-frames, profil baseline ; débit changé en marche par
+  `AVEncCommonMeanBitRate`, image clé forcée par `AVEncVideoForceKeyFrame`. SPS/PPS de l'en-tête de séquence ajoutés à
+  une image clé qui n'en a pas. `mfplat.dll` chargé à l'exécution (éditions N de Windows sans Media Foundation).
+  NV12 BT.601 plage limitée. `stream_win.c` : la page dit si `VideoDecoder.isConfigSupported('avc1.42E01F')`
+  (message texte `caps`) ; l'encodeur prend H.264 si oui et si un MFT s'ouvre, sinon VP8, et repasse en VP8 pour tout
+  le reste du partage après une erreur. Nouveau message type 6 (codec WebCodecs, `vp8` ou `avc1.PPCCLL` lu dans le
+  SPS) avant la première image ; bit 1 du type 1 = H.264 ; le panneau Stats affiche le codec. `adapt_rate` rend le
+  débit voulu, l'appelant l'applique à l'un ou l'autre codec. `ORBITALS_STREAM_CODEC=vp8` garde VP8 (pas de ligne de
+  menu). Vérifié : script de la page `node --check` ; build CI. Non testé en jeu ni sur AMD/Intel.
 
 - **22/12/2026 — deux nouvelles pistes CPU, tests indépendants hors jeu (ChatGPT).** Ne pas refaire les
   mesures WB_SIMD/WB_BITS/COMP_PRIO/OQ_BATCH du 15/12, ni l'import sélectif écarté sur `test/ch6-wb-pool-trace`

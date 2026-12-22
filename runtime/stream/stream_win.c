@@ -6,9 +6,10 @@
 // Adapted from MTF Recomp's runtime/stream_host.c (https://github.com/rafael-fj/mtf-recompiled @ b5ff778, MIT,
 // Copyright (c) 2026 Kayo Chiaradia and the MTF Recomp contributors): the WebSocket handshake (SHA-1, Base64), the
 // frame format, the browser page and its input packet, the VP8 and Opus settings and the cloudflared start-up. Kept
-// here: Cloudflare only (the owner's choice, 27/11/2026: no Local Host, no WebRTC), VP8 only (no hardware encoder),
-// one browser (the game has 2 players), and the conversion and encoding on a thread of their own instead of the
-// present thread (AGENTS.md: nothing serial that can run elsewhere).
+// here: Cloudflare only (the owner's choice, 27/11/2026: no Local Host, no WebRTC), one browser (the game has 2 players), and the conversion and encoding on a thread of their own instead of the
+// present thread (AGENTS.md: nothing serial that can run elsewhere). VP8 only until 22/12/2026; since then H.264 from the
+// GPU's own encoder (h264_mf.c) when the browser decodes it and the PC has one (ORBITALS_STREAM_CODEC=vp8 keeps VP8),
+// VP8 otherwise and after any encoder error.
 //
 // cloudflared is not shipped: the first start downloads Cloudflare's release pinned below (Apache-2.0) next to the
 // executable and checks its SHA-256; one already there is used as it is.
@@ -28,6 +29,7 @@
 #include <vpx/vpx_encoder.h>
 
 #include "cfg.h"
+#include "h264_mf.h"
 #include "host.h"
 #include "input.h"
 #include "ov_lansession.h"
@@ -73,6 +75,8 @@ static volatile int g_gen;   // the start a tunnel's output belongs to: an old r
 static struct {
     SOCKET sock;
     int active, player, need_kf;
+    volatile int h264;   // the browser said it decodes H.264 (its "caps" message)
+    volatile int gen;    // one more each time a browser joins: the encoder starts again for it
     uint64_t last_input_ns;
 } C = {INVALID_SOCKET};
 
@@ -90,6 +94,7 @@ static int g_rtt_base;   // adapt_rate's resting round trip, 0 again for each br
 // the decoder (dec), drawn (drawn), the decoder's longest queue (queue) and the time its windows covered (ms).
 static volatile int s_cap, s_over, s_enc, s_enc_us;
 static volatile int s_rx, s_kfwait, s_dec, s_drawn, s_queue, s_ms;
+static int g_rate_logged;   // adapt_rate's log lines so far
 static int take(volatile int *x) { return __atomic_exchange_n(x, 0, __ATOMIC_RELAXED); }
 static void add(volatile int *x, int v) { __atomic_fetch_add(x, v, __ATOMIC_RELAXED); }
 
@@ -252,7 +257,7 @@ static const char k_page[] =
 "<div id='tbMin' class='tsys' data-bit='11'>-</div><div id='tbPlus' class='tsys' data-bit='10'>+</div></div></div>"
 "<script>"
 "const statEl=document.getElementById('stat'),cv=document.getElementById('cv'),ctx=cv.getContext('2d',{alpha:false,desynchronized:true});"
-"let ws=null,vdec=null,adec=null,actx=null,audioOn=false,nextPlay=0,needKf=true,hostLayout=0;const keys={};"
+"let ws=null,vdec=null,adec=null,actx=null,audioOn=false,nextPlay=0,needKf=true,hostLayout=0,vcodec='vp8';const keys={};"
 "const XB=[0,1,2,3,10,11,4,5,6,7,9,8,14,12,15,13],NIN=[1,0,3,2,10,11,4,5,6,7,9,8,14,12,15,13];"
 "function padMap(gp){return hostLayout===1||(hostLayout===0&&/057e|nintendo|pro controller|joy-con/i.test(gp.id))?NIN:XB;}"
 // A pad the browser does not map as "standard" (Firefox, some DirectInput and Linux pads) gives its triggers as axes,
@@ -269,10 +274,12 @@ static const char k_page[] =
 "document.getElementById('btnAudio').onclick=async()=>{if(!actx)actx=new AudioContext({sampleRate:48000,latencyHint:'interactive'});"
 "if(actx.state==='suspended')await actx.resume();audioOn=!audioOn;"
 "document.getElementById('btnAudio').textContent='Sound: '+(audioOn?'on':'off');nextPlay=0;};"
-"function initDecoders(){if(vdec)try{vdec.close()}catch(_){}needKf=true;"
+// the video decoder for the codec the host names (type 6: "vp8", or "avc1..." as an Annex B stream); a key frame first
+"function makeVdec(c){if(vdec)try{vdec.close()}catch(_){}needKf=true;vcodec=c;"
 "vdec=new VideoDecoder({output:f=>{const w=f.displayWidth,h=f.displayHeight;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;}"
-"ctx.drawImage(f,0,0,w,h);f.close();framesRx++;},error:e=>{console.error(e);setTimeout(()=>{initDecoders();if(ws&&ws.readyState===1)ws.send('{\"type\":\"kf\"}');},50);}});"
-"vdec.configure({codec:'vp8',optimizeForLatency:true});"
+"ctx.drawImage(f,0,0,w,h);f.close();framesRx++;},error:e=>{console.error(e);setTimeout(()=>{makeVdec(vcodec);if(ws&&ws.readyState===1)ws.send('{\"type\":\"kf\"}');},50);}});"
+"vdec.configure(c==='vp8'?{codec:c,optimizeForLatency:true}:{codec:c,optimizeForLatency:true,avc:{format:'annexb'}});}"
+"function initDecoders(){makeVdec('vp8');"
 "if(adec)try{adec.close()}catch(_){}"
 "if('AudioDecoder'in window){adec=new AudioDecoder({output:ad=>{if(!audioOn||!actx){ad.close();return;}"
 "const ch=ad.numberOfChannels,n=ad.numberOfFrames,buf=actx.createBuffer(ch,n,ad.sampleRate);"
@@ -286,13 +293,17 @@ static const char k_page[] =
 "cDec++;if(vdec.decodeQueueSize>cQ)cQ=vdec.decodeQueueSize;}"
 "else if(t===2&&adec&&adec.state==='configured'&&audioOn){adec.decode(new EncodedAudioChunk({type:'key',timestamp:dv.getUint32(4,true)*1000,data:u.subarray(8)}));}"
 "else if(t===5){lastRtt=Math.max(1,Math.round(performance.now()-dv.getFloat64(1,true)));"
-"statsEl.textContent=lastRtt+' ms \u00b7 '+fpsRx+' fps \u00b7 '+(dv.getUint32(9,true)/1000).toFixed(1)+' Mb/s \u00b7 '+dv.getUint16(15,true)+'p';}"
+"statsEl.textContent=lastRtt+' ms \u00b7 '+fpsRx+' fps \u00b7 '+(dv.getUint32(9,true)/1000).toFixed(1)+' Mb/s \u00b7 '+dv.getUint16(15,true)+'p \u00b7 '+(vcodec==='vp8'?'VP8':'H.264');}"
+"else if(t===6){makeVdec(new TextDecoder().decode(u.subarray(3,3+u[2])));}"
 "else if(t===3){hostLayout=u[2];statEl.textContent='Connected as player '+(u[1]+1);}"
 "else if(t===4){statEl.textContent='The game has no free player: the host must unplug their second controller';}}"
 "function connect(){if(ws){ws.close();ws=null;}"
 "if(!('VideoDecoder'in window)){statEl.textContent='This browser cannot decode the stream: use Chrome, Edge or Firefox';return;}"
 "initDecoders();const cur=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');"
-"ws=cur;ws.binaryType='arraybuffer';ws.onopen=()=>{statEl.textContent='Connected, waiting for the picture...';};"
+"ws=cur;ws.binaryType='arraybuffer';ws.onopen=()=>{statEl.textContent='Connected, waiting for the picture...';"
+// what this browser decodes: the host sends H.264 from the GPU when it can, VP8 otherwise
+"VideoDecoder.isConfigSupported({codec:'avc1.42E01F',optimizeForLatency:true}).then(r=>!!r.supported,()=>false)"
+".then(h=>{if(ws===cur&&cur.readyState===1)cur.send(JSON.stringify({type:'caps',h264:h?1:0}));});};"
 "ws.onclose=e=>{if(ws!==cur)return;statEl.textContent='Disconnected, reconnecting...';setTimeout(()=>{if(ws===cur)connect();},1500);};"
 "ws.onmessage=ev=>{if(typeof ev.data!=='string')onMedia(ev.data);};}"
 "document.getElementById('btnConn').onclick=connect;"
@@ -421,6 +432,10 @@ static void client_main(void *arg) {
         if (op == 0x9) { ws_send(0xA, buf, (size_t)len, 0); continue; }
         if (op == 0x1) {
             if (strstr((const char *)buf, "\"kf\"")) C.need_kf = 1;
+            if (strstr((const char *)buf, "\"caps\"")) {   // what the page's VideoDecoder takes
+                C.h264 = strstr((const char *)buf, "\"h264\":1") != NULL;
+                rt_log("stream: the browser %s H.264", C.h264 ? "decodes" : "does not decode");
+            }
             continue;
         }
         if ((op == 0x2 || op == 0x0) && len && buf[0] == 0x12) link_report(buf, (size_t)len);
@@ -504,7 +519,7 @@ static void handle_conn(SOCKET s) {
         return;
     }
     plat_mutex_lock(&g_send_lock);
-    C.sock = s, C.active = 1, C.player = p, C.need_kf = 1, C.last_input_ns = plat_now_ns();
+    C.sock = s, C.active = 1, C.player = p, C.need_kf = 1, C.h264 = 0, C.gen++, C.last_input_ns = plat_now_ns();
     g_rtt_ms = g_fps_rx = g_rtt_base = 0;
     s_cap = s_over = s_enc = s_enc_us = s_rx = s_kfwait = s_dec = s_drawn = s_queue = s_ms = 0;
     plat_mutex_unlock(&g_send_lock);
@@ -557,12 +572,23 @@ static void to_i420(const uint8_t *px, int stride, int w, int h, int rgba, vpx_i
     }
 }
 
-static void send_video(int kf, int w, int h, const uint8_t *data, size_t sz) {
+// Type 6: the codec the next pictures come in, as WebCodecs names it ("vp8", "avc1.42E01F"): the page sets its decoder up
+// again and waits for a key frame.
+static void send_codec(const char *codec) {
+    uint8_t msg[40];
+    size_t n = strlen(codec);
+    if (n > sizeof msg - 3) return;
+    msg[0] = 6, msg[1] = (uint8_t)(codec[0] == 'a'), msg[2] = (uint8_t)n;
+    memcpy(msg + 3, codec, n);
+    ws_send(0x2, msg, 3 + n, 0);
+}
+
+static void send_video(int kf, int w, int h, const uint8_t *data, size_t sz, int h264) {
     uint8_t *msg = malloc(10 + sz);
     if (!msg) return;
     uint16_t ww = (uint16_t)w, hh = (uint16_t)h;
     uint32_t ts = (uint32_t)(plat_now_ns() / 1000000ull);
-    msg[0] = 1, msg[1] = (uint8_t)(kf ? 1 : 0);   // codec 0: VP8
+    msg[0] = 1, msg[1] = (uint8_t)((kf ? 1 : 0) | (h264 ? 2 : 0));   // bit 1: H.264, else VP8
     memcpy(msg + 2, &ww, 2), memcpy(msg + 4, &hh, 2), memcpy(msg + 6, &ts, 4), memcpy(msg + 10, data, sz);
     ws_send(0x2, msg, 10 + sz, !kf);
     free(msg);
@@ -573,14 +599,15 @@ static void send_video(int kf, int w, int h, const uint8_t *data, size_t sz) {
 // (the owner's 1080p over 4G on 22/12/2026 dropped none). A filling buffer shows as a round trip that grows, so the
 // round trip is compared with its resting value (the lowest seen, drifting up slowly when the network changes):
 // down when it passes twice that plus 80 ms, or 400 ms; up only near rest. Every 10 s a "stream: link:" line.
-static void adapt_rate(vpx_codec_ctx_t *vpx, vpx_codec_enc_cfg_t *cfg, int target) {
+// cur: the encoder's rate now; returns the one it should take (the caller sets it, either codec).
+static int adapt_rate(int cur, int target) {
     static uint64_t next_ns;
-    static int last_drops, clean, logged, tick, tick_drops;
+    static int last_drops, clean, tick, tick_drops;
     int base = g_rtt_base;
     uint64_t now = plat_now_ns();
-    if (now < next_ns) return;
+    if (now < next_ns) return cur;
     next_ns = now + 1000000000ull;
-    int drops = g_drops - last_drops, rtt = g_rtt_ms, cur = (int)cfg->rc_target_bitrate, want = cur;
+    int drops = g_drops - last_drops, rtt = g_rtt_ms, want = cur;
     last_drops = g_drops;
     if (rtt > 0) base = g_rtt_base = !base || rtt < base ? rtt : base + (rtt - base + 31) / 32;
     int late = rtt > 0 && (rtt > 400 || rtt > 2 * base + 80), calm = rtt > 0 && rtt < base + base / 3 + 40;
@@ -609,12 +636,24 @@ static void adapt_rate(vpx_codec_ctx_t *vpx, vpx_codec_enc_cfg_t *cfg, int targe
                kfw / bsecs, dec / bsecs, drawn / bsecs, q);
         tick = tick_drops = 0;
     }
-    if (want == cur) return;
-    cfg->rc_target_bitrate = (unsigned)want;
-    if (vpx_codec_enc_config_set(vpx, cfg) != VPX_CODEC_OK) { cfg->rc_target_bitrate = (unsigned)cur; return; }
-    g_kbps_now = want;
-    if (logged++ < 40)
+    if (want != cur && g_rate_logged++ < 40)
         rt_log("stream: rate %d -> %d kb/s (%d frames dropped, round trip %d ms, rest %d)", cur, want, drops, rtt, base);
+    return want;
+}
+
+// H.264 access units from h264_encode: the codec line before the first key frame, nothing before it.
+typedef struct { int w, h, announce; } H264Send;
+static void h264_send(void *user, int key, const uint8_t *data, size_t size) {
+    H264Send *hs = user;
+    if (hs->announce) {
+        if (!key) return;
+        char codec[16];
+        if (!h264_codec_string(data, size, codec)) snprintf(codec, sizeof codec, "avc1.42E01F");
+        send_codec(codec);
+        rt_log("stream: H.264 to the browser as %s", codec);
+        hs->announce = 0;
+    }
+    send_video(key, hs->w, hs->h, data, size, 1);
 }
 
 static void encoder_main(void *arg) {
@@ -624,6 +663,14 @@ static void encoder_main(void *arg) {
     vpx_image_t img;
     int vpx_ok = 0, vw = 0, vh = 0, target = 0;
     uint64_t pts = 0;
+    // the codec in use (1 VP8, 2 H.264, 0 none yet); H.264 off for the rest of the stream after a failure
+    int codec = 0, h264_off = 0, client = -1;
+    const char *want_codec = cfg_get("ORBITALS_STREAM_CODEC");   // "vp8" keeps VP8; unset or "auto": H.264 when it can
+    if (want_codec && !strcmp(want_codec, "vp8")) h264_off = 1;
+    H264Enc *h264 = NULL;
+    H264Send hs = {0, 0, 0};
+    uint8_t *nv12 = NULL;
+    size_t nv12_cap = 0;
     int err = 0;
     OpusEncoder *opus = opus_encoder_create(48000, 2, OPUS_APPLICATION_RESTRICTED_LOWDELAY, &err);
     if (err != OPUS_OK) opus = NULL, rt_log("stream: no Opus encoder (%d): the stream has no sound", err);
@@ -658,12 +705,27 @@ static void encoder_main(void *arg) {
         }
         plat_mutex_unlock(&g_in_lock);
         if (!ready || !C.active) continue;
-        if (!vpx_ok || vw != w || vh != h) {
+        int want = !h264_off && C.h264 ? 2 : 1;
+        // a new browser (its page starts on VP8 and must hear the codec), a new size, a browser that decodes H.264, or
+        // a failed encoder
+        if (codec != want || vw != w || vh != h || client != C.gen) {
+            client = C.gen;
             if (vpx_ok) vpx_codec_destroy(&vpx), vpx_img_free(&img), vpx_ok = 0;
-            if (vpx_codec_enc_config_default(vpx_codec_vp8_cx(), &cfg, 0) == VPX_CODEC_OK) {
+            h264_close(h264), h264 = NULL;
+            codec = 0, vw = w, vh = h, target = profile()->kbps;
+            if (want == 2) {
+                char name[128];
+                if ((h264 = h264_open(w, h, target, name, sizeof name))) {
+                    codec = 2, hs = (H264Send){w, h, 1};
+                    g_kbps_now = target;
+                    C.need_kf = 1;
+                    rt_log("stream: H.264 %dx%d at %d kb/s, hardware encoder \"%s\" (ORBITALS_STREAM_QUALITY=%s)", w, h,
+                           target, name, profile()->name);
+                } else h264_off = 1;
+            }
+            if (!codec && vpx_codec_enc_config_default(vpx_codec_vp8_cx(), &cfg, 0) == VPX_CODEC_OK) {
                 cfg.g_w = (unsigned)w, cfg.g_h = (unsigned)h;
                 cfg.g_timebase.num = 1, cfg.g_timebase.den = 30;
-                target = profile()->kbps;
                 cfg.rc_target_bitrate = (unsigned)target;
                 cfg.rc_min_quantizer = 4, cfg.rc_max_quantizer = 48;
                 cfg.rc_end_usage = VPX_CBR;
@@ -675,28 +737,59 @@ static void encoder_main(void *arg) {
                 if (vpx_codec_enc_init(&vpx, vpx_codec_vp8_cx(), &cfg, 0) == VPX_CODEC_OK) {
                     if (vpx_img_alloc(&img, VPX_IMG_FMT_I420, (unsigned)w, (unsigned)h, 1)) {
                         vpx_codec_control(&vpx, VP8E_SET_CPUUSED, -8);
-                        vpx_ok = 1, vw = w, vh = h, pts = 0;
+                        vpx_ok = 1, codec = 1, pts = 0;
                         g_kbps_now = target;
+                        C.need_kf = 1;
+                        send_codec("vp8");
                         rt_log("stream: VP8 %dx%d at %d kb/s (ORBITALS_STREAM_QUALITY=%s)", w, h, target, profile()->name);
                     } else vpx_codec_destroy(&vpx);
                 }
             }
-            if (!vpx_ok) continue;
+            if (!codec) continue;
         }
-        adapt_rate(&vpx, &cfg, target);
+        int cur = g_kbps_now, rate = adapt_rate(cur, target);
+        if (rate != cur) {
+            int ok = 0;
+            if (codec == 2) ok = !h264_set_rate(h264, rate);
+            else {
+                cfg.rc_target_bitrate = (unsigned)rate;
+                ok = vpx_codec_enc_config_set(&vpx, &cfg) == VPX_CODEC_OK;
+                if (!ok) cfg.rc_target_bitrate = (unsigned)cur;
+            }
+            if (ok) g_kbps_now = rate;
+        }
         uint64_t t0 = plat_now_ns();
+        int kf = C.need_kf;
+        C.need_kf = 0;
+        if (codec == 2) {
+            size_t need = (size_t)w * h * 3 / 2;
+            if (nv12_cap < need) {
+                uint8_t *b = realloc(nv12, need);
+                if (!b) continue;
+                nv12 = b, nv12_cap = need;
+            }
+            h264_nv12(g_vwork, stride, w, h, rgba, nv12);
+            if (h264_encode(h264, nv12, kf, h264_send, &hs) < 0) {
+                rt_log("stream: the H.264 encoder failed: VP8 for the rest of this stream");
+                h264_off = 1, codec = 0;   // the next picture opens VP8
+                continue;
+            }
+            add(&s_enc, 1), add(&s_enc_us, (int)((plat_now_ns() - t0) / 1000));
+            continue;
+        }
         to_i420(g_vwork, stride, w, h, rgba, &img);
-        int flags = 0;
-        if (C.need_kf) flags |= VPX_EFLAG_FORCE_KF, C.need_kf = 0;
+        int flags = kf ? VPX_EFLAG_FORCE_KF : 0;
         if (vpx_codec_encode(&vpx, &img, (vpx_codec_pts_t)pts++, 1, flags, VPX_DL_REALTIME) != VPX_CODEC_OK) continue;
         add(&s_enc, 1), add(&s_enc_us, (int)((plat_now_ns() - t0) / 1000));
         vpx_codec_iter_t it = NULL;
         const vpx_codec_cx_pkt_t *pkt;
         while ((pkt = vpx_codec_get_cx_data(&vpx, &it)))
             if (pkt->kind == VPX_CODEC_CX_FRAME_PKT)
-                send_video(!!(pkt->data.frame.flags & VPX_FRAME_IS_KEY), w, h, pkt->data.frame.buf, pkt->data.frame.sz);
+                send_video(!!(pkt->data.frame.flags & VPX_FRAME_IS_KEY), w, h, pkt->data.frame.buf, pkt->data.frame.sz, 0);
     }
     if (vpx_ok) vpx_codec_destroy(&vpx), vpx_img_free(&img);
+    h264_close(h264);
+    free(nv12);
     if (opus) opus_encoder_destroy(opus);
 }
 
