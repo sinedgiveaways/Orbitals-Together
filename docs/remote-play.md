@@ -155,7 +155,9 @@ browser through Cloudflare (`runtime/stream/`). Steam Remote Play Together, abov
 4. Start a **Local Play** game for 2 players.
 
 Limits: one friend (the game has 2 players; with a second controller plugged in on your side there is no free
-player). Picture 1280 x 720 at up to 30 frames a second, about 4.5 Mb/s of upload. Anyone with the link can join
+player). Picture at up to 30 frames a second, 480p, 720p (default) or 1080p from F1 > Game > Browser stream quality
+(`ORBITALS_STREAM_QUALITY`), about 1.5, 4.5 or 8 Mb/s of upload at the start; the rate then follows the link. The
+page's Stats button shows the round trip, the frames a second and the rate; F1 shows them next to Start. Anyone with the link can join
 while the stream runs: F1 > Game > **Stop** ends it, and quitting the game too. Windows only for now. Tried by the owner with a
 friend on 27/11/2026 (build `2017775`): it works.
 

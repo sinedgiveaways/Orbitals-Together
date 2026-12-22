@@ -171,7 +171,9 @@ votre côté : pas de Steam, pas de port à ouvrir.
 4. Lancez une **Partie locale** à 2 joueurs.
 
 - **Un seul ami** : avec deux manettes branchées sur votre PC, il n'y a plus de place ; débranchez la deuxième.
-- Image en 1280 x 720, jusqu'à 30 images par seconde, environ 4,5 Mb/s d'envoi depuis votre PC.
+- Jusqu'à 30 images par seconde. **F1 > Jeu > Qualité du partage navigateur** : 480p (environ 1,5 Mb/s d'envoi depuis
+  votre PC), 720p (4,5 Mb/s, par défaut) ou 1080p (8 Mb/s, plus de travail pour votre processeur) ; le débit suit
+  ensuite la connexion. Le bouton **Stats** de la page affiche le délai, les images par seconde et le débit.
 - **Le lien est la clé** : quiconque l'a peut rejoindre tant que le stream tourne. F1 > Jeu > **Arrêter** y met fin,
   tout comme quitter le jeu.
 - La manette de votre ami suit votre réglage F1 > Commandes > **Disposition des boutons** : en Automatique, une manette

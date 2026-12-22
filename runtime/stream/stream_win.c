@@ -39,9 +39,17 @@
 #define CF_URL "https://github.com/cloudflare/cloudflared/releases/download/2026.11.2/cloudflared-windows-amd64.exe"
 #define CF_SHA256 "555b46c85582461d189cac30d14ad05480d612613801be9f110b8ce08c5b2113"
 
-#define VIDEO_W 1280
-#define VIDEO_H 720
-#define VIDEO_KBPS 4500           // MTF's "Balanced" preset
+// ORBITALS_STREAM_QUALITY (F1 > Game): the picture size and its starting rate; 720p at 4.5 Mb/s is MTF's "Balanced"
+// preset, the only one before 0.7.1. The rate then follows the link (adapt_rate): down a quarter when frames had to be
+// dropped or the browser's round trip passes 400 ms, back up a tenth after 5 clean seconds, never below a third.
+typedef struct { const char *name; int w, h, kbps; } StreamProfile;
+static const StreamProfile k_profiles[] = {{"480p", 854, 480, 1500}, {"720p", 1280, 720, 4500}, {"1080p", 1920, 1080, 8000}};
+static const StreamProfile *profile(void) {
+    const char *v = cfg_value("ORBITALS_STREAM_QUALITY");
+    for (size_t i = 0; i < sizeof k_profiles / sizeof *k_profiles; i++)
+        if (!strcmp(v, k_profiles[i].name)) return &k_profiles[i];
+    return &k_profiles[1];
+}
 #define VIDEO_MIN_NS 30000000ull  // 30 frames a second at most: the game's own rate
 #define OPUS_FRAME 960            // 20 ms at 48 kHz
 #define AUDIO_RING (48000 * 2)    // one second of stereo samples
@@ -64,6 +72,10 @@ static struct {
 } C = {INVALID_SOCKET};
 
 static HANDLE g_cf_proc, g_cf_job, g_cf_pipe;
+
+// the link's state: frames ws_send dropped, the browser's last round trip and decoded frames a second (its 0x12
+// packet), the rate the encoder uses now; read by the menu through webplay_stats
+static volatile int g_drops, g_rtt_ms, g_fps_rx, g_kbps_now;
 
 // encoder input, handed over by the present and audio threads
 static PlatEvent g_wake;
@@ -177,7 +189,7 @@ static void ws_send(uint8_t opcode, const uint8_t *payload, size_t len, int drop
         struct timeval tv = {0, 0};
         FD_ZERO(&w);
         FD_SET(s, &w);
-        if (droppable && select(0, NULL, &w, NULL, &tv) <= 0) C.need_kf = 1;
+        if (droppable && select(0, NULL, &w, NULL, &tv) <= 0) C.need_kf = 1, g_drops++;
         else if (send_all(s, hdr, hlen) < 0 || (len && send_all(s, payload, len) < 0)) C.active = 0;
     }
     plat_mutex_unlock(&g_send_lock);
@@ -195,6 +207,7 @@ static const char k_page[] =
 "#bar button.sec{background:#334155}#stat{margin-left:auto;color:#94a3b8;font-size:12px}"
 "#stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#000;position:relative;overflow:hidden}"
 "canvas{width:100%;height:100%;object-fit:contain;background:#000}"
+"#stats{position:absolute;top:10px;right:12px;background:rgba(0,0,0,.65);padding:5px 9px;border-radius:6px;font:12px ui-monospace,monospace;color:#cbd5e1;pointer-events:none;display:none}"
 "#hint{position:absolute;bottom:10px;left:12px;background:rgba(0,0,0,.65);padding:6px 10px;border-radius:6px;font-size:12px;color:#cbd5e1;pointer-events:none}"
 "#touchUI{position:absolute;inset:0;pointer-events:none;display:none}"
 ".tstk{position:absolute;left:22px;bottom:22px;width:136px;height:136px;border-radius:50%;background:rgba(255,255,255,.10);border:2px solid rgba(255,255,255,.28);pointer-events:auto;touch-action:none}"
@@ -210,8 +223,9 @@ static const char k_page[] =
 "<div id='bar'><strong>Orbitals Together</strong>"
 "<button id='btnConn'>Reconnect</button><button id='btnAudio' class='sec'>Sound: off</button>"
 "<button id='btnTouch' class='sec'>Touch controls</button><button id='btnFs' class='sec'>Full screen</button>"
+"<button id='btnStats' class='sec'>Stats</button>"
 "<span id='stat'>Connecting...</span></div>"
-"<div id='stage'><canvas id='cv' width='1280' height='720'></canvas>"
+"<div id='stage'><canvas id='cv' width='1280' height='720'></canvas><div id='stats'></div>"
 "<div id='hint'>Gamepad (automatic) or keyboard: WASD stick, arrows camera, J/K/U/I = A/B/Y/X, Q/E = L/R, 1/3 = ZL/ZR, Enter = +, Backspace = -</div>"
 "<div id='touchUI'><div id='tStick' class='tstk'><div class='tknob'></div></div>"
 "<div id='tStickR' class='tstk'><div class='tknob'></div></div><div id='tBtns'>"
@@ -241,7 +255,7 @@ static const char k_page[] =
 "document.getElementById('btnAudio').textContent='Sound: '+(audioOn?'on':'off');nextPlay=0;};"
 "function initDecoders(){if(vdec)try{vdec.close()}catch(_){}needKf=true;"
 "vdec=new VideoDecoder({output:f=>{const w=f.displayWidth,h=f.displayHeight;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;}"
-"ctx.drawImage(f,0,0,w,h);f.close();},error:e=>{console.error(e);setTimeout(()=>{initDecoders();if(ws&&ws.readyState===1)ws.send('{\"type\":\"kf\"}');},50);}});"
+"ctx.drawImage(f,0,0,w,h);f.close();framesRx++;},error:e=>{console.error(e);setTimeout(()=>{initDecoders();if(ws&&ws.readyState===1)ws.send('{\"type\":\"kf\"}');},50);}});"
 "vdec.configure({codec:'vp8',optimizeForLatency:true});"
 "if(adec)try{adec.close()}catch(_){}"
 "if('AudioDecoder'in window){adec=new AudioDecoder({output:ad=>{if(!audioOn||!actx){ad.close();return;}"
@@ -254,6 +268,8 @@ static const char k_page[] =
 "if(t===1){const kf=(u[1]&1)===1,ts=dv.getUint32(6,true)*1000;if(!vdec||vdec.state!=='configured')return;"
 "if(needKf&&!kf)return;needKf=false;vdec.decode(new EncodedVideoChunk({type:kf?'key':'delta',timestamp:ts,data:u.subarray(10)}));}"
 "else if(t===2&&adec&&adec.state==='configured'&&audioOn){adec.decode(new EncodedAudioChunk({type:'key',timestamp:dv.getUint32(4,true)*1000,data:u.subarray(8)}));}"
+"else if(t===5){lastRtt=Math.max(1,Math.round(performance.now()-dv.getFloat64(1,true)));"
+"statsEl.textContent=lastRtt+' ms \u00b7 '+fpsRx+' fps \u00b7 '+(dv.getUint32(9,true)/1000).toFixed(1)+' Mb/s \u00b7 '+dv.getUint16(15,true)+'p';}"
 "else if(t===3){hostLayout=u[2];statEl.textContent='Connected as player '+(u[1]+1);}"
 "else if(t===4){statEl.textContent='The game has no free player: the host must unplug their second controller';}}"
 "function connect(){if(ws){ws.close();ws=null;}"
@@ -294,6 +310,11 @@ static const char k_page[] =
 "if(ax.length>=2&&ax[1]<gp.axes.length){const x=gp.axes[ax[0]],y=-gp.axes[ax[1]];if(Math.abs(x)>0.08)lx=(x*32767)|0;if(Math.abs(y)>0.08)ly=(y*32767)|0;}"
 "if(ax.length>=4&&ax[3]<gp.axes.length){const x=gp.axes[ax[2]],y=-gp.axes[ax[3]];if(Math.abs(x)>0.08)rx=(x*32767)|0;if(Math.abs(y)>0.08)ry=(y*32767)|0;}break;}"
 "return[b,lx,ly,rx,ry];}"
+// once a second: frames decoded, and the link report the host answers (its round trip, rate and size on the page)
+"let framesRx=0,fpsRx=0,lastRtt=0;const statsEl=document.getElementById('stats');"
+"document.getElementById('btnStats').onclick=()=>{statsEl.style.display=statsEl.style.display==='block'?'none':'block';};"
+"setInterval(()=>{fpsRx=framesRx;framesRx=0;if(!ws||ws.readyState!==1)return;const buf=new ArrayBuffer(13),dv=new DataView(buf);"
+"dv.setUint8(0,0x12);dv.setFloat64(1,performance.now(),true);dv.setUint16(9,Math.min(lastRtt,65535),true);dv.setUint16(11,fpsRx,true);ws.send(buf);},1000);"
 "setInterval(()=>{if(!ws||ws.readyState!==1)return;const[b,lx,ly,rx,ry]=readInput(),buf=new ArrayBuffer(13),dv=new DataView(buf);"
 "dv.setUint8(0,0x11);dv.setUint32(1,b>>>0,true);dv.setInt16(5,lx,true);dv.setInt16(7,ly,true);dv.setInt16(9,rx,true);dv.setInt16(11,ry,true);ws.send(buf);},8);"
 "setInterval(()=>{if(ws&&ws.readyState===1)ws.send('{\"type\":\"ping\"}');},25000);connect();"
@@ -322,6 +343,22 @@ static void apply_input(const uint8_t *buf, size_t len) {
     C.last_input_ns = plat_now_ns();
     plat_mutex_unlock(&g_lock);
     input_remote_pad(p, b & 0xffffu, v[0], v[1], v[2], v[3]);
+}
+
+// The browser's 13-byte link report, once a second: 0x12, its clock (ms, f64), its last round trip (ms) and the frames it
+// decoded in the last second. Answered at once with type 5: that clock back (the round trip), the rate and the size.
+static void link_report(const uint8_t *buf, size_t len) {
+    if (len < 13) return;
+    uint16_t rtt, fps;
+    memcpy(&rtt, buf + 9, 2), memcpy(&fps, buf + 11, 2);
+    g_rtt_ms = rtt, g_fps_rx = fps;
+    const StreamProfile *pr = profile();
+    uint8_t out[17];
+    uint32_t kbps = (uint32_t)g_kbps_now;
+    uint16_t w = (uint16_t)pr->w, h = (uint16_t)pr->h;
+    out[0] = 5;
+    memcpy(out + 1, buf + 1, 8), memcpy(out + 9, &kbps, 4), memcpy(out + 13, &w, 2), memcpy(out + 15, &h, 2);
+    ws_send(0x2, out, sizeof out, 0);
 }
 
 static void client_main(void *arg) {
@@ -358,7 +395,8 @@ static void client_main(void *arg) {
             if (strstr((const char *)buf, "\"kf\"")) C.need_kf = 1;
             continue;
         }
-        if (op == 0x2 || op == 0x0) apply_input(buf, (size_t)len);
+        if ((op == 0x2 || op == 0x0) && len && buf[0] == 0x12) link_report(buf, (size_t)len);
+        else if (op == 0x2 || op == 0x0) apply_input(buf, (size_t)len);
     }
     free(buf);
     plat_mutex_lock(&g_send_lock);
@@ -439,6 +477,7 @@ static void handle_conn(SOCKET s) {
     }
     plat_mutex_lock(&g_send_lock);
     C.sock = s, C.active = 1, C.player = p, C.need_kf = 1, C.last_input_ns = plat_now_ns();
+    g_rtt_ms = g_fps_rx = 0;
     plat_mutex_unlock(&g_send_lock);
     rt_log("stream: a browser joined as player %d", p + 1);
     notice_text(UI_NOTICE_STREAM_JOINED, NULL, 6);
@@ -500,11 +539,33 @@ static void send_video(int kf, int w, int h, const uint8_t *data, size_t sz) {
     free(msg);
 }
 
+// Once a second: the rate the link takes (see StreamProfile). cfg is the encoder's, changed in place.
+static void adapt_rate(vpx_codec_ctx_t *vpx, vpx_codec_enc_cfg_t *cfg, int target) {
+    static uint64_t next_ns;
+    static int last_drops, clean, logged;
+    uint64_t now = plat_now_ns();
+    if (now < next_ns) return;
+    next_ns = now + 1000000000ull;
+    int drops = g_drops - last_drops, rtt = g_rtt_ms, cur = (int)cfg->rc_target_bitrate, want = cur;
+    last_drops = g_drops;
+    if (drops >= 2 || rtt > 400) want = cur * 3 / 4, clean = 0;
+    else if (!drops && rtt < 200 && ++clean >= 5) want = cur + cur / 10 + 50, clean = 0;
+    if (want < target / 3) want = target / 3;
+    if (want > target) want = target;
+    if (want == cur) return;
+    cfg->rc_target_bitrate = (unsigned)want;
+    if (vpx_codec_enc_config_set(vpx, cfg) != VPX_CODEC_OK) { cfg->rc_target_bitrate = (unsigned)cur; return; }
+    g_kbps_now = want;
+    if (logged++ < 40)
+        rt_log("stream: rate %d -> %d kb/s (%d frames dropped, round trip %d ms)", cur, want, drops, rtt);
+}
+
 static void encoder_main(void *arg) {
     (void)arg;
     vpx_codec_ctx_t vpx;
+    vpx_codec_enc_cfg_t cfg;
     vpx_image_t img;
-    int vpx_ok = 0, vw = 0, vh = 0;
+    int vpx_ok = 0, vw = 0, vh = 0, target = 0;
     uint64_t pts = 0;
     int err = 0;
     OpusEncoder *opus = opus_encoder_create(48000, 2, OPUS_APPLICATION_RESTRICTED_LOWDELAY, &err);
@@ -542,11 +603,11 @@ static void encoder_main(void *arg) {
         if (!ready || !C.active) continue;
         if (!vpx_ok || vw != w || vh != h) {
             if (vpx_ok) vpx_codec_destroy(&vpx), vpx_img_free(&img), vpx_ok = 0;
-            vpx_codec_enc_cfg_t cfg;
             if (vpx_codec_enc_config_default(vpx_codec_vp8_cx(), &cfg, 0) == VPX_CODEC_OK) {
                 cfg.g_w = (unsigned)w, cfg.g_h = (unsigned)h;
                 cfg.g_timebase.num = 1, cfg.g_timebase.den = 30;
-                cfg.rc_target_bitrate = VIDEO_KBPS;
+                target = profile()->kbps;
+                cfg.rc_target_bitrate = (unsigned)target;
                 cfg.rc_min_quantizer = 4, cfg.rc_max_quantizer = 48;
                 cfg.rc_end_usage = VPX_CBR;
                 cfg.rc_buf_sz = 120, cfg.rc_buf_initial_sz = 60, cfg.rc_buf_optimal_sz = 60;
@@ -558,12 +619,14 @@ static void encoder_main(void *arg) {
                     if (vpx_img_alloc(&img, VPX_IMG_FMT_I420, (unsigned)w, (unsigned)h, 1)) {
                         vpx_codec_control(&vpx, VP8E_SET_CPUUSED, -8);
                         vpx_ok = 1, vw = w, vh = h, pts = 0;
-                        rt_log("stream: VP8 %dx%d at %d kb/s", w, h, VIDEO_KBPS);
+                        g_kbps_now = target;
+                        rt_log("stream: VP8 %dx%d at %d kb/s (ORBITALS_STREAM_QUALITY=%s)", w, h, target, profile()->name);
                     } else vpx_codec_destroy(&vpx);
                 }
             }
             if (!vpx_ok) continue;
         }
+        adapt_rate(&vpx, &cfg, target);
         to_i420(g_vwork, stride, w, h, rgba, &img);
         int flags = 0;
         if (C.need_kf) flags |= VPX_EFLAG_FORCE_KF, C.need_kf = 0;
@@ -580,8 +643,14 @@ static void encoder_main(void *arg) {
 
 int webplay_video_wanted(int *w, int *h) {
     if (!g_running || !C.active) return 0;
-    *w = VIDEO_W, *h = VIDEO_H;
+    const StreamProfile *pr = profile();
+    *w = pr->w, *h = pr->h;
     return 1;
+}
+
+int webplay_stats(int *rtt_ms, int *fps, int *kbps) {
+    *rtt_ms = g_rtt_ms, *fps = g_fps_rx, *kbps = g_kbps_now;
+    return g_running && C.active && g_rtt_ms > 0;
 }
 
 void webplay_push_video(const uint8_t *px, int w, int h, int stride, int rgba) {

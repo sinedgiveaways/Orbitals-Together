@@ -555,7 +555,14 @@ static int ensure_stream_cap(void) {
     int tw, th;
     if (g_st_failed || !webplay_video_wanted(&tw, &th)) return 0;
     VkCtx *c = vk_ctx();
-    // the size is fixed (stream_win.c VIDEO_W x VIDEO_H): the buffer is made once
+    // the size is the stream's profile (stream_win.c, ORBITALS_STREAM_QUALITY): made again when the menu changes it, after
+    // the GPU is done with the old buffer and image (a rare event: the earlier slots' pictures are dropped)
+    if (g_st_buf && (tw != g_st_w || th != g_st_h)) {
+        vk_queue_lock();
+        vkDeviceWaitIdle(c->device);
+        vk_queue_unlock();
+        free_stream_cap();
+    }
     if (!g_st_buf) {
         g_st_bytes = (VkDeviceSize)tw * th * 4;
         VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = g_st_bytes * FRAMES,

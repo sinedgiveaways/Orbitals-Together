@@ -2130,6 +2130,20 @@ msgctxt "UI_MENU_STREAM_FAILED"
 msgid "failed (see the log)"
 msgstr "помилка (див. журнал)"
 
+msgctxt "UI_MENU_STREAM_QUALITY"
+msgid "Browser stream quality"
+msgstr "Якість трансляції в браузер"
+
+msgctxt "UI_MENU_STREAM_QUALITY_DESC"
+msgid ""
+"The picture the browser gets: 480p (1.5 Mb/s) for a slow connection, 720p (4.5 Mb/s) or 1080p (8 "
+"Mb/s), which takes more of this PC's processor. The rate then follows the connection. Applies at "
+"once."
+msgstr ""
+"Зображення, яке отримує браузер: 480p (1,5 Мбіт/с) для повільного з'єднання, 720p (4,5 Мбіт/с) "
+"або 1080p (8 Мбіт/с), що більше навантажує процесор цього ПК. Далі бітрейт підлаштовується під "
+"з'єднання. Застосовується одразу."
+
 #. printf format: keep every %... conversion, in the same order.
 msgctxt "UI_MENU_RPT_CHOICE"
 msgid "Local multiplayer for %d players: %d controllers connected. How do the other players join?"
