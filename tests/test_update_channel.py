@@ -20,7 +20,11 @@ def final(tag, day):
 
 
 def tbuild(sha, day):
-    return {"tag_name": f"test-{sha}", "created_at": f"2026-12-{day:02d}T10:00:00Z"}
+    return {
+        "tag_name": f"test-{sha}",
+        "published_at": f"2026-12-{day:02d}T10:00:00Z",
+        "created_at": "2026-12-16T21:43:14Z",
+    }
 
 
 def name(rel):
@@ -46,7 +50,7 @@ def test_test_build_gets_the_next_test_build():
 
 def test_test_build_does_not_go_back_to_an_older_one():
     tests = [tbuild("bbbbbbb", 23), tbuild("aaaaaaa", 24)]  # newest first: aaaaaaa (this build) is the newest
-    tests.sort(key=lambda t: t["created_at"], reverse=True)
+    tests.sort(key=lambda t: t["published_at"], reverse=True)
     assert name(update.pick("0.7.0-7-gaaaaaaa", final("v0.7.0", 22), tests)) is None
 
 
