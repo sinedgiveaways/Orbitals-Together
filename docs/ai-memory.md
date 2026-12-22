@@ -339,6 +339,9 @@ sur la branche voulue et lui donner cette consigne :
   `UI_NOTICE_STREAM_NO_DNS` (anglais et français) qui dit de relancer le partage ou de réessayer plus tard. Les 41 s
   peuvent venir de notre propre première requête refusée et gardée par le DNS du PC (TTL négatif 60 s du SOA de
   trycloudflare.com) : non vérifié, sans effet maintenant que rien n'attend cette réponse.
+  **Validé (22/12 ~22:19, mainteneur, diagnostic `20261222-221909`, `test-6533089`)** : `tunnel registered 4.8 s after
+  start`, `link ready` aussitôt, `the link's name resolves after 5 s`, l'ami a rejoint en 1080p ; « c'est mieux ».
+  PR #176 fusionnée.
 
 - **22/12/2026 — deux nouvelles pistes CPU, tests indépendants hors jeu (ChatGPT).** Ne pas refaire les
   mesures WB_SIMD/WB_BITS/COMP_PRIO/OQ_BATCH du 15/12, ni l'import sélectif écarté sur `test/ch6-wb-pool-trace`
