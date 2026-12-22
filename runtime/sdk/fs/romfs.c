@@ -797,9 +797,11 @@ uint32_t romfs_open(uint64_t *out, const char *path, int mode) {
         const Overlay *o = &overlays[ov - 1];
         if (o->text) {
             mem = (uint8_t *)strdup(o->text);
-            need(mem != NULL, "LAN overlay bytes");
+            need(mem != NULL, "text overlay bytes");
+            // A text overlay is the LAN session's or the 3D resolution's (o->path is its label); the log said "lan:"
+            // for both, also outside a LAN session (22/12/2026).
             static volatile int32_t opened;
-            if (plat_inc32(&opened) <= 8) rt_log("lan: game opened %s", p);
+            if (plat_inc32(&opened) <= 8) rt_log("romfs: the game opened %s (%s overlay)", p, o->path);
         } else {
             f = open_read(o->path);
             Identity id;
