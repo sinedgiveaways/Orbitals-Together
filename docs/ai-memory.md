@@ -264,6 +264,35 @@ sur la branche voulue et lui donner cette consigne :
   stress test restent verts. Pas de preuve de ce problème en jeu ni de besoin de test supplémentaire
   du mainteneur. Le build normal est prêt à être validé en jeu, résolution réelle non encore confirmée.
 
+- **22/12/2026 — chapitre 6 RTX 4080 : import sélectif des pools (ChatGPT, nouvelle demande du mainteneur).**
+  La reprise ne concerne que le 13700KF/RTX 4080, **pas** le 4790K. Le dernier A/B 43,48 ms (after) vs
+  55,75 ms (wait) laisse encore ~10 ms au-delà du budget même sans wait ; ne pas promettre 30 FPS.
+  Dans `vk_sync.c`, `wb_wait` attend sur le thread de replay après la préparation du prologue, jusqu'à la
+  fin des callbacks de recopie CPU (pas une attente GPU par sémaphore : l'ancien semaphore signalé par le
+  CPU donnait une perte RADV). Ne pas déplacer l'attente sous le queue lock. Ne pas réactiver `after`
+  (artefacts chapitres 2/8) ni reprendre `WB_GPU` en l'état.
+  Piste conservatrice : refuser le miroir **avant sa première utilisation** seulement pour une classe de pools
+  CPU-visibles qui génère les dépendances critiques ; le chemin import existe déjà et le 4080 n'avait plus
+  de traînées en import (14/12). Les autres pools conservent le miroir et ses waits. Pas de migration en jeu.
+  Ne sélectionner aucune classe avant une trace réelle ; le coût PCIe peut annuler le gain.
+  Prototype local (blobs `vk_mem_mirror.c` `aa087612`, `vk_mem_wback.c` `3f2d641e`, `vk_sync.c` `9192c51d`):
+  `ORBITALS_WB_POOL_TRACE=1` renseigne dépendance par pool (`wbpool`), shadow (`wbshadow`), puis limite effective
+  et durée d'attente par part (`wbpart`). Le fence de soumission peut se répéter pour plusieurs parts ; découper
+  aux lignes wbpart, ignorer les groupes incomplets (max des dépendances != need) ou timeout. Pour chaque classe
+  flags:taille, recalculer la dépendance max des autres ; si elle reste la même, aucun gain attribuable ;
+  si le reste est <= done avant attente, la durée observée est une borne contrefactuelle, non une prédiction FPS.
+  Filtre opt-in `ORBITALS_MIRROR_IMPORT_CLASS=<flags>:<size>` (une classe exacte, tous les pools ayant ces attributs,
+  log wbimport, immuable au démarrage). Éviter les adresses seules qui varient entre lancements.
+  **Tests hors jeu** : extraction des fonctions de dépendance et attente réelles, horloge/fences simulées,
+  20 000 cas upload/pending, 1000 groupes, shadow et skip/succès/timeout passent original et prototype ;
+  sélecteur exact, 11 entrées valides/invalides, choix stable sur 100 appels répétés de vk_mem_use/pick,
+  allocation Vulkan simulée ; classement des dépendances (égalité, shadow, partiel, timeout, incomplet),
+  500 fixtures aléatoires. ASan/UBSan ok (fuites non vérifiées). Patch local appliqué sur les blobs sans erreur.
+  Aucun GPU/Windows, aucun nouveau FPS mesuré, code pas intégré. Pour un prochain test utile sur 4080 uniquement,
+  une courte trace de chapitre 6 fixe avec le défaut wait; identifier les classes limitantes, désactiver la trace,
+  tester la classe la plus prometteuse en import et contrôler scènes à traînées. Si nombreuses égalités,
+  abandonner filtre, profiler callbacks et GPU/fences. Ne pas exiger de nouveau test du mainteneur maintenant.
+
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
   les profils 480p/720p/1080p, débit adaptatif et statistiques RTT/FPS. Ne pas les réimplémenter.
@@ -1091,6 +1120,204 @@ Sur `ea08336`, blob `d7effe4f3dd9e46f8f5c016cd7b857f138e81ce2`. Le patch ci-dess
      size_t n = old ? (size_t)size : 0;
      if (n > 64 * 1024 || (old && memchr(old, 0, n))) {
          free(old);
+```
+
+### 22/12/2026 — prototype diagnostic et import sélectif (chapitre 6)
+
+Patch local sur main, non intégré. Vérifier les blobs et lancer la compilation complète Windows avant de proposer un exécutable. Le filtre reste désactivé sans option explicite.
+
+```diff
+--- a/runtime/gfx/vk/mem/vk_mem_mirror.c
++++ b/runtime/gfx/vk/mem/vk_mem_mirror.c
+@@ -1,6 +1,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <errno.h>
+ 
+ #include "cfg.h"
+ #include "gfx.h"
+@@ -147,6 +148,37 @@
+     plat_add64(&m_refused_bytes[why], (int64_t)n);
+ }
+ 
++// Experimental selective import: choose a whole pool class before its first mirror use.
++// No migration of a live mirror, no change to the write-back ordering of any other pool.
++static int mirror_keep_import(uint32_t flags, uint64_t size) {
++    static int checked, enabled;
++    static uint32_t wanted_flags;
++    static uint64_t wanted_size;
++    if (!checked) {
++        checked = 1;   // mirror_create runs under use_lock
++        const char *s = cfg_get("ORBITALS_MIRROR_IMPORT_CLASS");
++        if (s && *s >= '0' && *s <= '9') {
++            char *end;
++            errno = 0;
++            unsigned long long f = strtoull(s, &end, 0);
++            if (!errno && end != s && *end == ':' && f <= UINT32_MAX &&
++                end[1] >= '0' && end[1] <= '9') {
++                const char *start = end + 1;
++                errno = 0;
++                unsigned long long n = strtoull(start, &end, 0);
++                if (!errno && end != start && !*end && n && n <= RT_ADDRESS_LIMIT) {
++                    wanted_flags = (uint32_t)f;
++                    wanted_size = (uint64_t)n;
++                    enabled = 1;
++                }
++            }
++        }
++        if (s && *s && !enabled)
++            rt_log("mem: invalid ORBITALS_MIRROR_IMPORT_CLASS; expected flags:size; keeping the default");
++    }
++    return enabled && flags == wanted_flags && size == wanted_size;
++}
++
+ // Replay thread: the pool's mirror on its first buffer use.
+ static void mirror_create(PoolRec *r) {
+     VkCtx *c = vk_ctx();
+@@ -154,6 +186,11 @@
+     r->mstate = MS_REFUSED;
+     __atomic_add_fetch(&mirror_gen, 1, __ATOMIC_RELEASE);
+     if (r->kind != POOL_IMPORT || !r->buf || !n) return;
++    if (mirror_keep_import(r->flags, r->size)) {
++        rt_log("wbimport: pool %#llx flags %#x size %llu stays imported", (unsigned long long)r->lo,
++               r->flags, (unsigned long long)r->size);
++        return;   // already MS_REFUSED; buffer choice never changes again for this pool
++    }
+     plat_mutex_lock_shared(&pool_lock);
+     int i = pidx_upper(&pool_index, r->lo) - 1;
+     while (i >= 0 && pool_index.e[i].buf != r) i--;
+@@ -388,6 +425,8 @@
+     uint32_t since = r->mgen;
+     uint64_t fence = vk_exec_recording_fence();
+     int wait = wb_mirror_wait();
++    int trace = vk_mem_wb_pool_trace();
++    uint64_t pool_need = 0;
+     if (__atomic_load_n(&nmdef, __ATOMIC_RELAXED)) {   // pages held back whose write-back has run since
+         uint64_t done = vk_sync_fence_done();
+         plat_mutex_lock(&mdef_lock);
+@@ -436,7 +475,10 @@
+                     if (nrpg == crpg) vk_mem_grow((void **)&rpg, &crpg, sizeof *rpg);
+                     rpg[nrpg++] = (RacePage){r, x - lo, race_hash((const void *)(uintptr_t)x)};
+                 }
+-                if (wait) vk_mem_wb_mirror_upload(x, 1ull << GEN_PAGE_SHIFT, fence);   // the part waits for it
++                if (wait) {
++                    uint64_t need = vk_mem_wb_mirror_upload(x, 1ull << GEN_PAGE_SHIFT, fence);
++                    if (trace && need > pool_need) pool_need = need;
++                }
+                 if (reup_diag > 0)
+                     for (int i = 0; i < nwbprev; i++)
+                         if (wbprev[i].r == r && wbprev[i].off < x - lo + (1ull << GEN_PAGE_SHIFT) &&
+@@ -456,8 +498,15 @@
+         plat_mutex_unlock(&flush_lock);
+         a = a > lo ? a & ~0xfffull : lo;
+         b = b < hi ? (b + 0xfff) & ~0xfffull : hi;
+-        if (a < b) range_add(&pend, &npend, &cpend, r, a - lo, b - a), vk_mem_wb_mirror_upload(a, b - a, vk_exec_recording_fence());
+-    }
++        if (a < b) {
++            range_add(&pend, &npend, &cpend, r, a - lo, b - a);
++            uint64_t need = vk_mem_wb_mirror_upload(a, b - a, fence);
++            if (trace && need > pool_need) pool_need = need;
++        }
++    }
++    if (pool_need)
++        rt_log("wbpool: fence %llu need %llu pool %#llx flags %#x size %llu", (unsigned long long)fence,
++               (unsigned long long)pool_need, (unsigned long long)r->lo, r->flags, (unsigned long long)r->size);
+     mrep.syncs++;
+     mrep.sync_t += qpc() - t0;
+ }
+--- a/runtime/gfx/vk/mem/vk_mem_wback.c
++++ b/runtime/gfx/vk/mem/vk_mem_wback.c
+@@ -173,8 +173,19 @@
+     return f && f < fence && f > vk_sync_fence_done() ? f : 0;
+ }
+ 
+-void vk_mem_wb_mirror_upload(uint64_t addr, uint64_t size, uint64_t fence) {
+-    if (wb_order <= 0 || !fence || !size || addr + size > RT_ADDRESS_LIMIT || !RT_KNOB_ON(wb_order)) return;
++int vk_mem_wb_pool_trace(void) {
++    static int state = -1;
++    int on = __atomic_load_n(&state, __ATOMIC_RELAXED);
++    if (on < 0) {
++        const char *e = cfg_get("ORBITALS_WB_POOL_TRACE");
++        on = e && !strcmp(e, "1");
++        __atomic_store_n(&state, on, __ATOMIC_RELAXED);
++    }
++    return on;
++}
++
++uint64_t vk_mem_wb_mirror_upload(uint64_t addr, uint64_t size, uint64_t fence) {
++    if (wb_order <= 0 || !fence || !size || addr + size > RT_ADDRESS_LIMIT || !RT_KNOB_ON(wb_order)) return 0;
+     uint64_t need = 0;
+     for (uint64_t p = addr >> 12; p <= (addr + size - 1) >> 12; p++) {
+         const uint64_t *s = mwb_slot(p, 0);
+@@ -182,6 +193,7 @@
+         if (f < fence && f > need) need = f;
+     }
+     if (need) wb_need_raise(need);   // already done: wb_wait counts it as a skip
++    return need;   // diagnostic only: same dependency as before
+ }
+ 
+ static void wb_order_note(uint64_t addr, uint64_t size, uint64_t fence) {
+@@ -196,6 +208,8 @@
+     }
+     if (!need || !RT_KNOB_ON(wb_order)) return;
+     wb_need_raise(need);
++    if (vk_mem_wb_pool_trace())
++        rt_log("wbshadow: fence %llu need %llu", (unsigned long long)fence, (unsigned long long)need);
+ }
+ 
+ // The last GPU write noted at each 64-byte line (lossy, direct-mapped by its start): which submission wrote a range
+--- a/runtime/gfx/vk/device/vk_sync.c
++++ b/runtime/gfx/vk/device/vk_sync.c
+@@ -89,19 +89,32 @@
+ 
+ static void wb_wait(uint64_t fence) {   // sub_lock held, before the queue lock
+     uint64_t need = vk_mem_wb_need_take(fence);
+-    if (!need) return;
+-    if (need <= vk_sync_fence_done()) {
++    int trace = vk_mem_wb_pool_trace();
++    if (!need) {
++        if (trace) rt_log("wbpart: fence %llu need 0 done %llu wait_ns 0 ok 1",
++                          (unsigned long long)fence, (unsigned long long)vk_sync_fence_done());
++        return;
++    }
++    uint64_t before = vk_sync_fence_done();
++    if (need <= before) {
+         wb_skips++;
++        if (trace) rt_log("wbpart: fence %llu need %llu done %llu wait_ns 0 ok 1",
++                          (unsigned long long)fence, (unsigned long long)need, (unsigned long long)before);
+         return;
+     }
+     uint64_t t0 = kern_now_ns();
+     // Submitted already (values reach the queue in order); the cap is against a lock the completion thread's write-backs
+     // would need being held here.
+-    if (!vk_sync_fence_wait(need, 500000000ull))
++    int ok = vk_sync_fence_wait(need, 500000000ull);
++    if (!ok)
+         rt_log("vk: ORBITALS_WB_ORDER: the write-back of %llu did not come in 500 ms; part of %llu sent without it",
+                (unsigned long long)need, (unsigned long long)fence);
+-    wb_ns += kern_now_ns() - t0;
++    uint64_t elapsed = kern_now_ns() - t0;
++    wb_ns += elapsed;
+     wb_waits++;
++    if (trace) rt_log("wbpart: fence %llu need %llu done %llu wait_ns %llu ok %d",
++                      (unsigned long long)fence, (unsigned long long)need, (unsigned long long)before,
++                      (unsigned long long)elapsed, ok);
+ }
+ 
+ // Shared with the completion thread (st_lock).
+--- a/runtime/gfx/vk/device/vk.h
++++ b/runtime/gfx/vk/device/vk.h
+@@ -569,7 +569,8 @@
+ uint64_t vk_sync_fence_queued(void);       // newest value with a part on the GPU queue
+ uint64_t vk_mem_wb_need_take(uint64_t fence);   // ORBITALS_WB_ORDER: the earlier value whose write-back the part waits for
+ void vk_mem_wb_mirror_mark(uint64_t addr, uint64_t size, uint64_t fence);   // ORBITALS_WB_ORDER, mirror: a merged write-back to come
+-void vk_mem_wb_mirror_upload(uint64_t addr, uint64_t size, uint64_t fence);   // a sync uploads them: the part waits
++uint64_t vk_mem_wb_mirror_upload(uint64_t addr, uint64_t size, uint64_t fence);   // a sync uploads them: the part waits; returns dependency
++int vk_mem_wb_pool_trace(void);   // optional per-pool write-back dependency census
+ uint64_t vk_mem_wb_mirror_pending(uint64_t addr, uint64_t fence);   // that page's write-back still to run, else 0
+ // vk_timeline.c (ORBITALS_TRACE_TL=1, a measurement): each frame's submissions on one clock, a line every 600 frames.
+ int vk_tl_on(void);
 ```
 
 ## Repères historiques vérifiables
