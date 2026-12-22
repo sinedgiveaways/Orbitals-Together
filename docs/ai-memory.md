@@ -349,6 +349,32 @@ sur la branche voulue et lui donner cette consigne :
   **Publiée (22/12)** : PR #188, tag `v0.7.2` sur `2ad78bb`, run publish 51176249742 réussi, notes posées avec
   `tools/build/notes.py`, release « latest ». Prochain chantier choisi : H.264 matériel (point 5), après la 0.7.2 ;
   le point 4 (jeu par Internet sans Cloudflare : UPnP, hole punching, IPv6 ou réseau virtuel) est remis à plus tard.
+- **H.264 matériel pour le partage navigateur (22/12, Kiro, branche `test/stream-h264`, demandé par le mainteneur)** :
+  `runtime/stream/h264_mf_win.c` : MFT matériel trouvé par `MFTEnumEx` (catégorie encodeur vidéo, NV12 -> H.264,
+  `MFT_ENUM_FLAG_HARDWARE`), asynchrone déverrouillé, piloté par ses événements (`METransformNeedInput` /
+  `METransformHaveOutput`, sans attente bloquante : 250 ms au plus pour une demande d'image, 40 ms pour sa sortie),
+  ICodecAPI : faible latence, CBR, GOP 60, pas de B-frames, profil baseline ; débit changé en marche par
+  `AVEncCommonMeanBitRate`, image clé forcée par `AVEncVideoForceKeyFrame`. SPS/PPS de l'en-tête de séquence ajoutés à
+  une image clé qui n'en a pas. `mfplat.dll` chargé à l'exécution (éditions N de Windows sans Media Foundation).
+  NV12 BT.601 plage limitée. `stream_win.c` : la page dit si `VideoDecoder.isConfigSupported('avc1.42E01F')`
+  (message texte `caps`) ; l'encodeur prend H.264 si oui et si un MFT s'ouvre, sinon VP8, et repasse en VP8 pour tout
+  le reste du partage après une erreur. Nouveau message type 6 (codec WebCodecs, `vp8` ou `avc1.PPCCLL` lu dans le
+  SPS) avant la première image ; bit 1 du type 1 = H.264 ; le panneau Stats affiche le codec. `adapt_rate` rend le
+  débit voulu, l'appelant l'applique à l'un ou l'autre codec. `ORBITALS_STREAM_CODEC=vp8` garde VP8 (pas de ligne de
+  menu). Vérifié : script de la page `node --check` ; build CI. Non testé en jeu ni sur AMD/Intel.
+  **Premier essai (22/12 ~23:30, mainteneur, diagnostic `20261222-233222`, `test-42afae4`, RTX 4080, 1080p)** : trois
+  connexions, toutes `the browser decodes H.264`, encodeur `NVIDIA H.264 Encoder MFT`, flux `avc1.42C028`
+  (baseline contraint, niveau 4.0). 29,7–30,1 images/s capturées, encodées, reçues, décodées et dessinées, 0 perdue,
+  file du décodeur 0 à 5. « encoded » 5,2–6,5 ms par image : temps écoulé sur le thread de l'encodeur (conversion NV12
+  sur le CPU + attente de la sortie du GPU), pas du calcul CPU comme les ~5,4 ms du VP8 en 1080p. Navigateurs
+  utilisés (mainteneur) : **Firefox, puis Chrome, puis Edge**, tous trois en H.264. Qualité d'image : **pareille**
+  qu'en VP8. Le gain est donc le calcul retiré au CPU (l'encodage), pas l'image. Restent : un essai en 720p, et si
+  possible une carte AMD ou Intel.
+  **720p et 480p (22/12 ~23:50, diagnostic `20261222-235301`)** : changement de qualité en marche 1080p -> 720p ->
+  480p, l'encodeur H.264 rouvert à chaque taille (`avc1.42C028`, puis `avc1.42C01F`), 30 images/s de bout en bout,
+  aucune perdue, aucune erreur ; « encoded » 2,1–2,7 ms par image. **Fusionné sans essai AMD ni Intel** (personne pour
+  tester, décision du mainteneur) : une erreur de leur encodeur repasse en VP8 pour le reste du partage. À vérifier
+  dès qu'un joueur AMD ou Intel envoie un diagnostic (`stream: H.264 ... hardware encoder "..."` ou `failed`).
 
 - **22/12/2026 — deux nouvelles pistes CPU, tests indépendants hors jeu (ChatGPT).** Ne pas refaire les
   mesures WB_SIMD/WB_BITS/COMP_PRIO/OQ_BATCH du 15/12, ni l'import sélectif écarté sur `test/ch6-wb-pool-trace`
