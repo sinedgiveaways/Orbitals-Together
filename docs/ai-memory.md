@@ -188,6 +188,11 @@ sur la branche voulue et lui donner cette consigne :
   **Publiée (22/12, demandé par le mainteneur)** : PR #179 fusionnée, tag `v0.7.1` sur `d958ea9`, run publish
   51113970826 réussi, `orbitals-together-0.7.1-windows-x64.zip` (177,6 Mo), notes posées avec `tools/build/notes.py`,
   release « latest ».
+  **Mode portable retiré (22/12, décision du mainteneur : « aucune utilité à travailler dessus »)**, branche
+  `feat/remove-handheld` : plus de ligne « Mode de la console » dans F1 > Graphismes, textes retirés des catalogues,
+  `ov_handheld()` renvoie toujours 0 (mode TV), un `operation_mode = handheld` resté dans l'ini est ignoré avec une ligne
+  de log. Raison : en portable le jeu redemandait ses manettes en boucle (diagnostic `20261222-180905`). Ne pas rouvrir
+  ce chantier sans demande du mainteneur.
 
   **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
   et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.

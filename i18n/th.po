@@ -353,27 +353,6 @@ msgctxt "UI_MENU_GAME_LANG_AUTO"
 msgid "Automatic"
 msgstr "อัตโนมัติ"
 
-msgctxt "UI_MENU_OPERATION_MODE"
-msgid "Console mode"
-msgstr "โหมดคอนโซล"
-
-msgctxt "UI_MENU_OPERATION_MODE_DESC"
-msgid ""
-"Whether the game thinks it runs docked or handheld. Docked, it draws the scene smaller and "
-"enlarges it with its own scaler; handheld, at the full internal resolution with smaller shadows: "
-"sharper, but more work for the graphics card."
-msgstr ""
-"ให้เกมคิดว่าตัวเองเสียบแท่นหรือเล่นพกพา เมื่อเสียบแท่นจะวาดฉากให้เล็กลงแล้วขยายด้วยตัวขยายของเกม "
-"เมื่อพกพาจะวาดที่ความละเอียดภายในเต็มพร้อมเงาที่เล็กกว่า: คมกว่า แต่การ์ดจอทำงานหนักกว่า"
-
-msgctxt "UI_MENU_MODE_DOCKED"
-msgid "Docked"
-msgstr "เสียบแท่น"
-
-msgctxt "UI_MENU_MODE_HANDHELD"
-msgid "Handheld"
-msgstr "พกพา"
-
 msgctxt "UI_MENU_LAN"
 msgid "LAN play"
 msgstr "เล่นผ่าน LAN"

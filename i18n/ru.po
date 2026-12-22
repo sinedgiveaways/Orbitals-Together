@@ -356,28 +356,6 @@ msgctxt "UI_MENU_GAME_LANG_AUTO"
 msgid "Automatic"
 msgstr "Автоматически"
 
-msgctxt "UI_MENU_OPERATION_MODE"
-msgid "Console mode"
-msgstr "Режим консоли"
-
-msgctxt "UI_MENU_OPERATION_MODE_DESC"
-msgid ""
-"Whether the game thinks it runs docked or handheld. Docked, it draws the scene smaller and "
-"enlarges it with its own scaler; handheld, at the full internal resolution with smaller shadows: "
-"sharper, but more work for the graphics card."
-msgstr ""
-"Игра считает, что консоль в док-станции или в портативном режиме. В док-станции она рисует сцену "
-"меньше и увеличивает своим масштабированием; в портативном — в полном внутреннем разрешении и с "
-"меньшими тенями: чётче, но больше работы для видеокарты."
-
-msgctxt "UI_MENU_MODE_DOCKED"
-msgid "Docked"
-msgstr "В док-станции"
-
-msgctxt "UI_MENU_MODE_HANDHELD"
-msgid "Handheld"
-msgstr "Портативный"
-
 msgctxt "UI_MENU_LAN"
 msgid "LAN play"
 msgstr "Игра по LAN"
