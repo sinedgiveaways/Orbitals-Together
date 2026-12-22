@@ -205,7 +205,6 @@ Open the menu with **F1**. Every setting starts at what the console does; the li
 | Texture filtering | Game, 2x, 4x, 8x, 16x | Sharpness of textures seen far away or at a low angle. Game uses what each texture asks for. Small effect on the frame rate. Next start. |
 | Texture quality | Full, Half, Quarter | Half and Quarter skip the textures' finest levels: less work for the graphics card's memory, blurrier surfaces up close. Small effect on the frame rate. Next start. |
 | 3D resolution | Stock, 100 %, 75 %, 67 %, 50 % | The share of each view the game renders its 3D at, then scales up; the HUD stays sharp. At 50 % a split-screen view renders at 480x540 instead of 960x1080. Lighter for the graphics card, blurrier; it does not help a PC held back by its processor. Next start. |
-| Console mode | Docked, Handheld | Whether the game thinks it runs docked or handheld. Docked, it draws the scene smaller and enlarges it itself; handheld, at full resolution with smaller shadows: sharper but more work for the graphics card. Next start. |
 
 ## 8. If something goes wrong
 

@@ -196,6 +196,14 @@ sur la branche voulue et lui donner cette consigne :
   déjà vues : résolution 3D, Ultrawide FOV, plein écran, taille de fenêtre, Mailbox, FSR 80, textures Complète,
   mode TV. Restent à vérifier : Bilinéaire, filtrage des textures 2x-16x, qualité des textures Moitié/Quart, mode
   portable.
+  **Mode portable ne marche pas (22/12, mainteneur, diagnostic `20261222-180905`, 0.7.1, RTX 4080)** : deux parties en
+  `handheld` (`orbitals.1.log`, `orbitals.2.log`). La 1re : `vk: device fault: write invalid at 0` à l'image 24 (logos),
+  puis `FATAL: vk: upload submit failed (-4)` (appareil perdu). La 2e : le jeu reçoit bien `handheld (performance
+  normal)` et `player 1 handheld`, mais l'applet manettes revient en boucle (`asks for 1-2 players, 1 with a
+  controller: 1 players`, ~40 fois) : le jeu ne prend pas le joueur unique sur la manette portable (id 0x20) et ne
+  quitte pas cet écran. En `docked` les mêmes étapes passent. Piste : `ov_input.c` répond `selected = 0x20`; vérifier le
+  `SetSupportedNpadStyleSet`/`SetSupportedNpadIdType` du jeu (non journalisés) : s'il exclut le style portable, la
+  réponse est refusée. Ligne « Mode de la console » retirée du README en attendant.
 
   **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
   et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.

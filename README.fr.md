@@ -211,7 +211,6 @@ moins puissants. Les réglages « tout de suite » s'appliquent en jouant, les a
 | Filtrage des textures | Jeu, 2x, 4x, 8x, 16x | Netteté des textures vues de loin ou sous un angle rasant. « Jeu » utilise ce que demande chaque texture. Peu d'effet sur les images par seconde. Prochain démarrage. |
 | Qualité des textures | Complète, Moitié, Quart | Moitié et Quart sautent les niveaux les plus fins des textures : moins de travail pour la mémoire de la carte graphique, des surfaces plus floues de près. Peu d'effet sur les images par seconde. Prochain démarrage. |
 | Résolution 3D | Origine, 100 %, 75 %, 67 %, 50 % | La part de chaque vue à laquelle le jeu calcule sa 3D, avant de l'agrandir ; l'interface reste nette. À 50 %, une vue de l'écran partagé est calculée en 480x540 au lieu de 960x1080. Plus léger pour la carte graphique, plus flou ; n'aide pas un PC limité par son processeur. Prochain démarrage. |
-| Mode de la console | Mode TV, Mode portable | Si le jeu se croit en mode TV ou portable. En mode TV, il dessine la scène plus petite et l'agrandit lui-même ; en portable, à pleine résolution avec des ombres plus petites : plus net, mais plus de travail pour la carte graphique. Prochain démarrage. |
 
 ## 8. En cas de problème
 
