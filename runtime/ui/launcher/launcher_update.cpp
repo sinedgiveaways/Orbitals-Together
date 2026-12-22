@@ -43,8 +43,13 @@ static int g_key_status;    // TEST_KEY_*: what the last check said of the test 
 // (crypt32, loaded here: no new link library, so tools/build/build.py and the game code's id stay as they are), never in
 // orbitals.ini (the diagnostic zip holds it), the log or the environment; update.py gets it on stdin.
 #ifdef _WIN32
-typedef BOOL(WINAPI *CryptFn)(DATA_BLOB *, LPCWSTR, DATA_BLOB *, PVOID, PVOID, DWORD, DATA_BLOB *);
-typedef BOOL(WINAPI *DecryptFn)(DATA_BLOB *, LPWSTR *, DATA_BLOB *, PVOID, PVOID, DWORD, DATA_BLOB *);
+// wincrypt.h's CRYPT_INTEGER_BLOB (left out by WIN32_LEAN_AND_MEAN; crypt32 is loaded below, not linked)
+struct KeyBlob {
+    DWORD cbData;
+    BYTE *pbData;
+};
+typedef BOOL(WINAPI *CryptFn)(KeyBlob *, LPCWSTR, KeyBlob *, PVOID, PVOID, DWORD, KeyBlob *);
+typedef BOOL(WINAPI *DecryptFn)(KeyBlob *, LPWSTR *, KeyBlob *, PVOID, PVOID, DWORD, KeyBlob *);
 static HMODULE crypt32(void) {
     static HMODULE m = LoadLibraryW(L"crypt32.dll");
     return m;
@@ -71,7 +76,7 @@ static bool key_load(char *out, size_t cap) {
     static uint8_t blob[4096];
     size_t n = fread(blob, 1, sizeof blob, f);
     fclose(f);
-    DATA_BLOB in = {(DWORD)n, blob}, plain = {0, nullptr};
+    KeyBlob in = {(DWORD)n, blob}, plain = {0, nullptr};
     bool ok = n && dec(&in, nullptr, nullptr, nullptr, nullptr, 0, &plain) && plain.cbData && plain.cbData < cap;
     if (ok) memcpy(out, plain.pbData, plain.cbData), out[plain.cbData] = 0;
     if (plain.pbData) SecureZeroMemory(plain.pbData, plain.cbData), LocalFree(plain.pbData);
@@ -102,7 +107,7 @@ int update_test_key_set(const char *token) {
 #ifdef _WIN32
     char p[1300];
     CryptFn enc = crypt32() ? (CryptFn)(void *)GetProcAddress(crypt32(), "CryptProtectData") : nullptr;
-    DATA_BLOB in = {(DWORD)n, (BYTE *)token}, out = {0, nullptr};
+    KeyBlob in = {(DWORD)n, (BYTE *)token}, out = {0, nullptr};
     if (!enc || !key_path(p, sizeof p) || !enc(&in, L"Orbitals Together test builds", nullptr, nullptr, nullptr, 0, &out))
         return 0;
     FILE *f = fopen(p, "wb");
