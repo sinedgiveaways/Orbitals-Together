@@ -60,6 +60,9 @@ void app_icon_set(SDL_Window *w);   // build/obj/rt/app_icon.c, drawn by tools/b
 }
 
 enum Page { PAGE_MAIN, PAGE_SETTINGS, PAGE_FILES, PAGE_PLAYERS, PAGE_LAN };
+#ifdef _WIN32
+static void lan_scan(bool on);   // the LAN page's search, below
+#endif
 
 static struct {
     SDL_Window *win;
