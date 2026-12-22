@@ -73,16 +73,25 @@ jobs:
           BRANCH: ${{ github.ref_name }}
         run: |
           notes="Test build $VERSION, branch $BRANCH, commit $GITHUB_SHA, run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          gh release view "$TAG" -R "$TEST_REPO" >/dev/null 2>&1 \
-            || gh release create "$TAG" -R "$TEST_REPO" --prerelease --title "Test $VERSION ($BRANCH)" --notes "$notes"
+          # A release's created_at is the date of its tag's commit: a tag on the repository's old head gave every test
+          # build the same one (22/12/2026), and the launchers of test-9e98d65 compare that date. So each test build
+          # gets its own commit there first: test-builds/latest.txt, which names it.
+          if ! gh release view "$TAG" -R "$TEST_REPO" >/dev/null 2>&1; then
+            path=test-builds/latest.txt
+            old=$(gh api "repos/$TEST_REPO/contents/$path" --jq .sha 2>/dev/null || true)
+            commit=$(gh api -X PUT "repos/$TEST_REPO/contents/$path" -f message="test build $TAG" \
+              -f content="$(printf '%s\n' "$notes" | base64 -w0)" ${old:+-f sha=$old} --jq .commit.sha)
+            gh release create "$TAG" -R "$TEST_REPO" --target "$commit" --prerelease \
+              --title "Test $VERSION ($BRANCH)" --notes "$notes"
+          fi
           gh release upload "$TAG" build/release/*.zip -R "$TEST_REPO" --clobber
           echo "published $TAG ($VERSION, $BRANCH)"
       - name: Keep the newest test builds only
         env:
           GH_TOKEN: ${{ secrets.TEST_BUILDS_TOKEN }}
         run: |
-          gh release list -R "$TEST_REPO" --limit 100 --json tagName,createdAt \
-            --jq '[.[] | select(.tagName | startswith("test-"))] | sort_by(.createdAt) | reverse | .[env.KEEP | tonumber:] | .[].tagName' |
+          gh release list -R "$TEST_REPO" --limit 100 --json tagName,publishedAt \
+            --jq '[.[] | select(.tagName | startswith("test-"))] | sort_by(.publishedAt) | reverse | .[env.KEEP | tonumber:] | .[].tagName' |
           while read -r old; do
             echo "removing $old"
             gh release delete "$old" -R "$TEST_REPO" --cleanup-tag -y

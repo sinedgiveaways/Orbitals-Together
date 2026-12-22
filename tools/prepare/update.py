@@ -135,7 +135,8 @@ def test_releases(token: str, os_name: str) -> list[dict]:
     with get(f"https://api.github.com/repos/{TEST_REPO}/releases?per_page=30", CHECK_TIMEOUT, token) as r:
         rels = json.load(r)
     rels = [x for x in rels if x["tag_name"].startswith(TEST_PREFIX) and not x.get("draft") and package(x, os_name)]
-    return sorted(rels, key=lambda x: x["created_at"], reverse=True)
+    # published_at: a release's created_at is its tag's commit date, the same for every test build (22/12/2026)
+    return sorted(rels, key=lambda x: x["published_at"], reverse=True)
 
 
 def own_commit(version: str) -> str | None:
@@ -157,11 +158,11 @@ def pick(version: str, final: dict | None, tests: list[dict]) -> dict | None:
     if final and current and (fk := version_key(final["tag_name"])) and fk > current:
         offers.append((final["published_at"], final))
     if tests and not same_commit(tests[0]["tag_name"], sha):
-        mine = next((t["created_at"] for t in tests if same_commit(t["tag_name"], sha)), None)
+        mine = next((t["published_at"] for t in tests if same_commit(t["tag_name"], sha)), None)
         if mine is None and final and not sha and version_key(final["tag_name"]) == current:
             mine = final["published_at"]  # this build is that final release
-        if mine is None or tests[0]["created_at"] > mine:
-            offers.append((tests[0]["created_at"], tests[0]))
+        if mine is None or tests[0]["published_at"] > mine:
+            offers.append((tests[0]["published_at"], tests[0]))
     return max(offers, key=lambda o: o[0])[1] if offers else None
 
 
