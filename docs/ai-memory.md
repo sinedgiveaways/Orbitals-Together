@@ -85,6 +85,30 @@ sur la branche voulue et lui donner cette consigne :
   du jeu puis remplace `d0` par `ORBITALS_RENDER_SCALE` quand il n'est pas `stock`. Autres CVars repérées :
   `r.DynamicRes.OperationMode` lu seulement par `main+0x35cfe00`, `r.DynamicRes.Min/MaxScreenPercentage` par
   `main+0x2d3a710`, `+0x45eaaa0`, `+0x45eb990`.
+  **Correctif fait (22/12, Kiro, branche `feat/render-scale`, PR #172)** : l'overlay INI/`-DPCVars` est retiré de
+  `romfs.c` (prouvé sans effet). Patch set `render-scale` (`ORBITALS_PATCH_RENDER_SCALE`, actif par défaut), site
+  `main+0x410e6c8` `96fd5eee` -> `adrp x16, page ; ldr x16, [x16, #0x128] ; blr x16`, fonction hôte
+  `runtime/core/boot/render_scale.c` : journalise `render scale: the game's upscaler setting writes
+  r.ScreenPercentage=…  (level N of [table])`, remplace `d0` si l'option n'est pas `stock`, puis appelle le `Printf` du
+  jeu (x8 et les autres registres intacts). Le niveau n'est plus dans un registre au site : retrouvé en cherchant la
+  valeur dans le tableau (`x20` = le réglage). Le site change le code généré : le setup régénère `orbitalgame.dll`
+  après la mise à jour (`patches-*.txt` est dans la clé de l'étape). Mot d'origine vérifié par `recomp/patches.py`
+  sur l'exefs. À vérifier en jeu : la ligne du log apparaît-elle (sinon le jeu n'appelle pas ce réglage et la valeur
+  vient d'ailleurs), puis dump Shift+F9 à 50 % (480x540 par vue attendu).
+  **Résultat (22/12, mainteneur, diagnostic `20261222-155312` + `20261222-154700.7z`, build `0.7.0-48-g2f995e1`,
+  RTX 4080, `render_scale = 50`)** : le setup a régénéré le code, le log dit `render-scale on`, mais **aucune ligne
+  `render scale:`** : le réglage Upscaler du jeu (`main+0x410e5a0`) n'est jamais appelé dans cette partie. Dump :
+  toujours `vp 0,0 960x1080` / `vp 960,0 960x1080`. Donc personne n'écrit `r.ScreenPercentage` par ce chemin, et
+  l'INI/`-DPCVars` n'avaient pas d'effet non plus : soit la valeur n'arrive pas (couche INI non lue, `-DPCVars`
+  ignoré en Shipping), soit le rendu ne lit pas `r.ScreenPercentage`. L'objet CVar est en `main+0x9ca2358`
+  (enregistré par `main+0x2f389a0`, défaut 0) ; `bindb` ne montre pas de lecteur hors init/destruction
+  (`main+0x2f37d80`). Prochaine étape proposée : une sonde qui lit la valeur et la priorité (`GetFlags`) de
+  `r.ScreenPercentage` en jeu, puis la force avec une priorité haute, pour savoir si la CVar agit.
+  **Même test : partage navigateur sans client.** `stream: server on`, puis `link ready`, mais jamais `a browser
+  joined` (4 tentatives). Les builds `e165137` du même PC le même jour se connectaient (1080p, 30 fps).
+  `runtime/stream` est identique entre les deux builds. Le serveur ne journalise ni la page servie ni un refus
+  `503 Busy` : impossible de savoir si le navigateur a atteint l'hôte. Piste Cloudflare (adresse quick tunnel non
+  résolue) ou côté client, à confirmer par ce que le client voyait.
 
   **Revue indépendante du hook TSR (22/12, ChatGPT)** : `feat/render-scale` contient maintenant
   `runtime/core/boot/render_scale.c` (blob `31bb541b24c73b4b0f201462f474e2d36ec90b66`) et le site de patch.
@@ -125,6 +149,29 @@ sur la branche voulue et lui donner cette consigne :
   **Candidat le plus solide**, mais pas de build Windows/essai Unreal dans notre environnement ;
   pas de test demandé à Sined. Validation future : mêmes passes 3D, deux vues et HUD, stock vs 50 % ;
   les allocations peuvent être alignées, vérifier aussi les rectangles actifs, temps GPU hors capture.
+  **Intégré (22/12, Kiro, `feat/render-scale`, demandé par le mainteneur)** : hook TSR retiré (`render_scale.c`,
+  slot +0x128, site de `patches-v1.txt` : `recomp/` et `runtime/core/boot` identiques à `main`, le setup régénère
+  encore une fois la DLL). `romfs.c render_scale_init` écrit seulement
+  `[SystemSettings] r.SecondaryScreenPercentage.GameViewport=50|66.6667|75|100` à la fin d'un overlay de
+  `Saved/Config/Switch2/Engine.ini`, par-dessus celui du LAN ; stock = rien. Correctif `added_init` de ChatGPT repris
+  (entrées perdantes retirées de `overlays[]`), nécessaire ici : LAN et résolution ajoutent tous deux ce fichier.
+  Écrit dans le style du dépôt plutôt que le diff dense ci-dessous (pas de remplacement d'une clé déjà présente : la
+  dernière section l'emporte). Vérifié : `clang -fsyntax-only` sans avertissement dans `romfs.c`. À tester : log
+  `render scale: r.SecondaryScreenPercentage.GameViewport=50 in …`, puis dump Shift+F9 à 50 % (≈480x540 par vue
+  attendu) et HUD net.
+  **Résultat (22/12, mainteneur, diagnostic `20261222-165614` + `20261222-165432.7z`, build `0.7.0-53-gea08336`,
+  RTX 4080, `render_scale = 50`) : ça marche.** Log `render scale: r.SecondaryScreenPercentage.GameViewport=50 in
+  Orbitals/Saved/Config/Switch2/Engine.ini`, `RomFS overlay: 1 files added`. Dump Shift+F9 : passes 3D
+  `vp 0,0 480x540` (2704) et `vp 480,0 480x540` (720) au lieu de 960x1080 ; passes 1920x1080 (13) gardées pour
+  l'image finale. Capture : deux vues rendues, 3D plus douce, HUD net. Gain GPU pas mesuré (le log mélange menus
+  et jeu : médiane `gpu avg` 6,1 ms avant, 6,4 ms ici, scènes différentes) : à mesurer avec `ORBITALS_AB` si utile.
+  À regarder : bande sombre en bas de la vue droite sur la capture (décor ou bord de l'upscale, non tranché).
+  **Comparaison stock (22/12, diagnostic `20261222-170254` + `20261222-170118.7z`, même endroit)** : `vp 960x1080`
+  par vue en stock ; la bande sombre en bas des vues est aussi là : **décor du jeu**, pas l'option. Temps GPU en
+  écran partagé, mode diagnostic actif, derniers relevés : ~14,8 ms à 50 % contre ~15,9 ms en stock, écart dans le
+  bruit de deux parties. Sur RTX 4080 le jeu reste à 30 fps de toute façon : l'option sert aux cartes plus faibles.
+  Garde de lecture de ChatGPT (c889932) appliquée : si `Engine.ini` existe (RomFS ou overlay LAN) mais ne se lit
+  pas, rien n'est posé, pour ne pas masquer ses réglages.
 
   **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
   et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.

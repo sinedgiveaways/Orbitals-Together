@@ -2100,6 +2100,21 @@ msgid ""
 msgstr ""
 "浏览器收到的画面：网速较慢时选 480p（1.5 Mb/s），或 720p（4.5 Mb/s），或 1080p（8 Mb/s，会占用这台电脑更多的处理器）。之后码率会随网络调整。立即生效。"
 
+msgctxt "UI_MENU_RENDER_SCALE"
+msgid "3D resolution"
+msgstr ""
+
+msgctxt "UI_MENU_RENDER_SCALE_DESC"
+msgid ""
+"The resolution the game renders its 3D at, in percent of the picture; the HUD stays sharp. Lower "
+"is lighter for the graphics card, blurrier. Stock leaves the game's own setting. Applies at the "
+"next start. Test: it may have no effect."
+msgstr ""
+
+msgctxt "UI_MENU_RENDER_SCALE_STOCK"
+msgid "Stock"
+msgstr ""
+
 #. printf format: keep every %... conversion, in the same order.
 msgctxt "UI_MENU_RPT_CHOICE"
 msgid "Local multiplayer for %d players: %d controllers connected. How do the other players join?"
