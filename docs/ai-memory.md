@@ -86,6 +86,18 @@ sur la branche voulue et lui donner cette consigne :
   `r.DynamicRes.OperationMode` lu seulement par `main+0x35cfe00`, `r.DynamicRes.Min/MaxScreenPercentage` par
   `main+0x2d3a710`, `+0x45eaaa0`, `+0x45eb990`.
 
+- **22/12/2026 — partage navigateur : lien donné avant que son nom existe (Kiro, branche `fix/stream-link-dns`).**
+  Test du mainteneur sur `test-2f995e1` : `link ready` puis jamais `a browser joined`; le client voyait
+  « Adresse introuvable » (Firefox) et `ERR_NAME_NOT_RESOLVED` (Chrome) sur `<nom>.trycloudflare.com`. Cause :
+  `stream_win.c tunnel_reader` donnait le lien (presse-papiers, notice) dès que cloudflared imprimait l'adresse, avant
+  `Registered tunnel connection` et avant que le nom existe dans le DNS ; un résolveur garde une réponse « nom
+  inexistant » plusieurs minutes, le lien restait mort pour ce client. Correctif : l'adresse est gardée en attente ; un
+  thread `stream link check` attend la ligne d'enregistrement (20 s au plus), interroge le DNS chaque seconde avec
+  `DnsQuery_W(DNS_QUERY_BYPASS_CACHE)` (`-ldnsapi`), puis donne le lien (60 s au plus, sinon donné quand même avec une
+  ligne de log). Logs ajoutés : `tunnel registered N s after start`, `link ready, its name resolves after N s`, les
+  lignes `ERR` de cloudflared (10 au plus, sans l'adresse). Contournement côté client avant le correctif : attendre
+  quelques minutes, `ipconfig /flushdns`, ou relancer le partage pour un nouveau nom.
+
 - **22/12/2026 — faisabilité encodage matériel navigateur (ChatGPT, sans test demandé au mainteneur).**
   Le `stream_win.c` actuel (blob `0ade06bc0c534b4c259f1f662842331ea4693c15`) encode toujours en VP8 logiciel, mais contient déjà
   les profils 480p/720p/1080p, débit adaptatif et statistiques RTT/FPS. Ne pas les réimplémenter.
