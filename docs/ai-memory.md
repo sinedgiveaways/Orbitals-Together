@@ -138,6 +138,12 @@ sur la branche voulue et lui donner cette consigne :
   Shift+F9 existant donne déjà viewport/scissor et dimensions des attachments (`vk_dump.c`) : comparer
   les mêmes passes 3D des deux vues entre stock et 50 %, pas seulement les allocations ou la capture
   finale. Mesurer le temps GPU hors capture. Aucune nouvelle demande de test au mainteneur.
+  **Fait (22/12, Kiro, branche `feat/stream-counters`)** : une ligne `stream: frames/s:` toutes les 10 s à côté de
+  `stream: link:`. Hôte : captures remises, écrasées avant l'encodeur (`webplay_push_video` voyait `g_vin_ready`
+  encore à 1), encodées, temps conversion + VP8 par image, sautées au socket. Navigateur (rapport 0x12 étendu à
+  25 octets, l'ancien de 13 reste lu) : messages vidéo reçus, ignorés en attente d'image clé, donnés au décodeur,
+  dessinés, file du décodeur au plus haut, durée réelle des fenêtres (les taux en dépendent). Compteurs remis à 0 à
+  chaque navigateur. Lecture : la première étape où le taux baisse désigne le goulot.
 - **Builds de test par le lanceur (22/12, Kiro, branche `feat/test-channel`, choix A du mainteneur)** : workflow
   `publish-test.yml` (lancé sur une branche) qui publie le paquet en release `test-<commit>` du dépôt **privé**
   `orbitals-analysis` (5 gardées), avec le secret `TEST_BUILDS_TOKEN` (jeton fin, Contents lecture/écriture sur

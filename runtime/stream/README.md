@@ -26,7 +26,9 @@ How it flows:
   game's output stream hands its float samples over (`webplay_push_audio`). VP8 from 1.5, 4.5 or 8 Mb/s, then down a quarter when frames are dropped or the round trip grows past
   twice its resting value plus 80 ms (or 400 ms), back up after 5 calm seconds (`adapt_rate`; the socket goes to
   cloudflared on this PC, which buffers, so the round trip is what shows a slow link); a `stream: link:` log line
-  every 10 s; Opus 20 ms frames.
+  every 10 s, and a `stream: frames/s:` line that follows the frames from capture to drawing (captured, overwritten
+  before encoding, encoded and the time it took, dropped, received, waiting for a key frame, decoded, drawn, the
+  decoder's queue), the browser's counts normalised by the time its reports covered; Opus 20 ms frames.
 - Once a second the page sends its clock, last round trip and decoded frames (0x12); the host answers (type 5) with
   the clock, its rate and the size: the page's Stats and F1's numbers (`webplay_stats`).
 - The address is the room's secret: anyone with it can join as player 2 while the stream runs. Stop ends it.
