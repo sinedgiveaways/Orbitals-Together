@@ -10,7 +10,7 @@ Orbitals Together est une recompilation statique d'Orbitals Deluxe Edition (Nint
 du jeu est recompilé pour PC à partir de **votre propre copie du jeu**, et le rendu passe par Vulkan. Il n'y a ni
 émulateur, ni fichier du jeu dans ce dépôt.
 
-- Version actuelle : **0.6.20**
+- Version actuelle : **0.7.0**
 - Jeu pris en charge : **Orbitals Deluxe Edition 1.0.5**
 - Système : Windows 10 ou 11, 64 bits
 
@@ -52,7 +52,7 @@ se font aussi ici.
 ## 2. Télécharger le build
 
 1. Ouvrez la page des versions : **[Releases](https://github.com/sinedgiveaways/Orbitals-Together/releases/latest)**.
-2. Téléchargez le fichier **`orbitals-together-0.6.20-windows-x64.zip`**.
+2. Téléchargez le fichier **`orbitals-together-0.7.0-windows-x64.zip`**.
 3. Décompressez-le, par exemple dans `C:\Users\<vous>\Downloads\`. Le zip crée un dossier
    **`orbitals-together`**, qui sera le dossier du jeu. Évitez `C:\Program Files` : le programme écrit ses fichiers
    dans son propre dossier.
@@ -94,6 +94,21 @@ son, commandes, langue).
 2. Lancez le jeu et choisissez **Partie locale**. Chaque manette est un joueur.
 
 Le jeu se joue à 2 joueurs au maximum.
+
+### Sur deux PC du même réseau (LAN)
+
+Chaque joueur joue sur son propre PC, avec son écran et sa manette. Orbitals Together doit être installé sur les deux
+PC (partie 3), et les deux PC doivent être sur le même réseau local (même box).
+
+1. Sur le premier PC (l'hôte), choisissez **Coop en LAN** sur l'écran de démarrage, puis **Héberger**. Notez
+   l'adresse affichée (par exemple `192.168.1.192`).
+2. Sur le second PC, choisissez **Coop en LAN**, tapez cette adresse sous **Adresse IPv4 de l'hôte**, puis
+   **Rejoindre par IP**.
+3. Quand les deux PC affichent l'écran titre, choisissez **Partie locale** sur chacun.
+
+Si Windows demande si Orbitals Together peut utiliser le réseau, autorisez-le sur les réseaux privés. Le jeu utilise
+le port UDP 7777. Steam Remote Play Together et le jeu en ligne dans un navigateur ne sont pas proposés pendant une
+session LAN.
 
 ## 5. Partie locale avec un ami à distance : Steam Remote Play Together
 
@@ -197,7 +212,7 @@ version, dans le respect de la licence GPL-3.0.
   workflow compile `orbitals-together.exe` (compilation croisée depuis Linux avec llvm-mingw) et fournit le paquet
   complet en artefact. En local, sous Linux : `uv run tools/build/windeps.py`, puis
   `uv run tools/build/build.py --target windows --dist --runtime-only`, `uv run tools/build/dist.py --target windows`
-  et `uv run tools/build/release.py --target windows --version 0.6.20`.
+  et `uv run tools/build/release.py --target windows --version 0.7.0`.
 - **Avant de modifier**, lisez [AGENTS.md](AGENTS.md) et [CONTRIBUTING.md](CONTRIBUTING.md) : pas d'émulation (ni
   interpréteur CPU ni émulation GPU), **aucun fichier du jeu dans git**, licences compatibles GPL-3.0 uniquement,
   comportement de la console par défaut. [DEVELOPMENT.md](DEVELOPMENT.md) décrit l'organisation du code et
@@ -217,6 +232,8 @@ version, dans le respect de la licence GPL-3.0.
 Ce que chaque version a ajouté ou corrigé, de la plus récente à la plus ancienne. Les notes complètes, avec ce qui a
 été testé et les problèmes connus, sont dans [CHANGELOG.md](CHANGELOG.md) (en anglais).
 
+- **0.7.0** (22/12/2026) : **coop en LAN** entre deux PC Windows du même réseau, depuis l'écran de démarrage. Le
+  joueur navigateur a ZL/ZR et un stick caméra sur écran tactile, et ZL/ZR sur plus de manettes.
 - **0.6.20** (16/12/2026) : correction des traînées, écrans rouges et orange et taches sombres qui allaient et venaient
   (chapitres 2, 6, 8, 12), et des 4 fps sur les cartes RTX 50 (30 fps sur une RTX 5070 Ti).
 - **0.6.19** (13/12/2026) : correction des points et lignes blanches sur les surfaces avec les cartes AMD, et des

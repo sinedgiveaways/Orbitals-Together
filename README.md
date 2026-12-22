@@ -10,7 +10,7 @@ Orbitals Together is a static recompilation of Orbitals Deluxe Edition (Nintendo
 code is recompiled for the PC from **your own copy of the game**, and it renders through Vulkan. There is no emulator
 and no game file in this repository.
 
-- Current version: **0.6.20**
+- Current version: **0.7.0**
 - Supported game: **Orbitals Deluxe Edition 1.0.5**
 - System: Windows 10 or 11, 64-bit
 
@@ -51,7 +51,7 @@ make it better (see part 8). Development, test builds and bug reports happen her
 ## 2. Download the build
 
 1. Open the releases page: **[Releases](https://github.com/sinedgiveaways/Orbitals-Together/releases/latest)**.
-2. Download **`orbitals-together-0.6.20-windows-x64.zip`**.
+2. Download **`orbitals-together-0.7.0-windows-x64.zip`**.
 3. Unzip it, for example into `C:\Users\<you>\Downloads\`. The zip creates an **`orbitals-together`** folder, which
    becomes the game folder. Avoid `C:\Program Files`: the program writes its files into its own folder.
 
@@ -92,6 +92,19 @@ sound, controls, language).
 2. Start the game and choose **Local play**. Each controller is one player.
 
 The game is for 2 players at most.
+
+### On two PCs on the same network (LAN)
+
+Each player plays on their own PC, with their own screen and controller. Both PCs need Orbitals Together set up
+(part 3) and must be on the same local network (same router).
+
+1. On the first PC (the host), choose **LAN co-op** on the start screen, then **Host**. Note the address it shows
+   (for example `192.168.1.192`).
+2. On the second PC, choose **LAN co-op**, type that address under **Host IPv4 address**, then **Join by IP**.
+3. When both PCs reach the title screen, choose **Local play** on each one.
+
+If Windows asks whether Orbitals Together may use the network, allow it on private networks. The game uses UDP port
+7777. Steam Remote Play Together and online play in a browser are not offered during a LAN session.
 
 ## 5. Local play with a remote friend: Steam Remote Play Together
 
@@ -190,7 +203,7 @@ own version, under the terms of the GPL-3.0.
   compiles `orbitals-together.exe` (cross-compiled from Linux with llvm-mingw) and gives the full package as an
   artifact. Locally, on Linux: `uv run tools/build/windeps.py`, then
   `uv run tools/build/build.py --target windows --dist --runtime-only`, `uv run tools/build/dist.py --target windows`
-  and `uv run tools/build/release.py --target windows --version 0.6.20`.
+  and `uv run tools/build/release.py --target windows --version 0.7.0`.
 - **Before changing anything**, read [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md): no emulation (no
   CPU interpreter, no GPU emulation), **no game file in git**, GPL-3.0-compatible licenses only, the console's
   behaviour by default. [DEVELOPMENT.md](DEVELOPMENT.md) describes how the code is organized and
@@ -210,6 +223,8 @@ own version, under the terms of the GPL-3.0.
 What each version added or fixed, newest first. The full notes, with what was tested and the known issues, are in
 [CHANGELOG.md](CHANGELOG.md).
 
+- **0.7.0** (22/12/2026): **LAN co-op** between two Windows PCs on the same network, from the start screen. The
+  browser player gets ZL/ZR and a camera stick on touch screens, and ZL/ZR on more gamepads.
 - **0.6.20** (16/12/2026): fix for the streaks, red and orange screens and dark patches that came and went (chapters 2,
   6, 8, 12), and for 4 fps on RTX 50 cards (30 fps on an RTX 5070 Ti).
 - **0.6.19** (13/12/2026): fix for white dots and lines on surfaces with AMD graphics cards, and for huge black

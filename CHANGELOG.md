@@ -5,6 +5,42 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.7.0] - 2026-12-22
+
+**LAN co-op** between two Windows PCs on the same local network: one PC hosts from the start screen, the other joins
+by its address, and each player plays on their own screen. The browser player also gets the controls that were
+missing. The game code and the shaders do not change: no new setup is needed after this update.
+
+### Changes
+
+- **LAN co-op** (start screen > **LAN co-op**): **Host** shows this PC's private IPv4 address; on the other PC, type it
+  and choose **Join by IP**, then **Local play** on both once they reach the title. The session uses UDP port 7777 and
+  only private addresses. During it the controller screen asks for one local player, and neither Steam Remote Play
+  Together nor online play in a browser is offered. The game keeps its own online service setting, so the Deluxe
+  title logo stays.
+- Online play in a browser: the touch controls get **ZL**, **ZR** and a **right stick** for the camera. **ZL/ZR** now
+  also work on gamepads the browser does not map as standard (their triggers come as axes: Firefox, some DirectInput
+  pads), whose right stick no longer turns the camera on its own. The page and the README name the keyboard's ZL/ZR
+  (1 and 3). RecompLauncher report 216824.
+- Diagnostics for the GPU hang at a death in split screen on AMD (#25): `indw:` lines name the programs that wrote an
+  absurd indirect draw's arguments, and the depth bounds, stencil and culling of each pass are in frame dumps
+  (`ORBITALS_DEPTH_BOUNDS`). They change nothing unless they are turned on.
+- The release notes and the README no longer describe a Linux build: only Windows builds are published.
+
+### Tested
+
+- Windows, two PCs on the same network (owner, 22/12/2026), the CI build of this code (`0.6.20-48-g83eec2a`): three
+  LAN sessions, both PCs on their own screen, the Deluxe add-on and its title logo on both, no error in the logs. Online
+  play in a browser still works outside a LAN session.
+- Online play in a browser (owner, 19/12/2026): touch ZL/ZR and the right stick, and a non-standard gamepad's ZL/ZR.
+- The Windows build passes in CI.
+
+### Known issues
+
+- The GPU hang at a death in split screen on some AMD cards (#25) is not fixed yet: a particle instance count gets a
+  float written into it; the investigation goes on.
+- LAN co-op is for two PCs on the same local network only, not over the internet.
+
 ## [0.6.20] - 2026-12-16
 
 Fixes for the **streaks, red and orange screens and dark patches** that came and went in chapters 2, 6, 8 and 12 (they
