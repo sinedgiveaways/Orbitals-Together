@@ -358,28 +358,6 @@ msgctxt "UI_MENU_GAME_LANG_AUTO"
 msgid "Automatic"
 msgstr "Automático"
 
-msgctxt "UI_MENU_OPERATION_MODE"
-msgid "Console mode"
-msgstr "Modo de consola"
-
-msgctxt "UI_MENU_OPERATION_MODE_DESC"
-msgid ""
-"Whether the game thinks it runs docked or handheld. Docked, it draws the scene smaller and "
-"enlarges it with its own scaler; handheld, at the full internal resolution with smaller shadows: "
-"sharper, but more work for the graphics card."
-msgstr ""
-"Si el juego cree que va en el televisor o en modo portátil. En el televisor pinta la escena más "
-"pequeña y la amplía con su propio escalado; en portátil, a la resolución interna entera y con "
-"sombras más pequeñas: más nítido, pero más trabajo para la tarjeta gráfica."
-
-msgctxt "UI_MENU_MODE_DOCKED"
-msgid "Docked"
-msgstr "Televisor"
-
-msgctxt "UI_MENU_MODE_HANDHELD"
-msgid "Handheld"
-msgstr "Portátil"
-
 msgctxt "UI_MENU_LAN"
 msgid "LAN play"
 msgstr "Juego en LAN"

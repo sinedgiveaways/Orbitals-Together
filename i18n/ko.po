@@ -348,27 +348,6 @@ msgctxt "UI_MENU_GAME_LANG_AUTO"
 msgid "Automatic"
 msgstr "자동"
 
-msgctxt "UI_MENU_OPERATION_MODE"
-msgid "Console mode"
-msgstr "콘솔 모드"
-
-msgctxt "UI_MENU_OPERATION_MODE_DESC"
-msgid ""
-"Whether the game thinks it runs docked or handheld. Docked, it draws the scene smaller and "
-"enlarges it with its own scaler; handheld, at the full internal resolution with smaller shadows: "
-"sharper, but more work for the graphics card."
-msgstr ""
-"게임이 독 모드 또는 휴대 모드로 동작한다고 인식하게 합니다. 독 모드에서는 장면을 작게 그린 뒤 자체 스케일러로 확대하며, 휴대 모드에서는 내부 해상도 그대로 그리되 "
-"그림자가 작아집니다. 더 선명하지만 그래픽 카드 부담이 커집니다."
-
-msgctxt "UI_MENU_MODE_DOCKED"
-msgid "Docked"
-msgstr "독 모드"
-
-msgctxt "UI_MENU_MODE_HANDHELD"
-msgid "Handheld"
-msgstr "휴대 모드"
-
 msgctxt "UI_MENU_LAN"
 msgid "LAN play"
 msgstr "LAN 플레이"

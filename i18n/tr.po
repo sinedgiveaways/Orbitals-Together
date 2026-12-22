@@ -356,28 +356,6 @@ msgctxt "UI_MENU_GAME_LANG_AUTO"
 msgid "Automatic"
 msgstr "Otomatik"
 
-msgctxt "UI_MENU_OPERATION_MODE"
-msgid "Console mode"
-msgstr "Konsol modu"
-
-msgctxt "UI_MENU_OPERATION_MODE_DESC"
-msgid ""
-"Whether the game thinks it runs docked or handheld. Docked, it draws the scene smaller and "
-"enlarges it with its own scaler; handheld, at the full internal resolution with smaller shadows: "
-"sharper, but more work for the graphics card."
-msgstr ""
-"Oyunun dock'ta mı yoksa taşınabilir modda mı çalıştığını sanacağı. Dock'ta sahneyi daha küçük "
-"çizer ve kendi ölçekleyicisiyle büyütür; taşınabilirde tam iç çözünürlükte ve daha küçük "
-"gölgelerle çizer: daha keskin, ama ekran kartı için daha fazla iş."
-
-msgctxt "UI_MENU_MODE_DOCKED"
-msgid "Docked"
-msgstr "Dock'ta"
-
-msgctxt "UI_MENU_MODE_HANDHELD"
-msgid "Handheld"
-msgstr "Taşınabilir"
-
 msgctxt "UI_MENU_LAN"
 msgid "LAN play"
 msgstr "LAN oyunu"

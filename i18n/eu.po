@@ -358,28 +358,6 @@ msgctxt "UI_MENU_GAME_LANG_AUTO"
 msgid "Automatic"
 msgstr "Automatikoa"
 
-msgctxt "UI_MENU_OPERATION_MODE"
-msgid "Console mode"
-msgstr "Kontsola-modua"
-
-msgctxt "UI_MENU_OPERATION_MODE_DESC"
-msgid ""
-"Whether the game thinks it runs docked or handheld. Docked, it draws the scene smaller and "
-"enlarges it with its own scaler; handheld, at the full internal resolution with smaller shadows: "
-"sharper, but more work for the graphics card."
-msgstr ""
-"Jokoak dockean ala eskuko moduan dabilela uste duen. Dockean, eszena txikiagoa marrazten du eta "
-"bere eskalatzailearekin handitzen du; eskuko moduan, barne-bereizmen osoan eta itzal "
-"txikiagoekin: zorrotzagoa, baina lan gehiago txartel grafikoarentzat."
-
-msgctxt "UI_MENU_MODE_DOCKED"
-msgid "Docked"
-msgstr "Dockean"
-
-msgctxt "UI_MENU_MODE_HANDHELD"
-msgid "Handheld"
-msgstr "Eskuko modua"
-
 msgctxt "UI_MENU_LAN"
 msgid "LAN play"
 msgstr "LAN jokoa"

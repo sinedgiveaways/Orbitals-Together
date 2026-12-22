@@ -8,7 +8,7 @@
 //   ORBITALS_LANG=<Switch language code>   the game's language as given ("ja", "en-GB", "zh-Hant", ...)
 //   ORBITALS_LOCALE=<BCP 47 tag>           else the language for this locale ("pt-BR"), else the Windows user locale;
 //                                      a language the game does not ship becomes en-US
-//   ORBITALS_OPERATION_MODE=docked|handheld   operation and performance mode reported to the game (default docked)
+//   ORBITALS_OPERATION_MODE                    ignored since 0.7.1: the game is told it is docked
 //   ORBITALS_ASSUME_FOCUS=1                GetCurrentFocusState always reports in focus, whatever the window says; the
 //                                      window opens without taking focus (gfx_window_sdl.c), for scripted runs
 //   ORBITALS_SHARED_FONTS=<dir>            nn::pl shared fonts (tools/extract_fonts.py output), default
@@ -40,20 +40,19 @@ static void need(int ok, const char *what) {
 static const char *caller(Cpu *c, char *buf, int n) { return ldr_describe(c->x[30] - 4, buf, n); }
 
 // ==== nn::oe (services.c)
-// ORBITALS_OPERATION_MODE, read once: 1 handheld (OperationMode 0, PerformanceMode Normal 0), 0 docked (1, Boost 1).
+// Docked (OperationMode 1, PerformanceMode Boost 1), always. Handheld (0, Normal 0) was a setting until 0.7.1; with it
+// the game asked for its controllers over and over and never took the one handheld player (owner's test, 22/12/2026,
+// diagnostic 20261222-180905), and the owner removed it: no use on a PC. An orbitals.ini that still says
+// operation_mode = handheld gets docked, with a log line. The handheld paths of ov_input.c stay for the probes.
 int ov_handheld(void) {
-    static volatile int32_t v = -1;
-    int32_t h = v;
-    if (h < 0) {
-        const char *e = cfg_value("ORBITALS_OPERATION_MODE");
-        if (!strcmp(e, "docked")) h = 0;
-        else if (!strcmp(e, "handheld")) h = 1;
-        else rt_fatal("ORBITALS_OPERATION_MODE must be docked or handheld, not '%s'", e);
-        if (plat_cas32(&v, h, -1) == -1)
-            rt_log("oe: operation mode reported to the game: %s", h ? "handheld (performance normal)"
-                                                                  : "docked (performance boost)");
+    static volatile int32_t logged;
+    if (plat_cas32(&logged, 1, 0) == 0) {
+        const char *e = cfg_get("ORBITALS_OPERATION_MODE");
+        if (e && *e && strcmp(e, "docked"))
+            rt_log("oe: operation mode %s is no longer offered; reported to the game: docked (performance boost)", e);
+        else rt_log("oe: operation mode reported to the game: docked (performance boost)");
     }
-    return (int)h;
+    return 0;
 }
 
 // The Switch language for a BCP 47 tag; en-US for a language the game does not ship.

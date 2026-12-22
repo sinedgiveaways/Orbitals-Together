@@ -102,7 +102,7 @@ static const CfgMeta metas[] = {
     {"DEVICE_PROFILE", "auto", "auto|desktop|deck", RESTART},
     // Game
     {"LANG", "", "ja|en-US|fr|de|it|es|zh-CN|ko|nl|pt|ru|zh-TW|en-GB|fr-CA|es-419|zh-Hans|zh-Hant|pt-BR|pl|th|ca|gl|eu", RESTART},
-    {"OPERATION_MODE", "docked", "docked|handheld", RESTART},
+    {"OPERATION_MODE", "docked", "docked|handheld", RESTART},   // no menu row: handheld is ignored (sdk/ov/ov_system.c)
     // Remote Play Together (steam/steam_rpt.c reads both with cfg_get): unset is off; auto, or any App ID number
     {"STEAM_APPID", "", NULL, RESTART}, {"STEAM_INVITE", "ask", "ask|auto|always|off", LIVE},
     {"STEAM_APPIDS", "", NULL, LIVE},   // the App IDs typed in the menu, comma-separated; the App ID row lists them

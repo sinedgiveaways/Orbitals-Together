@@ -8,7 +8,7 @@
 #include "gfx.h"
 
 // ---- ov_system.c
-int ov_handheld(void);                     // ORBITALS_OPERATION_MODE=handheld (default docked); fatal on another value
+int ov_handheld(void);                     // 0: the game is always told it is docked (handheld removed in 0.7.1)
 const char *ov_language(void);             // the game's language, a Switch language code ("en-US", "zh-Hans", ...)
 // A language the game does not ship whose texts are rebuilt over ov_language() ("ca", "gl", "eu"), else NULL:
 // ORBITALS_LANG names it, or unset, the locale's language is one
