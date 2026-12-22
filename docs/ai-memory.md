@@ -174,6 +174,12 @@ sur la branche voulue et lui donner cette consigne :
   pas, rien n'est posé, pour ne pas masquer ses réglages.
   **Fusionné (22/12, PR #172, demandé par le mainteneur).** `exefs.7z` (asset 921912870 de `analysis-data`) est
   **gardé** sur la release privée pour les prochaines analyses (décision du mainteneur) : ne pas le supprimer.
+  **Vieux PC à la demande du mainteneur (22/12, i7-4790K + RTX 2060 SUPER, `test-2be0ba0`, diagnostic
+  `20261222-173010` + `capturesvieux.7z`)** : à 50 % le dump donne bien `vp 480x540` par vue. Jeu normal, déjà à
+  30 fps (pacing ~75 %) : GPU 7,6–8,4 ms en stock, 6,0–6,7 ms à 50 % (~20 % de moins). Passage lourd dans les deux
+  parties (7–8 fps, intervalles ~130 ms, attentes de fence 13–27 %) : GPU ~34–36 ms en stock comme à 50 % (25–34 ms) ;
+  la résolution ne l'allège pas, le coût de ce passage ne dépend pas des pixels. Pas de travail de perf lancé sur ce
+  PC (règle no-4790k-tests).
 
   **Vérification indépendante du code intégré ea08336 (22/12, ChatGPT)** : Kiro a repris la CVar secondaire
   et la déduplication sur `feat/render-scale`; build de test CI [51097615831](https://github.com/sinedgiveaways/Orbitals-Together/actions/runs/51097615831) réussi.
