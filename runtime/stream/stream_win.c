@@ -51,7 +51,10 @@ static const StreamProfile *profile(void) {
         if (!strcmp(v, k_profiles[i].name)) return &k_profiles[i];
     return &k_profiles[1];
 }
-#define VIDEO_MIN_NS 30000000ull  // 30 frames a second at most: the game's own rate
+// 30 frames a second at most, the game's own rate, kept as a cadence: the next capture is due VIDEO_PERIOD_NS after the
+// last one's due time, and a frame up to a quarter period early passes. The rule before 0.7.1, 30 ms since the last
+// capture, refused a frame presented soon after a late one: 22.4 captures a second for 24.7 frames (22/12/2026).
+#define VIDEO_PERIOD_NS 33333333ull
 #define OPUS_FRAME 960            // 20 ms at 48 kHz
 #define AUDIO_RING (48000 * 2)    // one second of stereo samples
 
@@ -96,7 +99,7 @@ static PlatMutex g_in_lock = PLAT_MUTEX_INIT;
 static uint8_t *g_vin, *g_vwork;
 static size_t g_vcap;
 static int g_vin_ready, g_vin_w, g_vin_h, g_vin_stride, g_vin_rgba;
-static uint64_t g_last_vid_ns;
+static uint64_t g_vid_due_ns;   // when the next capture is due (webplay_push_video, the present thread)
 static float g_aring[AUDIO_RING];
 static uint64_t g_awr, g_ard;
 
@@ -711,8 +714,9 @@ int webplay_stats(int *rtt_ms, int *fps, int *kbps) {
 void webplay_push_video(const uint8_t *px, int w, int h, int stride, int rgba) {
     if (!g_running || !C.active || !px || w <= 0 || h <= 0) return;
     uint64_t now = plat_now_ns();
-    if (now - g_last_vid_ns < VIDEO_MIN_NS) return;
-    g_last_vid_ns = now;
+    if (now + VIDEO_PERIOD_NS / 4 < g_vid_due_ns) return;
+    g_vid_due_ns += VIDEO_PERIOD_NS;
+    if (g_vid_due_ns + VIDEO_PERIOD_NS < now) g_vid_due_ns = now;   // behind (a slower game, a pause): no burst after it
     size_t need = (size_t)stride * h;
     plat_mutex_lock(&g_in_lock);
     if (g_vcap < need) {
