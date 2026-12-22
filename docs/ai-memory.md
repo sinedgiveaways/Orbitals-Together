@@ -346,6 +346,9 @@ sur la branche voulue et lui donner cette consigne :
   l'enregistrement, avertissement DNS), #187 (Copier le lien), #181 (mode portable retiré), #186 (étiquette du log),
   #182 (section README). Code du jeu et shaders identiques à v0.7.1 : pas de nouveau setup. Problèmes connus ajoutés :
   chapitre 6 lent sur PC rapide, plantage GPU intermittent au démarrage sur RTX 4080.
+  **Publiée (22/12)** : PR #188, tag `v0.7.2` sur `2ad78bb`, run publish 51176249742 réussi, notes posées avec
+  `tools/build/notes.py`, release « latest ». Prochain chantier choisi : H.264 matériel (point 5), après la 0.7.2 ;
+  le point 4 (jeu par Internet sans Cloudflare : UPnP, hole punching, IPv6 ou réseau virtuel) est remis à plus tard.
 
 - **22/12/2026 — deux nouvelles pistes CPU, tests indépendants hors jeu (ChatGPT).** Ne pas refaire les
   mesures WB_SIMD/WB_BITS/COMP_PRIO/OQ_BATCH du 15/12, ni l'import sélectif écarté sur `test/ch6-wb-pool-trace`
