@@ -990,6 +990,14 @@ diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
   libre au lancement (1 Go chacun), et `generate()` relance gen.py avec moitié moins de workers tant qu'une erreur de
   mémoire revient (jusqu'à 1). Contournement immédiat : fermer les autres programmes, ou agrandir le fichier
   d'échange de Windows (gestion automatique).
+  **Suite (23/12)** : second essai en 0.7.4, les autres programmes fermés : setup réussi (32 workers de generate,
+  99 s ; compile 582 s ; 23 394 / 23 432 shaders ; 31 min en tout). C'était donc la mémoire prise par les programmes
+  ouverts. Le correctif reste utile pour les joueurs qui ne ferment rien.
+- **AMD RX 7900 XT (RDNA 3), pilote AMD 26.10.1 (LLPC), Ryzen 9 5950X, 0.7.4, `mirror` (23/12, ami du mainteneur,
+  diagnostic `hf5824h.zip`)** : deux manettes en local (écran partagé), 12 709 images (~7 min), une mort, **pas de
+  blocage**, sortie normale, ~30 fps. Le blocage #25 n'a été vu que sur RX 6650 XT (RDNA 2, `memory = import`, Samro) :
+  pas reproduit sur RDNA 3 en `mirror` avec une seule mort. Une mort ne suffit pas à l'écarter (le blocage de Samro
+  revenait à chaque mort en écran partagé).
 - **Tunnel de secours pour le partage navigateur : écarté (23/12, mainteneur)**. Pendant la 2e panne des quick tunnels
   Cloudflare, Kiro a testé sans compte : localhost.run (page directe, WebSocket OK, adresse qui tourne, débit partagé),
   srv.us (page directe, WebSocket OK, clé SSH, adresse fixe par clé), Serveo et Pinggy (page d'avertissement avant la
