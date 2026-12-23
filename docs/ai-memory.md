@@ -8203,3 +8203,10 @@ index 3bf5ddd..bca25c2 100644
 ```
 
 </details>
+
+## 23/12/2026 — Relecture Kiro des builds FSR 3.1 et prompts natifs (Kiro)
+
+- Kiro a lu les deux entrées de teupu (FSR 3.1 base `5d77a1d`, prompts natifs base `0ee67fb`). Kiro n'a ni Windows, ni GPU, ni le jeu : **il ne peut pas faire le test en jeu demandé pour les prompts**. Le premier essai réel revient à Sined (ou à teupu si elle obtient le jeu).
+- FSR 3.1 : un seul essai Sined, `Test-FSR31.cmd`, puis chercher `temporal: FSR3.1 view 0` et `view 1` dans `logs/orbitals.log`. Pas de Prepare.
+- Prompts : nouvel ID jeu `4356f5935fd25ee0`, donc **Prepare obligatoire** sur une copie de l'installation 0.7.3 ; chercher `native prompts: ... icon replaced`, vérifier manette Xbox, PlayStation, Switch et un remappage.
+- Les deux patchs visent des bases antérieures à `main` (0.7.4 + #201). Si le test passe, Kiro les rebase sur `main` (`git apply --check`), build CI de test, relecture (licence MIT du SDK AMD jointe, gardes opt-in, rien de Liftoff copié, aucune donnée du jeu).
