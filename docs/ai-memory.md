@@ -990,6 +990,7 @@ diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
   Together et la coop LAN par Internet. Ne pas reprendre sans demande.
 - **0.7.4 préparée (23/12, Kiro, demandé par le mainteneur)** : #195 (appairage Internet dans le launcher), #196 (détail
   de la mise à jour), #197 (sauvegardes par profil). Le 60 images/s (`test/stream-60fps`) n'y est pas : il attend Cloudflare.
+  **Publiée (23/12)** : tag `v0.7.4`, run publish 51376116952, notes posées avec `tools/build/notes.py`, release « latest ».
 - **Décisions du mainteneur (23/12)** : pas de résolution 3D automatique, pas de relais TURN pour la coop par Internet,
   et le plantage au démarrage sur RTX 4080 est oublié (plus revu). Ne pas les reprendre sans demande.
 - **Sauvegardes dans le launcher (23/12, Kiro, branche `feat/save-backups`, demandé par le mainteneur)** : page Profils,
