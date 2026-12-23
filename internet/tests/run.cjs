@@ -1,0 +1,10 @@
+'use strict';
+const {spawn}=require('node:child_process'),path=require('node:path'),assert=require('node:assert/strict');
+const script=path.resolve(__dirname,'../game-peer.cjs'),game=path.resolve(__dirname,'guest-runtime'),env={...process.env,ORBITALS_P2P_TEST_LOCAL:'1'};
+const h=spawn(process.execPath,[script,'host',game],{env,stdio:['pipe','pipe','pipe']}),g=spawn(process.execPath,[script,'guest',game],{env,stdio:['pipe','pipe','pipe']});
+let ho='',go='',he='',ge='',sentOffer=false,sentAnswer=false;
+const timeout=setTimeout(()=>{console.error('timeout',ho,go,he,ge);h.kill();g.kill();process.exit(1);},30000);
+h.stdout.on('data',d=>{ho+=d;const m=ho.match(/INVITATION:\s*\n([A-Za-z0-9_-]+)\r?\n/);if(m&&!sentOffer&&go.includes('Paste host invitation:')){sentOffer=true;g.stdin.write(m[1]+'\n');}});
+g.stdout.on('data',d=>{go+=d;const x=ho.match(/INVITATION:\s*\n([A-Za-z0-9_-]+)\r?\n/);if(x&&!sentOffer&&go.includes('Paste host invitation:')){sentOffer=true;g.stdin.write(x[1]+'\n');}const m=go.match(/RESPONSE:\s*\n([A-Za-z0-9_-]+)\r?\n/);if(m&&!sentAnswer){sentAnswer=true;h.stdin.write(m[1]+'\n');}});
+h.stderr.on('data',d=>he+=d);g.stderr.on('data',d=>ge+=d);
+Promise.all([h,g].map(p=>new Promise(r=>p.on('exit',r)))).then(codes=>{clearTimeout(timeout);console.log(ho.replace(/INVITATION:\s*\n[A-Za-z0-9_-]+/,'INVITATION: [redacted]'),go.replace(/RESPONSE:\s*\n[A-Za-z0-9_-]+/,'RESPONSE: [redacted]'),he,ge);assert.deepEqual(codes,[0,0]);assert(ho.includes('GUEST_RUNTIME_PASS host'));assert(go.includes('GUEST_RUNTIME_PASS guest'));console.log('Integrated loopback pass');}).catch(e=>{console.error(e);process.exit(1);});

@@ -317,3 +317,5 @@ are also on [sinedgiveaways/pmocer-latibro](https://github.com/sinedgiveaways/pm
 
 Orbitals belongs to its rights holders. This project is not affiliated with or endorsed by them, nor by Nintendo,
 Valve or NVIDIA. No game data is distributed: you must own the game.
+
+`internet/`: experimental Internet LAN helper and integration tests.

@@ -62,6 +62,7 @@ void app_icon_set(SDL_Window *w);   // build/obj/rt/app_icon.c, drawn by tools/b
 enum Page { PAGE_MAIN, PAGE_SETTINGS, PAGE_FILES, PAGE_PLAYERS, PAGE_LAN };
 #ifdef _WIN32
 static void lan_scan(bool on);   // the LAN page's search, below
+extern "C" int launcher_internet_start(int host);
 #endif
 
 static struct {
@@ -578,6 +579,23 @@ static void page_lan(float w, float h) {
     if (L.lan_error != UI_TEXT_COUNT) ImGui::TextColored(col4(LOOK_BAD), "%s", menu_text(L.lan_error));
     if (L.lan_refused[0]) ImGui::TextColored(col4(LOOK_BAD), "%s", L.lan_refused);
 
+    ImGui::Spacing();
+    ImGui::SeparatorText(menu_text(UI_LAUNCH_INTERNET));
+    ImGui::TextWrapped("%s", menu_text(UI_LAUNCH_INTERNET_HELP));
+    if (ImGui::Button(menu_text(UI_LAUNCH_INTERNET_HOST), ImVec2(0, item_height()))) {
+        if (launcher_internet_start(1))
+            L.result = LAUNCHER_QUIT;
+        else
+            L.lan_error = UI_LAUNCH_LAN_START_FAILED;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(menu_text(UI_LAUNCH_INTERNET_JOIN), ImVec2(0, item_height()))) {
+        if (launcher_internet_start(0))
+            L.result = LAUNCHER_QUIT;
+        else
+            L.lan_error = UI_LAUNCH_LAN_START_FAILED;
+    }
+
     // the hosts the search found: Join on one sets its address and joins (Join by IP stays above, for a network where
     // the search gets no answer)
     ImGui::Spacing();
@@ -608,7 +626,7 @@ static void page_lan(float w, float h) {
     }
     bool back = panel_back_row() || (!ImGui::GetIO().WantTextInput && back_pressed());
     ImGui::End();
-    if (back || L.page != PAGE_LAN || L.result == LAUNCHER_PLAY) lan_scan(false);
+    if (back || L.page != PAGE_LAN || L.result >= 0) lan_scan(false);
     if (back) go_main();
 }
 #endif

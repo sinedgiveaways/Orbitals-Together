@@ -2325,3 +2325,21 @@ msgstr ""
 msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
 msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
 msgstr ""
+
+msgctxt "UI_LAUNCH_INTERNET"
+msgid "LAN Internet (experimental P2P)"
+msgstr ""
+
+msgctxt "UI_LAUNCH_INTERNET_HELP"
+msgid ""
+"Each player runs their own game. Exchange the private invitation and response in the pairing "
+"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
+msgstr ""
+
+msgctxt "UI_LAUNCH_INTERNET_HOST"
+msgid "Internet: Host"
+msgstr ""
+
+msgctxt "UI_LAUNCH_INTERNET_JOIN"
+msgid "Internet: Join"
+msgstr ""

@@ -17,3 +17,5 @@ Replacements of `nn::*` functions by name: system, input, audio, video, graphics
 | `ov_lansession.c`, `ov_lansession.h` | Windows Host and Join by IP. Selects a private IPv4 interface and generates the two session-only Unreal settings files served by RomFS. The launcher passes the role or peer address in `ORBITALS_LAN_SESSION`. |
 | `ov_socket.c` | `nn::socket` as main's network-down stub by default; with `ORBITALS_LAN=1`, over the host's sockets (datagrams, poll, eventfd), with the console's FreeBSD sockaddr, options and flags: the base of LAN play. Bind and SendTo take local network addresses only (private, link-local, multicast, broadcast), so LAN play cannot reach the internet. LAN tested on Linux only; on Windows it compiles, with ICMP resets off on datagram sockets and no eventfd (only gRPC, online, calls it) |
 | `ov_time2.c` | MKW's own: the `nn::time` that totk-pc-recomp does not replace (exact network clock, host time zone, instant clock correction) |
+
+`ov_internet_frame.h`: private loopback framing for the experimental Internet LAN sidecar.
