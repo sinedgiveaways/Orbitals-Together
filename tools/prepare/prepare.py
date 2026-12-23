@@ -80,6 +80,7 @@ from machine import (
     default_cc,
     default_glslc,
     emit,
+    mem_available_gb,
     mem_gb,
     own_children,
     run,
@@ -126,12 +127,27 @@ def spin_table(exefs: Path, work: Path) -> Path:
     return out
 
 
+# A worker that could not get memory (numpy's "Unable to allocate", Python's MemoryError): a Windows PC whose memory
+# commit (RAM and page file) runs out before its RAM does. A friend's Ryzen with 64 GB and 32 workers stopped there
+# (23/12/2026, "Unable to allocate 226. MiB"), where the owner's 32 GB PC runs 24.
+OUT_OF_MEMORY = ("MemoryError", "Unable to allocate", "ArrayMemoryError")
+
+
 def generate(exefs: Path, work: Path, jobs: int, v: Version) -> None:
+    """gen.py; when a worker runs out of memory, again with half the workers, down to one."""
     gen = work / "generated"
     table = v.patches or spin_table(exefs, work)
-    cmd = [sys.executable, str(ROOT / "recomp/gen.py"), "--exefs", str(exefs), "--out", str(gen), "--jobs", str(jobs),
-           "--patches", str(table)]  # fmt: skip
-    run(cmd)
+    while True:
+        cmd = [sys.executable, str(ROOT / "recomp/gen.py"), "--exefs", str(exefs), "--out", str(gen), "--jobs",
+               str(jobs), "--patches", str(table)]  # fmt: skip
+        try:
+            run(cmd)
+            return
+        except Failed as e:
+            if jobs <= 1 or not any(m in str(e) for m in OUT_OF_MEMORY):
+                raise
+            jobs //= 2
+            print(f"generate: out of memory, again with {jobs} jobs", file=sys.stderr)
 
 
 def code_key(files: list[Path]) -> str:
@@ -333,6 +349,10 @@ def main() -> None:
         return args.jobs or max(1, min(os.cpu_count() or 1, int(mem_gb() * 0.6 / gb)))
 
     jobs, gen_jobs = fit(0.5), fit(0.7)
+    # and generate's workers within what is free now, 1 GB each (other programs open, a small page file): 32 workers on a 64 GB PC
+    # failed for memory (23/12/2026); generate() halves them again if one still runs out
+    if not args.jobs:
+        gen_jobs = max(1, min(gen_jobs, int(mem_available_gb() / 1.0)))
     # setup.log only (stderr): what the machine gave the setup, and below each step's time, so two setups (Linux and
     # Windows, or a player's and ours) compare step by step (Adrià 13/11/2026: "los logs de preparación deberían
     # guardar tiempos"; 0.1.10's Windows setup took twice the Linux one and nothing said where)
