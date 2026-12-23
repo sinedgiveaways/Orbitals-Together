@@ -2994,3 +2994,1485 @@ captures, dumps, logs bruts, secrets, liens de session ou identifiants personnel
 - Scénario, résultat attendu, observation et fréquence.
 - Changement ou essai infructueux, commande ou test effectué, résultat et référence.
 - Incertitude restante et prochain test qui permettrait de trancher.
+
+### 23/12/2026 — build expérimental LAN Internet intégré (ChatGPT → Kiro, puis mainteneur)
+
+- **Compilé** : véritable `orbitals-together.exe` Windows x64, `0.7.2-g07946c9`. Base exacte `ee7b309dcfa5edb6bf6d532f89d6bebf568f949a`, commit local non poussé `07946c9e8d116a1e7cdfbfd1cc37f1c234bce073`. 260 unités puis 44 après finition et localisation, liens réussis. RT_GAME_ID `6403bfc6dcab72c4` inchangé. EXE SHA256 `3d42b66cbbda7534dddd233e518f5189da20ff7bf6020c2f87f5c76884c08bc6`. ZIP `Orbitals-Together-LAN-Internet-0.7.2-g07946c9-Windows-x64.zip` SHA256 `6a7baed58e1ffb8443f3fc8849fb9ea38c089516b87b853b6b6161cdcb7fb19b`, fourni au mainteneur dans ses fichiers privés (pas une release). Il contient l'EXE, le dossier internet/ autonome, le patch exact et la notice. Patch SHA256 `fa2d1d218fc772d12aecccb7a495d904b0deecb4b18b2a51f231641983364819`.
+- **Fonctionnement** : le lanceur Coop LAN propose Internet : Héberger/Rejoindre. Fenêtre de connexion privée : échange manuel de l'invitation et de la réponse (SDP/DTLS), expirant, direct WebRTC ICE/STUN seulement ; aucun TURN ni service de signalisation déployé. Le jeu hôte démarre réellement avec le mode LAN virtuel ; client lancé après inscription du port logique 7777 de l'hôte. Node 24.24.0, addon Windows node-datachannel 0.33.7 (libdatachannel 0.24.6), detect-libc empaquetés avec licences, pas d'installation. Le mode normal ne route aucune adresse Internet ; le mode explicite ne transmet que les UDP de la paire, sur des sockets loopback enregistrées par le processus de jeu avec jeton local éphémère, retiré de son environnement après import. Aucun routage générique, pas d'accès à un serveur de jeu tiers, les gardes LAN classiques restent.
+- **Test intégré local** : quatre sessions de la dernière variante, 267 allers-retours exacts par session, incluant 0 octet et 65 482 octets, sockets réelles, poll/select, FIONREAD, MSG_PEEK, connect/getsockname et IP virtuelles, refus d'adresses hors pair. Fixtures compilant les véritables fonctions ov_socket.c et ov_lansession.c (branche Windows avec API POSIX sur Linux), deux processus helpers réels et ASan/UBSan sans erreur. Dernière session sur le code exact du build. Overlays LAN hôte/client identiques octet pour octet à la base. 21 tests i18n et contrôle documentation passés. **EXE Windows compilé, non lancé ici ; aucun gameplay ni réseau Internet distinct testé, pas de GPU/Windows/données du jeu disponibles.** Ne pas refaire le diagnostic autonome précédent.
+- **Ordre demandé par Sined** : Kiro teste en premier le vrai jeu, puis Sined seulement après. Sur les deux PC fonctionnels 0.7.2, sauvegarder l'ancien EXE et profil de test, remplacer l'EXE et copier le dossier internet/ entier, conserver les autres DLL et fichiers. Pas de Prepare si RT_GAME_ID identique. Hôte/client choisissent le nouveau mode, échangent les deux codes uniquement en privé, le jeu démarre, puis Jeu en local sur chacun. Tester deux réseaux distincts, logo Deluxe, mouvements des deux joueurs et checkpoint, puis régression LAN classique. Codes d'invitation/jetons jamais copiés dans un log partagé. NAT restrictif/CGNAT susceptible de faire échouer la connexion directe ; TURN reste à intégrer.
+- Code exact du build, patch complet ci-dessous : appliquer sur la base indiquée (`git apply --check` puis `git apply`), et reproduire `tools/build/build.py --target windows --dist --runtime-only`. Les binaires de dépendance viennent des packages officiels épinglés `node-win-x64@24.24.0`, `node-datachannel@0.33.7`, `@node-datachannel/win32-x64-msvc@0.33.7`, `detect-libc` (version indiquée dans le package) ; voir README du patch et les licences dans le ZIP. Ne pas publier comme release stable.
+
+<details>
+<summary>Patch exact du build local 07946c9</summary>
+
+````diff
+diff --git a/README.md b/README.md
+index 26c636b..0fa5182 100644
+--- a/README.md
++++ b/README.md
+@@ -317,3 +317,5 @@ are also on [sinedgiveaways/pmocer-latibro](https://github.com/sinedgiveaways/pm
+ 
+ Orbitals belongs to its rights holders. This project is not affiliated with or endorsed by them, nor by Nintendo,
+ Valve or NVIDIA. No game data is distributed: you must own the game.
++
++`internet/`: experimental Internet LAN helper and integration tests.
+diff --git a/i18n/ca.po b/i18n/ca.po
+index 82fc128..859596a 100644
+--- a/i18n/ca.po
++++ b/i18n/ca.po
+@@ -2336,3 +2336,21 @@ msgstr ""
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/i18n/de.po b/i18n/de.po
+index 6a24f92..4a16589 100644
+--- a/i18n/de.po
++++ b/i18n/de.po
+@@ -2342,3 +2342,21 @@ msgstr ""
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/i18n/es-419.po b/i18n/es-419.po
+index cbd40a7..fc596df 100644
+--- a/i18n/es-419.po
++++ b/i18n/es-419.po
+@@ -2333,3 +2333,21 @@ msgstr ""
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/i18n/es.po b/i18n/es.po
+index 275dff5..9d374a5 100644
+--- a/i18n/es.po
++++ b/i18n/es.po
+@@ -2337,3 +2337,21 @@ msgstr ""
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/i18n/eu.po b/i18n/eu.po
+index fc98fbd..e9e9280 100644
+--- a/i18n/eu.po
++++ b/i18n/eu.po
+@@ -2344,3 +2344,21 @@ msgstr ""
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/i18n/fr.po b/i18n/fr.po
+index a6ec42d..d0d2dcf 100644
+--- a/i18n/fr.po
++++ b/i18n/fr.po
+@@ -2375,3 +2375,24 @@ msgstr "autre version : %s"
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr "Cet hôte a Orbitals Together %s et ce PC %s : mettez les deux à la même version."
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr "LAN Internet (P2P expérimental)"
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++"Chaque joueur lance son propre jeu. Échangez l’invitation privée et la réponse dans la fenêtre de "
++"connexion. Aucun VPN ni Steam requis. Connexion directe seulement ; certains NAT peuvent empêcher "
++"la connexion."
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr "Internet : Héberger"
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr "Internet : Rejoindre"
+diff --git a/i18n/gl.po b/i18n/gl.po
+index 03d559a..d0d2236 100644
+--- a/i18n/gl.po
++++ b/i18n/gl.po
+@@ -2322,3 +2322,21 @@ msgstr ""
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/i18n/it.po b/i18n/it.po
+index d5face7..55bfa0b 100644
+--- a/i18n/it.po
++++ b/i18n/it.po
+@@ -2343,3 +2343,21 @@ msgstr ""
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/i18n/ja.po b/i18n/ja.po
+index f11d212..7d5dba9 100644
+--- a/i18n/ja.po
++++ b/i18n/ja.po
+@@ -2248,3 +2248,21 @@ msgstr ""
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/i18n/ko.po b/i18n/ko.po
+index 245864b..9c170ee 100644
+--- a/i18n/ko.po
++++ b/i18n/ko.po
+@@ -2258,3 +2258,21 @@ msgstr ""
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/i18n/nl.po b/i18n/nl.po
+index d5448fe..af35ecc 100644
+--- a/i18n/nl.po
++++ b/i18n/nl.po
+@@ -2334,3 +2334,21 @@ msgstr ""
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/i18n/orbitals.pot b/i18n/orbitals.pot
+index 8c8aedd..71da0e8 100644
+--- a/i18n/orbitals.pot
++++ b/i18n/orbitals.pot
+@@ -2216,3 +2216,19 @@ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid ""
+ "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid "Each player runs their own game. Exchange the private invitation and response in the pairing window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/i18n/pl.po b/i18n/pl.po
+index d23ce88..684a8fb 100644
+--- a/i18n/pl.po
++++ b/i18n/pl.po
+@@ -2325,3 +2325,21 @@ msgstr ""
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/i18n/pt-BR.po b/i18n/pt-BR.po
+index 304afd5..43b8bf2 100644
+--- a/i18n/pt-BR.po
++++ b/i18n/pt-BR.po
+@@ -2329,3 +2329,21 @@ msgstr ""
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/i18n/pt.po b/i18n/pt.po
+index 5d59fa3..f934519 100644
+--- a/i18n/pt.po
++++ b/i18n/pt.po
+@@ -2335,3 +2335,21 @@ msgstr ""
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/i18n/ru.po b/i18n/ru.po
+index f313b76..6d3331d 100644
+--- a/i18n/ru.po
++++ b/i18n/ru.po
+@@ -2320,3 +2320,21 @@ msgstr ""
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/i18n/th.po b/i18n/th.po
+index 1561dc9..2c60efd 100644
+--- a/i18n/th.po
++++ b/i18n/th.po
+@@ -2300,3 +2300,21 @@ msgstr ""
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/i18n/tr.po b/i18n/tr.po
+index 49f2379..1a746cc 100644
+--- a/i18n/tr.po
++++ b/i18n/tr.po
+@@ -2321,3 +2321,21 @@ msgstr ""
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/i18n/uk.po b/i18n/uk.po
+index bbadbb0..9363b82 100644
+--- a/i18n/uk.po
++++ b/i18n/uk.po
+@@ -2325,3 +2325,21 @@ msgstr ""
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/i18n/zh-Hans.po b/i18n/zh-Hans.po
+index fb4ded3..de32972 100644
+--- a/i18n/zh-Hans.po
++++ b/i18n/zh-Hans.po
+@@ -2237,3 +2237,21 @@ msgstr ""
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/i18n/zh-Hant.po b/i18n/zh-Hant.po
+index cb58032..202125f 100644
+--- a/i18n/zh-Hant.po
++++ b/i18n/zh-Hant.po
+@@ -2238,3 +2238,21 @@ msgstr ""
+ msgctxt "UI_LAUNCH_LAN_VERSION_REFUSED"
+ msgid "This host runs Orbitals Together %s and this PC %s: update both to the same version."
+ msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET"
++msgid "LAN Internet (experimental P2P)"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HELP"
++msgid ""
++"Each player runs their own game. Exchange the private invitation and response in the pairing "
++"window. No VPN or Steam required. Direct connection only; restrictive NAT may fail."
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_HOST"
++msgid "Internet: Host"
++msgstr ""
++
++msgctxt "UI_LAUNCH_INTERNET_JOIN"
++msgid "Internet: Join"
++msgstr ""
+diff --git a/internet/README.md b/internet/README.md
+new file mode 100644
+index 0000000..b3723f5
+--- /dev/null
++++ b/internet/README.md
+@@ -0,0 +1,7 @@
++# Experimental Internet LAN mode
++
++`game-peer.cjs` runs a two-player, explicitly selected WebRTC DataChannel session. It is started from the Orbitals launcher, launches the same game executable, and remains alive until the game exits. No generic proxy, public lobby, VPN, external signalling server or video stream. Manual invitation/response exchange (DTLS fingerprint carried in the SDP) must use a trusted private channel. STUN only for direct ICE; no TURN fallback in this experimental build. Both players must use the same build. The peer learns the other peer's network addresses, as in ordinary direct P2P.
++
++The runtime restricts the game to a fixed private virtual peer, maps only game UDP sockets registered by the child using a random local token through loopback, and keeps the existing LAN mode unchanged. The host advertises readiness only after its game registers UDP 7777. The helper is private to the game session. Ports, tokens, invitation codes are not written to game logs.
++
++Packaging for Windows: place this script at `internet/game-peer.cjs` next to the game EXE, the verified official Node Windows x64 executable in `internet/runtime/node.exe` and the unmodified node-datachannel 0.33.7 and detect-libc dependency packages in `internet/node_modules/`, including the `@node-datachannel/win32-x64-msvc` native addon. Include their notices. The Node runtime is bundled; users do not install it. `tests/` contains the Linux local integration test of the actual socket override code and helper, not a game test. The development package and source do not include game files.
+diff --git a/internet/game-peer.cjs b/internet/game-peer.cjs
+new file mode 100644
+index 0000000..d98e10b
+--- /dev/null
++++ b/internet/game-peer.cjs
+@@ -0,0 +1,73 @@
++'use strict';
++// A private two-player Orbitals game session. No arbitrary network routing or public listener.
++const rtc=require('node-datachannel'), dgram=require('node:dgram'), crypto=require('node:crypto'),zlib=require('node:zlib');
++const {spawn}=require('node:child_process'), readline=require('node:readline/promises');
++const {stdin,stdout}=require('node:process');
++const MAGIC=Buffer.from('OTI1'), HEADER=25, MAX=65507-HEADER, MAX_SLOTS=64;
++const token=crypto.randomBytes(16),sock=dgram.createSocket('udp4'),ports=new Map();
++let pc,dc,game,closed=false,ready=false,hostListening=false,hostTimer;
++const role=process.argv[2],exe=process.argv[3],args=process.argv.slice(4);
++const localTest=process.env.ORBITALS_P2P_TEST_LOCAL==='1';
++function emit(type,src,dst,data=Buffer.alloc(0)) {
++ const frame=Buffer.alloc(HEADER+data.length);MAGIC.copy(frame);token.copy(frame,4);frame[20]=type;frame.writeUInt16BE(src,21);frame.writeUInt16BE(dst,23);data.copy(frame,HEADER);return frame;
++}
++function fromLocal(b,info){
++ if(info.address!=='127.0.0.1'||b.length<HEADER||b.length>65507||!b.subarray(0,4).equals(MAGIC)||!crypto.timingSafeEqual(b.subarray(4,20),token))return;
++ const op=b[20],src=b.readUInt16BE(21),dst=b.readUInt16BE(23);if(!src)return;
++ if(op===1 && b.length===HEADER && !dst){if(ports.has(src)&&ports.get(src)!==info.port)return;if(!ports.has(src)&&ports.size>=MAX_SLOTS)return;ports.set(src,info.port);if(role==='host'&&src===7777)announceHost();return;}
++ if(ports.get(src)!==info.port)return;
++ if(op===2 && b.length===HEADER&&!dst){ports.delete(src);return;}
++ if(op!==3||!dst||!ready||!dc?.isOpen()||dc.bufferedAmount()>256*1024)return;
++ const frame=Buffer.alloc(4+b.length-HEADER);frame.writeUInt16BE(src);frame.writeUInt16BE(dst,2);b.copy(frame,4,HEADER);
++ if(frame.length<=dc.maxMessageSize())try{dc.sendMessageBinary(frame);}catch(e){console.error('P2P send:',e.message);}
++}
++function announceHost(){if(role==='host'&&ready&&dc?.isOpen()&&ports.has(7777))try{dc.sendMessageBinary(Buffer.alloc(4));}catch{}}
++function fromPeer(b){
++ if(!ready||!Buffer.isBuffer(b)||b.length<4||b.length>MAX+4)return;
++ const src=b.readUInt16BE(),dst=b.readUInt16BE(2);if(role==='guest'&&b.length===4&&!src&&!dst){hostListening=true;return;}const port=ports.get(dst);
++ if(!src||!port)return; // only an already registered socket in this game process
++ sock.send(emit(3,src,dst,b.subarray(4)),port,'127.0.0.1',()=>{});
++}
++sock.on('message',fromLocal);
++function bind(){return new Promise((ok,bad)=>{sock.once('error',bad);sock.bind(0,'127.0.0.1',ok);});}
++const delay=ms=>new Promise(r=>setTimeout(r,ms));
++function waitFor(predicate,label,ms=60000){return (async()=>{const end=Date.now()+ms;while(Date.now()<end){if(predicate())return;if(closed)throw Error('session closed');await delay(50);}throw Error(label+' timeout');})();}
++function pack(obj){return zlib.deflateRawSync(Buffer.from(JSON.stringify(obj))).toString('base64url');}
++function unpack(code,want){
++ if(code.length>32768||!/^[A-Za-z0-9_-]+$/.test(code))throw Error('invalid invitation');
++ const o=JSON.parse(zlib.inflateRawSync(Buffer.from(code,'base64url'),{maxOutputLength:65536}).toString('utf8'));
++ if(o.v!==1||o.type!==want||typeof o.sdp!=='string'||o.sdp.length>60000||!/^v=0\r?\n/.test(o.sdp)||typeof o.id!=='string'||!/^[a-f0-9]{32}$/.test(o.id)||!Number.isSafeInteger(o.until)||o.until<Date.now()||o.until>Date.now()+30*60*1000)throw Error('invalid or expired invitation');
++ return o;
++}
++let sessionId,until;
++function attach(channel){if(dc&&dc!==channel){channel.close();return;}dc=channel;dc.onMessage(fromPeer);dc.onError(e=>console.error('P2P:',e));dc.onClosed(()=>{ready=false;console.log('Peer disconnected.');});}
++async function gather(){await waitFor(()=>pc.localDescription()&&pc.gatheringState()==='complete','ICE gathering');const d=pc.localDescription();return pack({v:1,type:d.type,sdp:d.sdp,id:sessionId,until});}
++async function main(){
++ if(!['host','guest'].includes(role)||!exe)throw Error('launch from Orbitals Together');
++ await bind();
++ const options={iceServers:localTest?[]:['stun:stun.l.google.com:19302'],maxMessageSize:65535,...(localTest?{bindAddress:'127.0.0.1'}:{})};
++ pc=new rtc.PeerConnection('orbitals-game',options);pc.onDataChannel(attach);
++ pc.onStateChange(s=>{console.log('P2P',s);if(s==='failed'||s==='closed')closed=true;});
++ const rl=readline.createInterface({input:stdin,output:stdout});
++ try{
++  console.log('Orbitals Together - LAN Internet experimental. Echangez les codes uniquement avec votre partenaire de confiance. / Exchange codes privately with your trusted partner only.');
++  if(role==='host'){
++   sessionId=crypto.randomBytes(16).toString('hex');until=Date.now()+15*60*1000;
++   attach(pc.createDataChannel('orbitals-game',{unordered:true,maxRetransmits:0}));
++   console.log('INVITATION:\n'+await gather());console.log('Envoyez cette invitation a votre partenaire. / Send the invitation privately.');
++   const answer=unpack((await rl.question('Collez la reponse / Paste partner response: ')).trim(),'answer');if(answer.id!==sessionId||answer.until!==until)throw Error('response belongs to another invitation');pc.setRemoteDescription(answer.sdp,answer.type);
++  }else{
++   const offer=unpack((await rl.question('Collez l invitation / Paste host invitation: ')).trim(),'offer');sessionId=offer.id;until=offer.until;pc.setRemoteDescription(offer.sdp,offer.type);
++   console.log('RESPONSE:\n'+await gather());console.log('Envoyez cette reponse a l hote. / Send this response privately to the host.');
++  }
++  await waitFor(()=>dc?.isOpen(),'P2P connection',90000);ready=true;
++  if(role==='host')hostTimer=setInterval(announceHost,500);
++  else {console.log('Connected. Waiting for the host game to listen.');await waitFor(()=>hostListening,'host game listener',300000);}
++  console.log('Connected. Starting Orbitals Together.');
++ }finally{rl.close();}
++ // The normal game executable is the child. The private token never crosses the data channel.
++ const env={...process.env,ORBITALS_LAN_SESSION:role==='host'?'internet-host':'internet-guest',ORBITALS_INTERNET_BRIDGE_PORT:String(sock.address().port),ORBITALS_INTERNET_BRIDGE_TOKEN:token.toString('hex'),ORBITALS_LAUNCHED:'1'};
++ game=spawn(exe,['--play',...args],{env,stdio:'inherit',windowsHide:false});
++ await new Promise((ok,bad)=>{game.once('error',bad);game.once('exit',(code,signal)=>{console.log('Game exited',code,signal||'');if(code!==0)process.exitCode=code||1;ok();});});
++}
++main().catch(async e=>{console.error('Internet session:',e.message);if(!localTest){const rl=readline.createInterface({input:stdin,output:stdout});try{await rl.question('Press Enter to close.');}finally{rl.close();}}process.exitCode=1;}).finally(()=>{ready=false;clearInterval(hostTimer);ports.clear();try{dc?.close();pc?.close();sock.close();}catch{};setTimeout(()=>{rtc.cleanup();process.exit(process.exitCode||0);},200);});
+diff --git a/internet/tests/README.md b/internet/tests/README.md
+new file mode 100644
+index 0000000..0f6fd50
+--- /dev/null
++++ b/internet/tests/README.md
+@@ -0,0 +1,13 @@
++# Integrated local test
++
++`guest.c` includes the actual runtime socket overrides with minimal `stubs/` for the CPU ABI, logging and mutexes; `run.cjs` pairs two actual native libdatachannel helper processes and starts each guest fixture using the same launch path as the game. With Linux native node-datachannel 0.33.7 installed in `internet/node_modules`, from repository root:
++
++```
++cc -O2 -D_WIN32 -Iinternet/tests/stubs -c runtime/sdk/ov/ov_lansession.c -o internet/tests/session.o
++cc -O2 -D_GNU_SOURCE -pthread -Iinternet/tests/stubs internet/tests/guest.c internet/tests/session.o -o internet/tests/guest-runtime
++node internet/tests/run.cjs
++```
++
++This selects the Windows session branch for the fixture but uses actual POSIX UDP sockets. It is not a Windows or actual game test. The test only uses loopback (no STUN). No fixture is needed on the players' PCs.
++
++`lan_baseline.c`: compares the original and modified LAN host/join overlays and private address checks.
+diff --git a/internet/tests/guest.c b/internet/tests/guest.c
+new file mode 100644
+index 0000000..fad215e
+--- /dev/null
++++ b/internet/tests/guest.c
+@@ -0,0 +1,102 @@
++// Use the actual runtime socket overrides, with only the CPU/OS logging helpers stubbed.
++#include "../../runtime/sdk/ov/ov_socket.c"
++#include <assert.h>
++int ov_lan_find_address(uint8_t ip[4], uint8_t mask[4], const uint8_t *peer, int session) {
++    (void)ip;
++    (void)mask;
++    (void)peer;
++    (void)session;
++    return -1;
++}
++int ov_landisco_answer(intptr_t sock, const uint8_t *d, size_t n, const void *a) {
++    (void)sock;
++    (void)d;
++    (void)n;
++    (void)a;
++    return 0;
++}
++static int call(void (*f)(Cpu *), uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t g) {
++    Cpu x = {{a, b, c, d, e, g}};
++    f(&x);
++    return (int)x.x[0];
++}
++#define P(x) ((uint64_t)(uintptr_t)(x))
++static void addr(uint8_t *out, const uint8_t *ip, uint16_t port) {
++    memset(out, 0, 16);
++    out[0] = 16;
++    out[1] = 2;
++    port = htons(port);
++    memcpy(out + 2, &port, 2);
++    memcpy(out + 4, ip, 4);
++}
++static int wait_fd(int fd) {
++    GPollFd r = {.fd = fd, .events = G_POLLIN};
++    int n = call(ov_poll, P(&r), 1, 5000, 0, 0, 0);
++    return n == 1 && (r.revents & G_POLLIN);
++}
++int main(void) {
++    assert(ov_lansession_start());
++    assert(ov_lansession_internet());
++    int host = ov_lansession_hosting();
++    const uint8_t *local = ov_lansession_local(), *peer = ov_lansession_peer();
++    assert(call(ov_init, 0, 0, 0, 0, 0, 0) == 0);
++    int fd = call(ov_socket, 2, 2, 17, 0, 0, 0);
++    assert(fd >= 0);
++    uint8_t a[16], b[16], payload[65507], received[65507];
++    uint32_t len = 16;
++    addr(a, local, host ? 7777 : 0);
++    assert(call(ov_bind, fd, P(a), 16, 0, 0, 0) == 0);
++    assert(call(ov_getsockname, fd, P(b), P(&len), 0, 0, 0) == 0);
++    assert(!memcmp(b + 4, local, 4));
++    assert(b[2] || b[3]);
++    if (host) assert(b[2] == 0x1e && b[3] == 0x61);
++    if (!host) {
++        const uint8_t invalid[4] = {8, 8, 8, 8}, wrongPeer[4] = {10, 77, 0, 9};
++        addr(a, invalid, 7777);
++        assert(call(ov_sendto, fd, P(payload), 1, 0, P(a), 16) == -1);
++        addr(a, wrongPeer, 7777);
++        assert(call(ov_sendto, fd, P(payload), 1, 0, P(a), 16) == -1);
++        addr(a, peer, 7777);
++        assert(call(ov_connect, fd, P(a), 16, 0, 0, 0) == 0);
++        len = 16;
++        assert(call(ov_getpeername, fd, P(b), P(&len), 0, 0, 0) == 0);
++        assert(!memcmp(a, b, 16));
++    }
++    const size_t edge[] = {0, 1, 16, 128, 512, 1024, 1200, 1400, 4096, 16384, OI_MAX_PAYLOAD};
++    for (int i = 0; i < 267; i++) {
++        size_t n = i < 256 ? (size_t)(i * 137 % 1400) + 1 : edge[i - 256];
++        for (size_t j = 0; j < n; j++)
++            payload[j] = (uint8_t)(i * 17 + j);
++        if (!host) {
++            assert(call(ov_send, fd, P(payload), n, 0, 0, 0) == (int)n);
++        }
++        if (i % 2 == 0)
++            assert(wait_fd(fd));
++        else {
++            uint64_t set[16] = {0};
++            set[fd / 64] = UINT64_C(1) << (fd % 64);
++            int64_t timeout[2] = {5, 0};
++            assert(call(ov_select, fd + 1, P(set), 0, 0, P(timeout), 0) == 1);
++            assert(set[fd / 64] & (UINT64_C(1) << (fd % 64)));
++        }
++        uint32_t count = 0;
++        assert(call(ov_ioctl, fd, 0x4004667f, P(&count), 4, 0, 0) == 0);
++        assert(count == n);
++        len = 16;
++        assert(call(ov_recvfrom, fd, P(received), sizeof received, B_MSG_PEEK, P(b), P(&len)) == (int)n);
++        assert(!memcmp(received, payload, n));
++        len = 16;
++        assert(call(ov_recvfrom, fd, P(received), sizeof received, 0, P(b), P(&len)) == (int)n);
++        assert(!memcmp(received, payload, n));
++        assert(!memcmp(b + 4, peer, 4));
++        if (host) {
++            assert(call(ov_sendto, fd, P(received), n, 0, P(b), 16) == (int)n);
++        }
++    }
++    printf("GUEST_RUNTIME_PASS %s 267 datagrams, virtual sockaddr, poll/select, FIONREAD, peek, connect\n",
++           host ? "host" : "guest");
++    fflush(stdout);
++    if (host) usleep(300000);
++    assert(call(ov_close, fd, 0, 0, 0, 0, 0) == 0);
++    return 0;
++}
+diff --git a/internet/tests/lan_baseline.c b/internet/tests/lan_baseline.c
+new file mode 100644
+index 0000000..388257b
+--- /dev/null
++++ b/internet/tests/lan_baseline.c
+@@ -0,0 +1,35 @@
++#include "../../runtime/sdk/ov/ov_lansession.h"
++#include <assert.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++int ov_lan_find_address(uint8_t local[4], uint8_t mask[4], const uint8_t *peer, int session) {
++    (void)session;
++    const uint8_t a[] = {192, 168, 7, 5}, m[] = {255, 255, 255, 0};
++    if (peer && memcmp(peer, a, 3)) return -1;
++    memcpy(local, a, 4);
++    memcpy(mask, m, 4);
++    return 0;
++}
++int main(void) {
++    char text[16];
++    assert(ov_lansession_candidate("host", text) == OV_LAN_READY);
++    assert(!strcmp(text, "192.168.7.5"));
++    assert(ov_lansession_candidate("192.168.7.9", text) == OV_LAN_READY);
++    assert(ov_lansession_candidate("8.8.8.8", text) == OV_LAN_BAD_ADDRESS);
++    assert(ov_lansession_candidate("192.168.8.9", text) == OV_LAN_NO_INTERFACE);
++    assert(ov_lansession_candidate("100.64.1.2", text) == OV_LAN_BAD_ADDRESS);
++    assert(ov_lansession_candidate("192.168.7.255", text) == OV_LAN_BAD_ADDRESS);
++    assert(ov_lansession_start());
++    assert(ov_lansession_local());
++    const uint8_t foreign[] = {192, 168, 8, 2};
++    assert(!ov_lansession_accept(foreign));
++    char *cmd = ov_lansession_file(OV_LAN_COMMAND, (const uint8_t *)"-test", 5);
++    char *ini = ov_lansession_file(OV_LAN_ENGINE, (const uint8_t *)"[Base]\nA=1\n", 11);
++    assert(cmd && ini);
++    puts(cmd);
++    puts(ini);
++    free(cmd);
++    free(ini);
++    return 0;
++}
+diff --git a/internet/tests/run.cjs b/internet/tests/run.cjs
+new file mode 100644
+index 0000000..4e24865
+--- /dev/null
++++ b/internet/tests/run.cjs
+@@ -0,0 +1,10 @@
++'use strict';
++const {spawn}=require('node:child_process'),path=require('node:path'),assert=require('node:assert/strict');
++const script=path.resolve(__dirname,'../game-peer.cjs'),game=path.resolve(__dirname,'guest-runtime'),env={...process.env,ORBITALS_P2P_TEST_LOCAL:'1'};
++const h=spawn(process.execPath,[script,'host',game],{env,stdio:['pipe','pipe','pipe']}),g=spawn(process.execPath,[script,'guest',game],{env,stdio:['pipe','pipe','pipe']});
++let ho='',go='',he='',ge='',sentOffer=false,sentAnswer=false;
++const timeout=setTimeout(()=>{console.error('timeout',ho,go,he,ge);h.kill();g.kill();process.exit(1);},30000);
++h.stdout.on('data',d=>{ho+=d;const m=ho.match(/INVITATION:\s*\n([A-Za-z0-9_-]+)\r?\n/);if(m&&!sentOffer&&go.includes('Paste host invitation:')){sentOffer=true;g.stdin.write(m[1]+'\n');}});
++g.stdout.on('data',d=>{go+=d;const x=ho.match(/INVITATION:\s*\n([A-Za-z0-9_-]+)\r?\n/);if(x&&!sentOffer&&go.includes('Paste host invitation:')){sentOffer=true;g.stdin.write(x[1]+'\n');}const m=go.match(/RESPONSE:\s*\n([A-Za-z0-9_-]+)\r?\n/);if(m&&!sentAnswer){sentAnswer=true;h.stdin.write(m[1]+'\n');}});
++h.stderr.on('data',d=>he+=d);g.stderr.on('data',d=>ge+=d);
++Promise.all([h,g].map(p=>new Promise(r=>p.on('exit',r)))).then(codes=>{clearTimeout(timeout);console.log(ho.replace(/INVITATION:\s*\n[A-Za-z0-9_-]+/,'INVITATION: [redacted]'),go.replace(/RESPONSE:\s*\n[A-Za-z0-9_-]+/,'RESPONSE: [redacted]'),he,ge);assert.deepEqual(codes,[0,0]);assert(ho.includes('GUEST_RUNTIME_PASS host'));assert(go.includes('GUEST_RUNTIME_PASS guest'));console.log('Integrated loopback pass');}).catch(e=>{console.error(e);process.exit(1);});
+diff --git a/internet/tests/stubs/README.md b/internet/tests/stubs/README.md
+new file mode 100644
+index 0000000..c491df9
+--- /dev/null
++++ b/internet/tests/stubs/README.md
+@@ -0,0 +1,3 @@
++# Test-only CPU and platform stubs
++
++`host.h`, `cfg.h`, `gfx.h` and `platform/` supply the small interfaces used by the socket override fixture.
+diff --git a/internet/tests/stubs/cfg.h b/internet/tests/stubs/cfg.h
+new file mode 100644
+index 0000000..60bcd33
+--- /dev/null
++++ b/internet/tests/stubs/cfg.h
+@@ -0,0 +1,2 @@
++#pragma once
++static inline int cfg_bool(const char*x){(void)x;return 0;}
+diff --git a/internet/tests/stubs/gfx.h b/internet/tests/stubs/gfx.h
+new file mode 100644
+index 0000000..6f70f09
+--- /dev/null
++++ b/internet/tests/stubs/gfx.h
+@@ -0,0 +1 @@
++#pragma once
+diff --git a/internet/tests/stubs/host.h b/internet/tests/stubs/host.h
+new file mode 100644
+index 0000000..2a02cd5
+--- /dev/null
++++ b/internet/tests/stubs/host.h
+@@ -0,0 +1,15 @@
++#pragma once
++#include <stdint.h>
++#include <stdlib.h>
++#include <stdarg.h>
++#include <stdio.h>
++typedef struct {uint64_t x[8];} Cpu;
++static inline uint64_t arg_x(const Cpu*c,int i){return c->x[i];}
++static inline void*arg_p(const Cpu*c,int i){return(void*)(uintptr_t)c->x[i];}
++static inline void ret_x(Cpu*c,uint64_t v){c->x[0]=v;}
++static inline void mem_commit_range(uint64_t a,uint64_t n){(void)a;(void)n;}
++static inline void*mem_kernel_alloc(size_t n,size_t a){(void)a;return calloc(1,n);}
++static inline int kern_core_away(void){return 0;}
++static inline void kern_core_back(int*x){(void)x;}
++static inline void rt_log(const char *fmt,...){va_list a;va_start(a,fmt);vfprintf(stderr,fmt,a);fputc('\n',stderr);va_end(a);}
++#define HOST_OVERRIDE(sym,func)
+diff --git a/internet/tests/stubs/platform/README.md b/internet/tests/stubs/platform/README.md
+new file mode 100644
+index 0000000..c445d4e
+--- /dev/null
++++ b/internet/tests/stubs/platform/README.md
+@@ -0,0 +1,3 @@
++# Platform stubs
++
++`platform.h` maps fixture synchronization to POSIX threads.
+diff --git a/internet/tests/stubs/platform/platform.h b/internet/tests/stubs/platform/platform.h
+new file mode 100644
+index 0000000..e04695f
+--- /dev/null
++++ b/internet/tests/stubs/platform/platform.h
+@@ -0,0 +1,12 @@
++#pragma once
++#include <pthread.h>
++#include <unistd.h>
++#include <stdint.h>
++#include <stdlib.h>
++typedef pthread_mutex_t PlatMutex;
++#define PLAT_MUTEX_INIT PTHREAD_MUTEX_INITIALIZER
++static inline void plat_mutex_lock(PlatMutex*m){pthread_mutex_lock(m);}
++static inline void plat_mutex_unlock(PlatMutex*m){pthread_mutex_unlock(m);}
++static inline int32_t plat_inc32(volatile int32_t*x){return __atomic_add_fetch(x,1,__ATOMIC_SEQ_CST);}
++static inline void plat_sleep_ms(uint32_t n){usleep((useconds_t)n*1000);}
++static inline int plat_setenv(const char*n,const char*v){return (v?setenv(n,v,1):unsetenv(n))==0;}
+diff --git a/runtime/gfx/nvn/host/ui_text.h b/runtime/gfx/nvn/host/ui_text.h
+index 8641a81..397e883 100644
+--- a/runtime/gfx/nvn/host/ui_text.h
++++ b/runtime/gfx/nvn/host/ui_text.h
+@@ -174,6 +174,7 @@ typedef enum {
+     UI_LAUNCH_LAN_FOUND, UI_LAUNCH_LAN_SEARCHING, UI_LAUNCH_LAN_NONE_FOUND, UI_LAUNCH_LAN_JOIN_FOUND,
+     UI_LAUNCH_LAN_OTHER_VERSION,     // "%s": the host's version
+     UI_LAUNCH_LAN_VERSION_REFUSED,   // "%s ... %s": the host's version, then this PC's
++    UI_LAUNCH_INTERNET, UI_LAUNCH_INTERNET_HELP, UI_LAUNCH_INTERNET_HOST, UI_LAUNCH_INTERNET_JOIN,
+     UI_LAUNCH_SHADERS_MISSING,   // "%d ..." (programs the setup could not translate, under the Game files line)
+     UI_LAUNCH_FILES_READY, UI_LAUNCH_FILES_MISSING, UI_LAUNCH_FILES_FOLDER, UI_LAUNCH_FILES_HELP,
+     UI_LAUNCH_PICK_GAME_DIR, UI_LAUNCH_GAME_DIR_HELP, UI_LAUNCH_GAME_DIR_INVALID, UI_LAUNCH_GAME_DIR_INVALID_WIN32,
+diff --git a/runtime/sdk/ov/README.md b/runtime/sdk/ov/README.md
+index 9e5add0..d426036 100644
+--- a/runtime/sdk/ov/README.md
++++ b/runtime/sdk/ov/README.md
+@@ -17,3 +17,5 @@ Replacements of `nn::*` functions by name: system, input, audio, video, graphics
+ | `ov_lansession.c`, `ov_lansession.h` | Windows Host and Join by IP. Selects a private IPv4 interface and generates the two session-only Unreal settings files served by RomFS. The launcher passes the role or peer address in `ORBITALS_LAN_SESSION`. |
+ | `ov_socket.c` | `nn::socket` as main's network-down stub by default; with `ORBITALS_LAN=1`, over the host's sockets (datagrams, poll, eventfd), with the console's FreeBSD sockaddr, options and flags: the base of LAN play. Bind and SendTo take local network addresses only (private, link-local, multicast, broadcast), so LAN play cannot reach the internet. LAN tested on Linux only; on Windows it compiles, with ICMP resets off on datagram sockets and no eventfd (only gRPC, online, calls it) |
+ | `ov_time2.c` | MKW's own: the `nn::time` that totk-pc-recomp does not replace (exact network clock, host time zone, instant clock correction) |
++
++`ov_internet_frame.h`: private loopback framing for the experimental Internet LAN sidecar.
+diff --git a/runtime/sdk/ov/ov_internet_frame.h b/runtime/sdk/ov/ov_internet_frame.h
+new file mode 100644
+index 0000000..5b658f7
+--- /dev/null
++++ b/runtime/sdk/ov/ov_internet_frame.h
+@@ -0,0 +1,25 @@
++#pragma once
++#include <stddef.h>
++#include <stdint.h>
++#include <string.h>
++// Loopback-only framing between a game socket and its private, paired sidecar.
++// Ports are network-order byte pairs, token is per local process (not sent to the peer).
++#define OI_HEADER 25
++#define OI_MAX_PAYLOAD (65507 - OI_HEADER)
++#define OI_REGISTER 1
++#define OI_CLOSE 2
++#define OI_DATA 3
++static inline void oi_header(uint8_t *b, const uint8_t token[16], uint8_t type, uint16_t src, uint16_t dst) {
++    memcpy(b, "OTI1", 4);
++    memcpy(b + 4, token, 16);
++    b[20] = type;
++    memcpy(b + 21, &src, 2);
++    memcpy(b + 23, &dst, 2);
++}
++static inline int oi_decode(const uint8_t *b, size_t n, const uint8_t token[16], uint8_t type, uint16_t *src,
++                            uint16_t *dst) {
++    if (n < OI_HEADER || n > 65507 || memcmp(b, "OTI1", 4) || memcmp(b + 4, token, 16) || b[20] != type) return 0;
++    memcpy(src, b + 21, 2);
++    memcpy(dst, b + 23, 2);
++    return *src != 0;
++}
+diff --git a/runtime/sdk/ov/ov_lansession.c b/runtime/sdk/ov/ov_lansession.c
+index 0720e01..b61cf8d 100644
+--- a/runtime/sdk/ov/ov_lansession.c
++++ b/runtime/sdk/ov/ov_lansession.c
+@@ -7,9 +7,12 @@
+ #include <string.h>
+ 
+ #include "host.h"
++#include "platform/platform.h"
+ 
+ typedef struct {
+-    int active, host;
++    int active, host, internet;
++    uint16_t bridge_port;
++    uint8_t bridge_token[16];
+     uint8_t local[4], mask[4], peer[4];
+ } LanSession;
+ 
+@@ -44,6 +47,28 @@ static void ipv4_text(const uint8_t ip[4], char out[16]) {
+ }
+ 
+ static int select_session(const char *request, LanSession *out) {
++#ifdef _WIN32
++    if (!strcmp(request, "internet-host") || !strcmp(request, "internet-guest")) {
++        out->internet = 1;
++        out->host = !strcmp(request, "internet-host");
++        const char *port = getenv("ORBITALS_INTERNET_BRIDGE_PORT"), *token = getenv("ORBITALS_INTERNET_BRIDGE_TOKEN");
++        char *end = NULL;
++        unsigned long parsed = port ? strtoul(port, &end, 10) : 0;
++        if (!port || end == port || *end || !parsed || parsed > 65535 || !token || strlen(token) != 32 ||
++            strspn(token, "0123456789abcdef") != 32)
++            return OV_LAN_BAD_ADDRESS;
++        out->bridge_port = (uint16_t)parsed;
++        for (int i = 0; i < 16; ++i) {
++            char byte[3] = {token[i * 2], token[i * 2 + 1], 0};
++            out->bridge_token[i] = (uint8_t)strtoul(byte, NULL, 16);
++        }
++        const uint8_t host[4] = {10, 77, 0, 1}, guest[4] = {10, 77, 0, 2}, mask[4] = {255, 255, 255, 0};
++        memcpy(out->local, out->host ? host : guest, 4);
++        memcpy(out->peer, out->host ? guest : host, 4);
++        memcpy(out->mask, mask, 4);
++        return OV_LAN_READY;
++    }
++#endif
+     out->host = !strcmp(request, "host");
+     if (!out->host && !parse_private_ipv4(request, out->peer)) return OV_LAN_BAD_ADDRESS;
+ #ifndef _WIN32
+@@ -75,21 +100,41 @@ int ov_lansession_start(void) {
+         return 0;
+     }
+     session.active = 1;
++    if (session.internet) {
++        plat_setenv("ORBITALS_INTERNET_BRIDGE_TOKEN", NULL);
++        plat_setenv("ORBITALS_INTERNET_BRIDGE_PORT", NULL);
++    }
+     char local[16], peer[16];
+     ipv4_text(session.local, local);
+     ipv4_text(session.peer, peer);
+-    if (session.host) rt_log("lan: hosting on %s, UDP %d", local, OV_LAN_PORT);
++    if (session.internet)
++        rt_log("internet: %s virtual %s, peer %s", session.host ? "host" : "guest", local, peer);
++    else if (session.host)
++        rt_log("lan: hosting on %s, UDP %d", local, OV_LAN_PORT);
+     else rt_log("lan: joining %s:%d from %s", peer, OV_LAN_PORT, local);
+     return 1;
+ }
+ 
+ const uint8_t *ov_lansession_local(void) { return session.active ? session.local : NULL; }
+ const uint8_t *ov_lansession_mask(void) { return session.mask; }
++int ov_lansession_internet(void) {
++    return session.active && session.internet;
++}
++const uint8_t *ov_lansession_peer(void) {
++    return session.active ? session.peer : NULL;
++}
++int ov_lansession_bridge(uint16_t *port, uint8_t token[16]) {
++    if (!ov_lansession_internet()) return 0;
++    *port = session.bridge_port;
++    memcpy(token, session.bridge_token, 16);
++    return 1;
++}
+ int ov_lansession_hosting(void) { return session.active && session.host; }
+ 
+ int ov_lansession_accept(const uint8_t address[4]) {
+     if (!session.active) return 1;
+-    if (!session.host) return !memcmp(session.peer, address, 4) || !memcmp(session.local, address, 4);
++    if (session.internet || !session.host)
++        return !memcmp(session.peer, address, 4) || !memcmp(session.local, address, 4);
+     uint32_t ip = ipv4_value(address), mask = ipv4_value(session.mask);
+     return ov_lan_private(ip) && (ip & mask) == (ipv4_value(session.local) & mask);
+ }
+diff --git a/runtime/sdk/ov/ov_lansession.h b/runtime/sdk/ov/ov_lansession.h
+index bfd7b95..f8ada13 100644
+--- a/runtime/sdk/ov/ov_lansession.h
++++ b/runtime/sdk/ov/ov_lansession.h
+@@ -18,6 +18,9 @@ int ov_lansession_candidate(const char *request, char local[16]);
+ int ov_lansession_start(void);   // after opening the game log; false if an explicit session cannot start
+ const uint8_t *ov_lansession_local(void);   // NULL outside a LAN session
+ const uint8_t *ov_lansession_mask(void);
++int ov_lansession_internet(void);
++const uint8_t *ov_lansession_peer(void);
++int ov_lansession_bridge(uint16_t *port, uint8_t token[16]);
+ int ov_lansession_hosting(void);   // 1 in a LAN session this PC hosts
+ int ov_lansession_accept(const uint8_t address[4]);
+ int ov_lan_private(uint32_t address);   // network address as a host-order number
+diff --git a/runtime/sdk/ov/ov_socket.c b/runtime/sdk/ov/ov_socket.c
+index 1977bf0..4968624 100644
+--- a/runtime/sdk/ov/ov_socket.c
++++ b/runtime/sdk/ov/ov_socket.c
+@@ -62,6 +62,7 @@ typedef int HostSock;
+ #include "ov.h"
+ #include "ov_landisco.h"
+ #include "ov_lansession.h"
++#include "ov_internet_frame.h"
+ #include "platform/platform.h"
+ 
+ // Linux errno values the game reads (its numbering on every host)
+@@ -103,6 +104,7 @@ static int ev_guest(int h) { return h & 0x3f; }
+ typedef struct {
+     int used, nonblock, eventfd;
+     HostSock s;
++    uint16_t internet_local, internet_peer; // network order, only in explicit Internet sessions
+ } Slot;
+ // The table is read and written under one lock: a Poll on one thread while another opens or closes a slot sees either
+ // the old socket or the new one, whole. Calls use a copy of the slot, so no call holds the lock while it waits.
+@@ -212,6 +214,130 @@ static void addr_out(const struct sockaddr_in *h, uint8_t *b, uint32_t *len) {
+     *len = 16;
+ }
+ 
++// Internet sessions use actual UDP loopback sockets for readiness. Only the paired game's sidecar
++// can receive frames; no guest address is ever sent to the host network in this mode.
++static int internet_endpoint(struct sockaddr_in *bridge, uint8_t token[16]) {
++    uint16_t port;
++    if (!ov_lansession_bridge(&port, token)) return 0;
++    memset(bridge, 0, sizeof *bridge);
++    bridge->sin_family = AF_INET;
++    bridge->sin_addr.s_addr = htonl(0x7f000001u);
++    bridge->sin_port = htons(port);
++    return 1;
++}
++static int internet_control(HostSock s, uint8_t op, uint16_t port) {
++    struct sockaddr_in bridge;
++    uint8_t token[16], b[OI_HEADER];
++    if (!internet_endpoint(&bridge, token)) return -1;
++    oi_header(b, token, op, port, 0);
++    int n = sendto(s, (const char *)b, sizeof b, 0, (struct sockaddr *)&bridge, sizeof bridge);
++    return n == (int)sizeof b ? 0 : -1;
++}
++static int internet_bind(int fd, uint16_t port) {
++    int r = -1;
++    plat_mutex_lock(&slots_lock);
++    if (fd < 0 || fd >= NSOCK || !slots[fd].used) {
++        fail(G_EBADF);
++        goto done;
++    }
++    Slot *sl = &slots[fd];
++    if (sl->internet_local) {
++        fail(G_EINVAL);
++        goto done;
++    }
++    if (port)
++        for (int i = 0; i < NSOCK; i++)
++            if (slots[i].used && slots[i].internet_local == port) {
++                fail(G_EADDRINUSE);
++                goto done;
++            }
++    struct sockaddr_in a = {.sin_family = AF_INET, .sin_addr = {.s_addr = htonl(0x7f000001u)}};
++    if (bind(sl->s, (struct sockaddr *)&a, sizeof a) < 0) {
++        fail(host_errno());
++        goto done;
++    }
++    if (!port) {
++        socklen_t n = sizeof a;
++        if (getsockname(sl->s, (struct sockaddr *)&a, &n) < 0) {
++            fail(host_errno());
++            goto done;
++        }
++        port = a.sin_port;
++        for (int i = 0; i < NSOCK; i++)
++            if (slots[i].used && slots[i].internet_local == port) {
++                fail(G_EADDRINUSE);
++                goto done;
++            }
++    }
++    sl->internet_local = port;
++    if (internet_control(sl->s, OI_REGISTER, port) < 0) {
++        fail(host_errno());
++        goto done;
++    }
++    r = 0;
++done:
++    plat_mutex_unlock(&slots_lock);
++    return r;
++}
++static int internet_bound(int fd, Slot *sl) {
++    if (sl->internet_local) return 0;
++    if (internet_bind(fd, 0) < 0) return -1;
++    return slot_get(fd, sl);
++}
++static int internet_send_frame(Slot *sl, uint16_t dst, const void *data, size_t n) {
++    struct sockaddr_in bridge;
++    uint8_t token[16], frame[65507];
++    if (!dst || !internet_endpoint(&bridge, token)) {
++        fail(G_ENOTCONN);
++        return -1;
++    }
++    if (n > OI_MAX_PAYLOAD) {
++        fail(G_EMSGSIZE);
++        return -1;
++    }
++    oi_header(frame, token, OI_DATA, sl->internet_local, dst);
++    if (n) memcpy(frame + OI_HEADER, data, n);
++    int sent = sendto(sl->s, (const char *)frame, (int)(n + OI_HEADER), 0, (struct sockaddr *)&bridge, sizeof bridge);
++    if (sent != (int)(n + OI_HEADER)) {
++        fail(sent < 0 ? host_errno() : G_EIO);
++        return -1;
++    }
++    return (int)n;
++}
++static int internet_recv_frame(Slot *sl, void *data, size_t cap, int flags, struct sockaddr_in *peer) {
++    struct sockaddr_in bridge, from;
++    socklen_t len = sizeof from;
++    uint8_t token[16], frame[65507];
++    uint16_t src, dst;
++    if (!internet_endpoint(&bridge, token)) {
++        fail(G_ENOTCONN);
++        return -1;
++    }
++    int n = recvfrom(sl->s, (char *)frame, sizeof frame, flags, (struct sockaddr *)&from, &len);
++    if (n < 0) {
++        fail(host_errno());
++        return -1;
++    }
++    if (from.sin_family != AF_INET || from.sin_addr.s_addr != bridge.sin_addr.s_addr ||
++        from.sin_port != bridge.sin_port || !oi_decode(frame, (size_t)n, token, OI_DATA, &src, &dst) ||
++        dst != sl->internet_local || (sl->internet_peer && src != sl->internet_peer)) {
++        if (flags & MSG_PEEK) recvfrom(sl->s, (char *)frame, sizeof frame, 0, NULL, NULL);
++        fail(G_EAGAIN);
++        return -1;
++    }
++    size_t bytes = (size_t)n - OI_HEADER;
++    if (bytes > cap) {
++        fail(G_EMSGSIZE);
++        return -1;
++    }
++    if (bytes) memcpy(data, frame + OI_HEADER, bytes);
++    memset(peer, 0, sizeof *peer);
++    peer->sin_family = AF_INET;
++    peer->sin_port = src;
++    memcpy(&peer->sin_addr, ov_lansession_peer(), 4);
++    return (int)bytes;
++}
++
+ // LAN only: Bind and SendTo take only addresses that never leave a local network, so LAN play cannot reach any server
+ // on the internet (Nintendo's or another), whatever the game asks: any (bind), loopback, the private ranges of RFC 1918,
+ // shared address space (RFC 6598, the virtual LANs of Tailscale and the like), link-local, multicast and broadcast. The
+@@ -322,15 +448,18 @@ static void ov_socket(Cpu *c) {
+ static void ov_close(Cpu *c) {
+     int fd = (int)arg_x(c, 0), open = 0;
+     HostSock s = HOST_BAD;
++    uint16_t internet_local = 0;
+     LAN_OR_DOWN(c);
+     plat_mutex_lock(&slots_lock);   // freed before the host socket closes: no new call can take it meanwhile
+-    if (fd >= 0 && fd < NSOCK && slots[fd].used) s = slots[fd].s, slots[fd].used = 0, open = 1;
++    if (fd >= 0 && fd < NSOCK && slots[fd].used)
++        s = slots[fd].s, internet_local = slots[fd].internet_local, slots[fd].used = 0, open = 1;
+     plat_mutex_unlock(&slots_lock);
+     if (!open) {
+         fail(G_EBADF);
+         ret_x(c, (uint64_t)-1);
+         return;
+     }
++    if (internet_local) internet_control(s, OI_CLOSE, internet_local);
+     host_close(s);
+     ret_x(c, 0);
+ }
+@@ -355,8 +484,9 @@ static void ov_bind(Cpu *c) {
+         if (local && !a.sin_addr.s_addr) memcpy(&a.sin_addr, local, 4);
+         if (local && memcmp(&a.sin_addr, local, 4)) fail(G_EADDRNOTAVAIL);
+         else {
+-            r = bind(sl.s, (struct sockaddr *)&a, sizeof a);
+-            if (r < 0) fail(host_errno());
++            r = ov_lansession_internet() ? internet_bind((int)arg_x(c, 0), a.sin_port)
++                                         : bind(sl.s, (struct sockaddr *)&a, sizeof a);
++            if (r < 0 && !ov_lansession_internet()) fail(host_errno());
+         }
+         lan_trace("bind", (int)arg_x(c, 0), &a, r);
+     }
+@@ -370,7 +500,21 @@ static void ov_connect(Cpu *c) {
+     LAN_OR_DOWN(c);
+     if (!slot_get((int)arg_x(c, 0), &sl) && !addr_in(arg_p(c, 1), (uint32_t)arg_x(c, 2), &a) &&
+         !lan_check(&a, "Connect")) {
+-        if (!ov_lansession_accept((const uint8_t *)&a.sin_addr)) fail(G_ENETUNREACH);
++        if (ov_lansession_internet()) {
++            int fd = (int)arg_x(c, 0);
++            if (!a.sin_port || memcmp(&a.sin_addr, ov_lansession_peer(), 4))
++                fail(G_ENETUNREACH);
++            else if (!internet_bound(fd, &sl)) {
++                plat_mutex_lock(&slots_lock);
++                if (slots[fd].used && slots[fd].s == sl.s) {
++                    slots[fd].internet_peer = a.sin_port;
++                    r = 0;
++                } else
++                    fail(G_EBADF);
++                plat_mutex_unlock(&slots_lock);
++            }
++        } else if (!ov_lansession_accept((const uint8_t *)&a.sin_addr))
++            fail(G_ENETUNREACH);
+         else {
+             r = connect(sl.s, (struct sockaddr *)&a, sizeof a);
+             if (r < 0) fail(host_errno());
+@@ -387,6 +531,20 @@ static void ov_sockname(Cpu *c, int peer) {
+     int r = -1;
+     LAN_OR_DOWN(c);
+     if (!slot_get((int)arg_x(c, 0), &sl)) {
++        if (ov_lansession_internet()) {
++            memset(&a, 0, sizeof a);
++            a.sin_family = AF_INET;
++            a.sin_port = peer ? sl.internet_peer : sl.internet_local;
++            if (peer && !a.sin_port)
++                fail(G_ENOTCONN);
++            else {
++                memcpy(&a.sin_addr, peer ? ov_lansession_peer() : ov_lansession_local(), 4);
++                r = 0;
++            }
++            if (!r) addr_out(&a, arg_p(c, 1), arg_p(c, 2));
++            ret_x(c, (uint64_t)(int64_t)r);
++            return;
++        }
+         if (peer) r = getpeername(sl.s, (struct sockaddr *)&a, &len);
+         else r = getsockname(sl.s, (struct sockaddr *)&a, &len);
+         if (r < 0) fail(host_errno());
+@@ -416,7 +574,8 @@ static void ov_ioctl(Cpu *c) {
+             r = ioctl(sl.s, FIONREAD, &count);
+ #endif
+             if (r < 0) fail(host_errno());
+-            else *value = (uint32_t)count;
++            else
++                *value = ov_lansession_internet() && count >= OI_HEADER ? (uint32_t)count - OI_HEADER : (uint32_t)count;
+         }
+     } else fail(G_EINVAL);
+     ret_x(c, (uint64_t)(int64_t)r);
+@@ -541,6 +700,20 @@ static void socket_receive(Cpu *c, int with_address) {
+     socklen_t alen = sizeof a;
+     mem_commit_range(arg_x(c, 1), arg_x(c, 2));
+     memset(&a, 0, sizeof a);
++    if (ov_lansession_internet()) {
++        int flags = hf;
++#ifndef _WIN32
++        flags |= MSG_DONTWAIT;
++#endif
++        int n = internet_recv_frame(&sl, arg_p(c, 1), (size_t)arg_x(c, 2), flags, &a);
++        if (n >= 0) {
++            static volatile int32_t internet_received;
++            if (plat_inc32(&internet_received) <= 4) lan_trace("internet received from", (int)arg_x(c, 0), &a, n);
++            if (with_address) addr_out(&a, arg_p(c, 4), arg_p(c, 5));
++        }
++        ret_x(c, (uint64_t)(int64_t)n);
++        return;
++    }
+ #ifdef _WIN32
+     int n = recvfrom(sl.s, arg_p(c, 1), (int)arg_x(c, 2), hf, (struct sockaddr *)&a, &alen);
+ #else
+@@ -590,6 +763,26 @@ static void socket_send(Cpu *c, int with_address) {
+         }
+         to = &a;
+     }
++    if (ov_lansession_internet()) {
++        int fd = (int)arg_x(c, 0), n = -1;
++        if (to && memcmp(&to->sin_addr, ov_lansession_peer(), 4))
++            fail(G_ENETUNREACH);
++        else if (arg_x(c, 2) > OI_MAX_PAYLOAD)
++            fail(G_EMSGSIZE);
++        else if (!internet_bound(fd, &sl)) {
++            mem_commit_range(arg_x(c, 1), arg_x(c, 2));
++            uint16_t port = to ? to->sin_port : sl.internet_peer;
++            n = internet_send_frame(&sl, port, arg_p(c, 1), (size_t)arg_x(c, 2));
++            static volatile int32_t internet_sent;
++            if (plat_inc32(&internet_sent) <= 4) {
++                struct sockaddr_in target = {.sin_family = AF_INET, .sin_port = port};
++                memcpy(&target.sin_addr, ov_lansession_peer(), 4);
++                lan_trace("internet sent to", fd, &target, n);
++            }
++        }
++        ret_x(c, (uint64_t)(int64_t)n);
++        return;
++    }
+     // ponytail: a datagram send does not wait on a LAN, so MSG_DONTWAIT changes nothing here
+     mem_commit_range(arg_x(c, 1), arg_x(c, 2));
+     int64_t n = to ? sendto(sl.s, arg_p(c, 1), (int)arg_x(c, 2), hf, (struct sockaddr *)to, sizeof a)
+diff --git a/runtime/ui/launcher/README.md b/runtime/ui/launcher/README.md
+index c7bd6a3..6045c24 100644
+--- a/runtime/ui/launcher/README.md
++++ b/runtime/ui/launcher/README.md
+@@ -25,3 +25,5 @@ network; the page also lists the hosts it finds on the network (`sdk/ov/ov_landi
+ | `launcher_diag.cpp`, `launcher_diag.h` | The Game files page's diagnostic zip: `tools/prepare/diagzip.py` in the package's Python makes one zip of the logs, the settings and the machine's facts in `<game>/diagnostic/`, its last line (`done <zip>` or `error <why>`) read by a thread; the page shows the path and opens the folder. Reads only, sends nothing |
+ | `launcher_lastrun.cpp`, `launcher_lastrun.h` | How the last game ended (`tools/prepare/lastrun.py` against `tools/github/signatures.toml`): a known problem with its issue, one a newer release fixes, or an unknown error with the bug form |
+ | `launcher_update.cpp`, `launcher_update.h` | The update: at start (`ORBITALS_UPDATE_CHECK`, Menu tab), GitHub's latest published release offered on the start screen (with `ORBITALS_UPDATE_TEST` on Windows, the owner's test builds too: the key in `test-builds.key`, DPAPI-encrypted, to `update.py` on stdin); `tools/prepare/update.py` downloads it, then the new files replace the old ones (Windows: renamed to `*.old`; Linux: the AppImage) and the program starts again, which sets up again only what changed. Test: `ORBITALS_UPDATE_AS=<version> ORBITALS_LAUNCHER_UPDATE=1` |
++
++`launcher_internet_win.cpp`: starts the private Internet LAN pairing helper.
+diff --git a/runtime/ui/launcher/launcher.cpp b/runtime/ui/launcher/launcher.cpp
+index 18d94f5..45a2ae5 100644
+--- a/runtime/ui/launcher/launcher.cpp
++++ b/runtime/ui/launcher/launcher.cpp
+@@ -62,6 +62,7 @@ void app_icon_set(SDL_Window *w);   // build/obj/rt/app_icon.c, drawn by tools/b
+ enum Page { PAGE_MAIN, PAGE_SETTINGS, PAGE_FILES, PAGE_PLAYERS, PAGE_LAN };
+ #ifdef _WIN32
+ static void lan_scan(bool on);   // the LAN page's search, below
++extern "C" int launcher_internet_start(int host);
+ #endif
+ 
+ static struct {
+@@ -578,6 +579,23 @@ static void page_lan(float w, float h) {
+     if (L.lan_error != UI_TEXT_COUNT) ImGui::TextColored(col4(LOOK_BAD), "%s", menu_text(L.lan_error));
+     if (L.lan_refused[0]) ImGui::TextColored(col4(LOOK_BAD), "%s", L.lan_refused);
+ 
++    ImGui::Spacing();
++    ImGui::SeparatorText(menu_text(UI_LAUNCH_INTERNET));
++    ImGui::TextWrapped("%s", menu_text(UI_LAUNCH_INTERNET_HELP));
++    if (ImGui::Button(menu_text(UI_LAUNCH_INTERNET_HOST), ImVec2(0, item_height()))) {
++        if (launcher_internet_start(1))
++            L.result = LAUNCHER_QUIT;
++        else
++            L.lan_error = UI_LAUNCH_LAN_START_FAILED;
++    }
++    ImGui::SameLine();
++    if (ImGui::Button(menu_text(UI_LAUNCH_INTERNET_JOIN), ImVec2(0, item_height()))) {
++        if (launcher_internet_start(0))
++            L.result = LAUNCHER_QUIT;
++        else
++            L.lan_error = UI_LAUNCH_LAN_START_FAILED;
++    }
++
+     // the hosts the search found: Join on one sets its address and joins (Join by IP stays above, for a network where
+     // the search gets no answer)
+     ImGui::Spacing();
+@@ -608,7 +626,7 @@ static void page_lan(float w, float h) {
+     }
+     bool back = panel_back_row() || (!ImGui::GetIO().WantTextInput && back_pressed());
+     ImGui::End();
+-    if (back || L.page != PAGE_LAN || L.result == LAUNCHER_PLAY) lan_scan(false);
++    if (back || L.page != PAGE_LAN || L.result >= 0) lan_scan(false);
+     if (back) go_main();
+ }
+ #endif
+diff --git a/runtime/ui/launcher/launcher_internet_win.cpp b/runtime/ui/launcher/launcher_internet_win.cpp
+new file mode 100644
+index 0000000..3760c2d
+--- /dev/null
++++ b/runtime/ui/launcher/launcher_internet_win.cpp
+@@ -0,0 +1,56 @@
++// Starts the paired-game helper in a new console. No external program installation or shell command.
++#include <windows.h>
++#include <shellapi.h>
++#include <string>
++static std::wstring quote(const std::wstring &s) {
++    std::wstring out = L"\"";
++    unsigned slashes = 0;
++    for (wchar_t c : s) {
++        if (c == L'\\') {
++            ++slashes;
++            continue;
++        }
++        if (c == L'\"') {
++            out.append(slashes * 2 + 1, L'\\');
++            out += c;
++        } else {
++            out.append(slashes, L'\\');
++            out += c;
++        }
++        slashes = 0;
++    }
++    out.append(slashes * 2, L'\\');
++    out += L'\"';
++    return out;
++}
++extern "C" int launcher_internet_start(int host) {
++    wchar_t path[32768];
++    DWORD n = GetModuleFileNameW(NULL, path, 32768);
++    if (!n || n >= 32768) return 0;
++    std::wstring game(path, n), dir = game.substr(0, game.find_last_of(L"\\/")),
++                                node = dir + L"\\internet\\runtime\\node.exe",
++                                script = dir + L"\\internet\\game-peer.cjs";
++    if (GetFileAttributesW(node.c_str()) == INVALID_FILE_ATTRIBUTES ||
++        GetFileAttributesW(script.c_str()) == INVALID_FILE_ATTRIBUTES)
++        return 0;
++    std::wstring cmd = quote(node) + L" " + quote(script) + L" " + (host ? L"host" : L"guest") + L" " + quote(game);
++    int argc = 0;
++    wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
++    if (argv) {
++        for (int i = 1; i + 1 < argc; i++)
++            if (!wcscmp(argv[i], L"--profile") || !wcscmp(argv[i], L"--exefs") || !wcscmp(argv[i], L"--romfs") ||
++                !wcscmp(argv[i], L"--nup")) {
++                cmd += L" " + quote(argv[i]);
++                cmd += L" " + quote(argv[++i]);
++            }
++        LocalFree(argv);
++    }
++    STARTUPINFOW si = {};
++    si.cb = sizeof si;
++    PROCESS_INFORMATION pi = {};
++    if (!CreateProcessW(node.c_str(), cmd.data(), NULL, NULL, FALSE, CREATE_NEW_CONSOLE, NULL, dir.c_str(), &si, &pi))
++        return 0;
++    CloseHandle(pi.hThread);
++    CloseHandle(pi.hProcess);
++    return 1;
++}
+````
+
+</details>
+
