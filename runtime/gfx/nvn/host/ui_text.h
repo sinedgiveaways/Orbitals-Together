@@ -200,7 +200,7 @@ typedef enum {
     // the update (ui/launcher/launcher_update.cpp): UPDATE "... %s ... %d MB" (tag, size), FETCHING "... %s" (tag),
     // FAILED "... %s" (why), UPDATED "... %s" (tag); RECOMPLAUNCHER: the line in its place under RecompLauncher; the
     // Menu tab's switch
-    UI_LAUNCH_UPDATE, UI_LAUNCH_UPDATE_FETCHING, UI_LAUNCH_UPDATE_FAILED, UI_LAUNCH_UPDATED, UI_LAUNCH_UPDATE_RECOMPLAUNCHER,
+    UI_LAUNCH_UPDATE, UI_LAUNCH_UPDATE_NOTES, UI_LAUNCH_UPDATE_FETCHING, UI_LAUNCH_UPDATE_FAILED, UI_LAUNCH_UPDATED, UI_LAUNCH_UPDATE_RECOMPLAUNCHER,
     // the last run's end (ui/launcher/launcher_lastrun.cpp): KNOWN "... #%d ..." (issue), FIXED "... %s ..." (tag),
     // OPEN "... #%d" (issue): the buttons open the issue or the bug form
     UI_LAUNCH_LASTRUN_KNOWN, UI_LAUNCH_LASTRUN_FIXED, UI_LAUNCH_LASTRUN_CRASH, UI_LAUNCH_LASTRUN_OPEN,

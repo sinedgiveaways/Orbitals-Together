@@ -94,6 +94,7 @@ static struct {
 #ifdef _WIN32
     char lan_local[16], lan_peer[64], lan_refused[256];
     UiTextId lan_error;
+    float notes_y;                  // the update button's top, for update_notes; 0: no offer this frame
 #endif
     double intro_t0;                // when the main page was first shown (its intro, once a run); 0 not yet
     double page_t0;                 // when the page last changed (the new page fades in); 0 none yet
@@ -265,9 +266,12 @@ static void update_row(float bw) {
     }
     UpdateState u = update_state();
     char text[700];
+    L.notes_y = 0;
     if (u.phase == UPDATE_OFFER) {
         snprintf(text, sizeof text, menu_text(UI_LAUNCH_UPDATE), u.tag, (int)((u.bytes + (1 << 19)) >> 20));
         if (ImGui::Button(text, ImVec2(bw, 0)) || getenv("ORBITALS_LAUNCHER_UPDATE")) update_fetch_start(L.exe_dir);
+        // what it changes: drawn beside the column by update_notes (inside it, it pushed the menu over the bottom line)
+        L.notes_y = ImGui::GetItemRectMin().y;
     } else if (u.phase == UPDATE_FETCHING) {
         snprintf(text, sizeof text, menu_text(UI_LAUNCH_UPDATE_FETCHING), u.tag);
         ImGui::ProgressBar(u.total > 0 ? (float)u.done / (float)u.total : 0, ImVec2(bw, 0), text);
@@ -358,6 +362,33 @@ static void state_line(bool ok, const char *text) {
 // plays, then Settings, Game files and the desktop shortcut, Quit last and apart), the game files' state at the lower
 // left and the version at
 // the lower right. The picture is the background's (launcher_backdrop.cpp): the player's splash.png, or the logo's flag.
+// What the offered update changes (update.py notes_summary), in a panel to the right of the column, its top at the
+// update button's, a few lines that scroll; nothing when the window leaves too little room beside the column.
+static void update_notes(float w, float h, float x) {
+    UpdateState u = update_state();
+    if (!L.notes_y || u.phase != UPDATE_OFFER || !u.notes[0]) return;
+    float s = L.scale, nw = fminf(520 * s, w - x - 56 * s);
+    if (nw < 260 * s) return;
+    float lh = ImGui::GetTextLineHeightWithSpacing(), most = fminf(lh * 9, h * 0.5f);
+    ImGui::SetNextWindowPos(ImVec2(x, L.notes_y));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(nw, 0), ImVec2(nw, most));
+    ImGui::SetNextWindowBgAlpha(0.88f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col4(LOOK_PANEL));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14 * s, 10 * s));
+    ImGui::Begin("##update_notes", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                                                ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
+                                                ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
+    ImGui::TextColored(col4(LOOK_HEADING), "%s", menu_text(UI_LAUNCH_UPDATE_NOTES));
+    ImGui::PushStyleColor(ImGuiCol_Text, col4(LOOK_DIM));
+    ImGui::PushTextWrapPos(nw - 14 * s);
+    ImGui::TextUnformatted(u.notes);
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+}
+
 static void page_main(float w, float h) {
     float s = L.scale, left = 96 * s, cw = 440 * s, lh = ImGui::GetTextLineHeight();
     bool ready = rt_game_present() && update_state().phase != UPDATE_FETCHING;
@@ -437,8 +468,10 @@ static void page_main(float w, float h) {
         ImGui::TextColored(col4(LOOK_DIM), "%s", L.shortcut_note);
         ImGui::PopTextWrapPos();
     }
+    float col_right = ImGui::GetWindowPos().x + ImGui::GetWindowWidth();
     ImGui::End();
     ImGui::PopStyleVar(2);
+    update_notes(w, h, col_right + 32 * s);
 
     // the game files at the lower left, the version at the lower right
     ImDrawList *fg = ImGui::GetForegroundDrawList();

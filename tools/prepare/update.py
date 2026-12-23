@@ -17,7 +17,8 @@ Why: each test build had to be fetched by hand from a CI artifact, which needs a
 
 Output: one event per line on stdout, as prepare.py's:
   check  "update <tag> <bytes>" when the latest release is newer than --version, "latest" when not; with --channel test
-         first "testkey ok|refused|missing"
+         first "testkey ok|refused|missing"; after "update", "notes <text>": what the release changes, from its notes
+         (the summary paragraph, then each change's title or first sentence; "\n" between lines, markup removed)
   fetch  "progress <done> <total>", then "ready <path>": the AppImage (Linux) or the package's top folder (Windows)
   clean  "cleaned <n>"
   any    "error <command> <message>"
@@ -106,6 +107,47 @@ def package(rel: dict, os_name: str) -> dict | None:
     return None
 
 
+NOTES_MAX = 3000  # the launcher's buffer (launcher_update.h UpdateState.notes)
+
+
+def notes_summary(body: str) -> str:
+    """What a release changes, short, for the launcher's offer: the paragraph before the first heading, then each
+    top-level item under "## Changes" (tools/build/notes.py's layout) by its bold title, else its first sentence; a test
+    build's one line as it is.
+    Markdown's ** and ` go, lines are joined with a literal \\n so the event stays one line."""
+    text = (body or "").replace("\r", "")
+    if text.startswith("Test build ") and "\n" not in text.strip():   # publish-test.yml's line: its build and branch
+        text = ", ".join(text.split(", ")[:2])
+    head, _, rest = text.partition("\n## ")
+    lines = [" ".join(head.split())] if head.strip() else []
+    if rest.startswith("Changes"):
+        section = rest.split("\n## ", 1)[0]
+        items, cur = [], None
+        for ln in section.splitlines()[1:]:
+            if ln.startswith("- "):
+                cur = [ln[2:]]
+                items.append(cur)
+            elif cur is not None and ln.startswith("  ") and not ln.lstrip().startswith("- "):
+                cur.append(ln.strip())
+        for it in items:
+            item = " ".join(" ".join(it).split())
+            if item.startswith("**") and "**" in item[2:]:
+                first = item[2 : item.index("**", 2)]   # the change's own title
+            else:
+                end = item.find(". ")
+                first = item if end < 0 else item[: end + 1]
+            lines.append("- " + (first if len(first) <= 160 else first[:157].rstrip() + "..."))
+    out = "\\n".join(lines).replace("**", "").replace("`", "")
+    return out if len(out) <= NOTES_MAX else out[: NOTES_MAX - 3] + "..."
+
+
+def emit_offer(rel: dict, os_name: str) -> None:
+    emit("update", rel["tag_name"], package(rel, os_name)["size"])
+    notes = notes_summary(rel.get("body", ""))
+    if notes:
+        emit("notes", notes)
+
+
 def latest_release() -> dict:
     with get(f"https://api.github.com/repos/{REPO}/releases/latest", CHECK_TIMEOUT) as r:
         rel = json.load(r)
@@ -170,12 +212,14 @@ def check(args: argparse.Namespace) -> None:
     version = os.environ.get("ORBITALS_UPDATE_AS") or args.version
     if args.channel != "test":
         current = version_key(version)
-        tag, asset = latest_asset(args.os)
-        latest = version_key(tag)
+        rel = latest_release()
+        if not package(rel, args.os):
+            raise ValueError(f"release {rel['tag_name']} has no package for {args.os}")
+        latest = version_key(rel["tag_name"])
         if current is None or latest is None or latest <= current:
             emit("latest")
             return
-        emit("update", tag, asset["size"])
+        emit_offer(rel, args.os)
         return
     token, tests = read_key(), []
     if not token:
@@ -195,7 +239,7 @@ def check(args: argparse.Namespace) -> None:
     if not rel:
         emit("latest")
         return
-    emit("update", rel["tag_name"], package(rel, args.os)["size"])
+    emit_offer(rel, args.os)
 
 
 def fetch(args: argparse.Namespace) -> None:

@@ -12,3 +12,5 @@ node internet/tests/run_ui.cjs
 This selects the Windows session branch for the fixture but uses actual POSIX UDP sockets. It is not a Windows or actual game test. The test only uses loopback (no STUN). No fixture is needed on the players' PCs.
 
 `lan_baseline.c`: compares the original and modified LAN host/join overlays and private address checks.
+
+`run_ui.cjs`: the same pairing through the launcher's protocol (`ORBITALS_INTERNET_UI=1`, `OTUI` lines), the host first given a wrong response, which it must ask again for.
