@@ -5,6 +5,45 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.7.3] - 2026-12-23
+
+**LAN co-op over the internet** (experimental): two PCs on different networks, each running its own game, with no
+VPN or Steam. The browser stream is now **encoded by the graphics card** (H.264) when it can. The game code and the
+shaders do not change: no new setup is needed after this update. The zip is about 40 MB larger (the Internet helper).
+
+### Changes
+
+- **LAN co-op over the internet** (start screen > **LAN co-op** > **Internet: Host** or **Internet: Join**): a window
+  opens on each PC; the host sends the invitation it shows to their friend, the friend pastes it and sends back the
+  response, and the game starts on both, as a LAN session. Send them privately (a direct message): they expire after
+  15 minutes. The connection is direct between the two PCs (WebRTC, with libdatachannel), with no relay server: it can
+  fail when both players are behind restrictive routers or mobile networks, and the window says so. Windows may ask to
+  let `node.exe` (the helper, in the new `internet` folder) use the network: allow it. Only the other player's game
+  is reached; the ordinary LAN co-op does not change. From the other assistant's work, packaged and checked here.
+- **Online play in a browser**: the picture is encoded by the graphics card's own encoder (NVIDIA NVENC, AMD AMF, Intel
+  Quick Sync, through Windows Media Foundation) as H.264 when the friend's browser decodes it, instead of VP8 on the
+  processor. Same picture quality, less work for the processor. VP8 stays when the browser or the PC cannot, and after
+  any encoder error. `stream_codec = vp8` in `orbitals.ini` keeps VP8. The page's **Stats** show the codec.
+
+### Tested
+
+- LAN co-op over the internet, Windows (owner, 23/12/2026, test builds of this code): host i7-13700KF and RTX 4080 on
+  Ethernet, guest i7-4790K and RTX 2060 SUPER on 4G; the Deluxe add-on on both, both players playing, no error. The
+  ordinary LAN co-op still works with the same build.
+- Online play in a browser (owner, 22/12/2026, RTX 4080): H.264 in Firefox, Chrome and Edge, 30 frames a second from
+  capture to the screen with none lost at 1080p, 720p and 480p, switched during play; the same quality as VP8.
+- The Windows build passes in CI.
+
+### Known issues
+
+- LAN co-op over the internet has no relay yet: two players both on mobile networks, or both behind a shared address
+  (CGNAT), may not connect. Not tried yet.
+- H.264 was tried on an NVIDIA card only; on AMD or Intel an encoder error falls back to VP8.
+- Chapter 6 is slow even on fast PCs (about 18 fps on an i7-13700KF and RTX 4080).
+- On an RTX 4080 the game sometimes stops at the start, just after the logos (`upload submit failed (-4)`); starting
+  again works.
+- The GPU hang at a death in split screen on some AMD cards (#25) is not fixed yet.
+
 ## [0.7.2] - 2026-12-22
 
 The browser link comes faster and says when Cloudflare is the problem, a **Copy the link** button, and the
