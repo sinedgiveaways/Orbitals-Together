@@ -936,7 +936,9 @@ diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
   et `20261223-020808` (invité, 4790K + RTX 2060 SUPER : `guest virtual 10.77.0.2`) : paquets échangés dans les deux
   sens, add-on Deluxe monté des deux côtés, parties de 7 878 et 5 393 images, fin normale, aucune erreur. Fps de
   l'invité (11,8 de moyenne) : ceux du vieux PC, pas du réseau. À confirmer : deux réseaux vraiment distincts, et une
-  partie LAN classique avec ce build (le seul LAN classique du diagnostic vient de `f416f7e`).
+  partie LAN classique avec ce build. **Confirmé (mainteneur)** : hôte RTX 4080 en Ethernet, invité RTX 2060 SUPER en
+  **4G** : la connexion directe passe sans relais dans ce cas (le côté 4G n'est pas toujours bloquant quand l'autre
+  est joignable). LAN classique avec `test-95c5464` : fonctionne parfaitement.
 
   **23/12/2026 — build autonome Windows x64 (ChatGPT)** : à la demande du mainteneur, compilation du lanceur natif PE x64 via Zig 0.15.2 et paquet portable avec Node 24.24.0 et le binding Windows 0.33.7 officiel (libdatachannel 0.24.6). SHA256 de node.exe comparé au SHASUMS256 officiel ; ZIP vérifié. Le diagnostic direct est strictement loopback, sans TURN ni STUN, et échoue à la moindre perte ou corruption. Quatre sessions du même code sous Linux (trois directement et une via le lanceur compilé Linux), 4 800 datagrammes simultanés reçus intacts, toutes les 11 tailles et les 200 RTT par session validés. Ce n'est **pas** un build du jeu : aucun changement de runtime Orbitals ni lancement Windows effectué. Archive de test portable fournie au mainteneur : `Orbitals-LAN-P2P-Test-Windows-x64.zip`, SHA256 `90be0e5324b9d29dd900992e07d15bda2cb0a75d4554948287c7e00c4403ed77`. Prochaine étape réelle : intégration native dans les sockets LAN et signalisation autorisée avant un premier EXE du jeu. Ne pas répéter le test loopback déjà validé.
 
