@@ -8210,3 +8210,15 @@ index 3bf5ddd..bca25c2 100644
 - FSR 3.1 : un seul essai Sined, `Test-FSR31.cmd`, puis chercher `temporal: FSR3.1 view 0` et `view 1` dans `logs/orbitals.log`. Pas de Prepare.
 - Prompts : nouvel ID jeu `4356f5935fd25ee0`, donc **Prepare obligatoire** sur une copie de l'installation 0.7.3 ; chercher `native prompts: ... icon replaced`, vérifier manette Xbox, PlayStation, Switch et un remappage.
 - Les deux patchs visent des bases antérieures à `main` (0.7.4 + #201). Si le test passe, Kiro les rebase sur `main` (`git apply --check`), build CI de test, relecture (licence MIT du SDK AMD jointe, gardes opt-in, rien de Liftoff copié, aucune donnée du jeu).
+
+## 23/12/2026 — Prompts natifs : build de test fait par Kiro depuis main (Kiro)
+
+- Sined n'a pas confiance dans le ZIP de teupu : Kiro refait le build depuis `main` (0.7.4 + #201), branche `test/native-prompts` (`edb2f9d`), build CI `test-edb2f9d` (zip `orbitals-together-0.7.4-9-gedb2f9d-windows-x64.zip`), Tests CI OK. Le patch de teupu (bloc `<details>` ci-dessus) s'applique tel quel sur `main`.
+- Relu ligne par ligne. Modifications de Kiro :
+  - hunk `glyphs.c` retiré (il changeait les icônes PicFont pour tout le monde, même sans l'option) ; la règle « manette Nintendo + disposition Xbox → icônes Xbox » est déplacée dans `native_prompts.c target_platform`, donc seulement avec l'option ;
+  - option lue une fois par `cfg_version` (pas de `getenv` + recherche à chaque appel sur le thread du jeu) et sortie immédiate vers la fonction d'origine quand l'option est absente ;
+  - `NATIVE_PROMPTS` ajouté aux clés connues de `cfg.c` (réglable dans `orbitals.ini` : `native_prompts = 1`) ; `docs/environment-variables.md` régénéré ;
+  - stub `cfg_version` dans `tests/c/native_prompts_test.c`, `# noqa: E402` sur l'import de `gen.py`.
+- Tests locaux Kiro : `tests/test_native_prompts.py` OK ; test C compilé avec clang 22 (ziglang) : 198 cas PASS en -O0, -O1 UBSan trap et -O2 (avec `-UNDEBUG` : le test met `fread`/`mmap` dans des `assert`, il casse si NDEBUG est défini). Aucun essai en jeu.
+- Effet pour tous : `recomp/*.py` et `runtime/cpu/cpu.h` changent, donc nouvel ID jeu et **Prepare obligatoire** avec ce build (et avec toute release qui l'intègre). Les wrappers sont toujours générés (si la build-id et les mots d'instructions correspondent) mais ne font qu'appeler l'original sans l'option.
+- Licence : code indépendant d'après la doc publique Liftoff (AGPL), rien copié ; aucune donnée du jeu.
