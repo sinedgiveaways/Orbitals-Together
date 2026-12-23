@@ -1012,6 +1012,8 @@ diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
   double tampon, et l'encodeur n'envoie pas une image plus tôt après la précédente que l'écart de leurs heures
   d'affichage (sinon le navigateur dessine les deux dans la même vsync). 60 seulement en H.264 (`h264_open` prend
   maintenant les fps ; GOP 2 s) ; VP8 reste à 30. Sans génération d'images rien ne change. Non testé en jeu.
+  Build `test-796dfe6`. Test en attente : **nouvelle panne des quick tunnels Cloudflare le 23/12 vers 14:19** (tunnel
+  enregistré, nom NXDOMAIN plus d'une minute, chez Kiro et chez le mainteneur). Deuxième panne en deux jours.
 
   **23/12/2026 — build autonome Windows x64 (ChatGPT)** : à la demande du mainteneur, compilation du lanceur natif PE x64 via Zig 0.15.2 et paquet portable avec Node 24.24.0 et le binding Windows 0.33.7 officiel (libdatachannel 0.24.6). SHA256 de node.exe comparé au SHASUMS256 officiel ; ZIP vérifié. Le diagnostic direct est strictement loopback, sans TURN ni STUN, et échoue à la moindre perte ou corruption. Quatre sessions du même code sous Linux (trois directement et une via le lanceur compilé Linux), 4 800 datagrammes simultanés reçus intacts, toutes les 11 tailles et les 200 RTT par session validés. Ce n'est **pas** un build du jeu : aucun changement de runtime Orbitals ni lancement Windows effectué. Archive de test portable fournie au mainteneur : `Orbitals-LAN-P2P-Test-Windows-x64.zip`, SHA256 `90be0e5324b9d29dd900992e07d15bda2cb0a75d4554948287c7e00c4403ed77`. Prochaine étape réelle : intégration native dans les sockets LAN et signalisation autorisée avant un premier EXE du jeu. Ne pas répéter le test loopback déjà validé.
 
