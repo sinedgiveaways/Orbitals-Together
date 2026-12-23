@@ -12,6 +12,7 @@ typedef struct {
     long long done, total;    // of the download
     char path[1200];          // UPDATE_READY: the AppImage (Linux) or the package's folder (Windows)
     char error[512];          // UPDATE_FAILED: why
+    char notes[3000];         // UPDATE_OFFER: what it changes (update.py's "notes", lines split on '\n'), or ""
 } UpdateState;
 
 // RECOMPLAUNCHER=1: started by RecompLauncher, which installs and updates our releases itself. Nothing here checks,

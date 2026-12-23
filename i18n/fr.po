@@ -1804,6 +1804,10 @@ msgctxt "UI_LAUNCH_UPDATE"
 msgid "Update to %s (%d MB)"
 msgstr "Mettre à jour vers %s (%d Mo)"
 
+msgctxt "UI_LAUNCH_UPDATE_NOTES"
+msgid "What it changes:"
+msgstr "Ce qui change :"
+
 #. printf format: keep every %... conversion, in the same order.
 msgctxt "UI_LAUNCH_UPDATE_FETCHING"
 msgid "Downloading %s"

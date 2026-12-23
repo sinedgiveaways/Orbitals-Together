@@ -268,6 +268,19 @@ static void update_row(float bw) {
     if (u.phase == UPDATE_OFFER) {
         snprintf(text, sizeof text, menu_text(UI_LAUNCH_UPDATE), u.tag, (int)((u.bytes + (1 << 19)) >> 20));
         if (ImGui::Button(text, ImVec2(bw, 0)) || getenv("ORBITALS_LAUNCHER_UPDATE")) update_fetch_start(L.exe_dir);
+        if (u.notes[0]) {   // what it changes (update.py notes_summary), in a box of a few lines that scrolls
+            ImGui::TextColored(col4(LOOK_DIM), "%s", menu_text(UI_LAUNCH_UPDATE_NOTES));
+            float wrap = bw - ImGui::GetStyle().ScrollbarSize - 8 * L.scale;
+            float need = ImGui::CalcTextSize(u.notes, nullptr, false, wrap).y + ImGui::GetStyle().WindowPadding.y * 2;
+            float most = ImGui::GetTextLineHeightWithSpacing() * 7;
+            ImGui::BeginChild("##update_notes", ImVec2(bw, need < most ? need : most), ImGuiChildFlags_Borders);
+            ImGui::PushStyleColor(ImGuiCol_Text, col4(LOOK_DIM));
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
+            ImGui::TextUnformatted(u.notes);
+            ImGui::PopTextWrapPos();
+            ImGui::PopStyleColor();
+            ImGui::EndChild();
+        }
     } else if (u.phase == UPDATE_FETCHING) {
         snprintf(text, sizeof text, menu_text(UI_LAUNCH_UPDATE_FETCHING), u.tag);
         ImGui::ProgressBar(u.total > 0 ? (float)u.done / (float)u.total : 0, ImVec2(bw, 0), text);

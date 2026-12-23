@@ -180,14 +180,22 @@ static bool installable(const char *exe_dir, char *dest, size_t cap) {
 
 // One event line of update.py (its header lists them).
 static void on_line(char *line) {
-    rt_log("update: %s", line);
+    if (strncmp(line, "notes ", 6)) rt_log("update: %s", line);
+    else rt_log("update: notes (%zu characters)", strlen(line) - 6);
     char *arg = strchr(line, ' ');
     if (arg) *arg++ = 0;
     SDL_LockMutex(g_lock);
     UpdateState &s = g_state;
     if (!strcmp(line, "update") && arg) {
         long long b = 0;
-        if (sscanf(arg, "%95s %lld", s.tag, &b) == 2) s.bytes = b, s.phase = UPDATE_OFFER;
+        if (sscanf(arg, "%95s %lld", s.tag, &b) == 2) s.bytes = b, s.phase = UPDATE_OFFER, s.notes[0] = 0;
+    } else if (!strcmp(line, "notes") && arg) {   // its lines come joined by a literal \n
+        char *o = s.notes, *end = s.notes + sizeof s.notes - 1;
+        for (const char *p = arg; *p && o < end; p++) {
+            if (p[0] == '\\' && p[1] == 'n') *o++ = '\n', p++;
+            else *o++ = *p;
+        }
+        *o = 0;
     } else if (!strcmp(line, "testkey") && arg) {
         g_key_status = !strcmp(arg, "ok") ? TEST_KEY_OK : !strcmp(arg, "refused") ? TEST_KEY_REFUSED : TEST_KEY_UNKNOWN;
     } else if (!strcmp(line, "latest")) {
@@ -206,7 +214,7 @@ static void on_line(char *line) {
 
 static int SDLCALL reader(void *) {
     SDL_IOStream *out = SDL_GetProcessOutput(g_proc);
-    char line[2048];
+    char line[4096];   // update.py's notes line is the longest (NOTES_MAX 3000)
     size_t n = 0;
     char c;
     for (;;) {
