@@ -8213,7 +8213,7 @@ index 3bf5ddd..bca25c2 100644
 
 ## 23/12/2026 — Prompts natifs : build de test fait par Kiro depuis main (Kiro)
 
-- Sined n'a pas confiance dans le ZIP de teupu : Kiro refait le build depuis `main` (0.7.4 + #201), branche `test/native-prompts`, build CI `publish-test.yml` (release privée `test-<sha>`). Le patch de teupu (bloc `<details>` ci-dessus) s'applique tel quel sur `main`.
+- Sined n'a pas confiance dans le ZIP de teupu : Kiro refait le build depuis `main` (0.7.4 + #201), branche `test/native-prompts` (`edb2f9d`), build CI `test-edb2f9d` (zip `orbitals-together-0.7.4-9-gedb2f9d-windows-x64.zip`), Tests CI OK. Le patch de teupu (bloc `<details>` ci-dessus) s'applique tel quel sur `main`.
 - Relu ligne par ligne. Modifications de Kiro :
   - hunk `glyphs.c` retiré (il changeait les icônes PicFont pour tout le monde, même sans l'option) ; la règle « manette Nintendo + disposition Xbox → icônes Xbox » est déplacée dans `native_prompts.c target_platform`, donc seulement avec l'option ;
   - option lue une fois par `cfg_version` (pas de `getenv` + recherche à chaque appel sur le thread du jeu) et sortie immédiate vers la fonction d'origine quand l'option est absente ;
