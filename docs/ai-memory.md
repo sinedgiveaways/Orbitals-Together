@@ -982,6 +982,35 @@ diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
   plus (celui-ci).
   **Validé (23/12, capture du mainteneur, `test-a39534d` proposant `test-37d5815`)** : panneau « Ce qui change : » à
   droite du menu, à la hauteur du bouton, menu à sa place, ligne courte du build de test. Fusionné.
+- **Setup en échec par manque de mémoire (23/12, ami du mainteneur, PC AMD, 32 threads, 63,9 Go, 0.7.3)** : `setup.log`
+  `w6tj1hw.7z` : étape generate, `numpy ... ArrayMemoryError: Unable to allocate 226. MiB` dans un des 32 workers de
+  gen.py (33 s). 32 workers prévus (60 % de la RAM / 0,7 Go) ; Windows refuse l'allocation quand la mémoire engagée
+  (RAM + fichier d'échange) est pleine, même avec de la RAM totale. Le PC du mainteneur (31,8 Go) en lance 24 sans
+  souci. **Corrigé (Kiro, branche `fix/setup-generate-memory`)** : les workers de generate limités aussi à la mémoire
+  libre au lancement (1 Go chacun), et `generate()` relance gen.py avec moitié moins de workers tant qu'une erreur de
+  mémoire revient (jusqu'à 1). Contournement immédiat : fermer les autres programmes, ou agrandir le fichier
+  d'échange de Windows (gestion automatique).
+  **Suite (23/12)** : second essai en 0.7.4, les autres programmes fermés : setup réussi (32 workers de generate,
+  99 s ; compile 582 s ; 23 394 / 23 432 shaders ; 31 min en tout). C'était donc la mémoire prise par les programmes
+  ouverts. Le correctif reste utile pour les joueurs qui ne ferment rien.
+- **AMD RX 7900 XT (RDNA 3), pilote AMD 26.10.1 (LLPC), Ryzen 9 5950X, 0.7.4, `mirror` (23/12, ami du mainteneur,
+  diagnostic `hf5824h.zip`)** : deux manettes en local (écran partagé), 12 709 images (~7 min), une mort, **pas de
+  blocage**, sortie normale, ~30 fps. Le blocage #25 n'a été vu que sur RX 6650 XT (RDNA 2, `memory = import`, Samro) :
+  pas reproduit sur RDNA 3 en `mirror` avec une seule mort. Une mort ne suffit pas à l'écarter (le blocage de Samro
+  revenait à chaque mort en écran partagé).
+- **Coop par Internet avec la 0.7.4 publiée (23/12, mainteneur et son ami)** : hôte 13700KF + RTX 4080 (diagnostic
+  `20261223-183139`), invité Ryzen 9 5950X + RX 7900 XT (`vjmz3r5.zip`), 21 820 et 23 828 images (~12-13 min), sorties
+  normales, aucune erreur ; « strictement aucun problème » (pas de décalage, de ralentissement ni de déconnexion).
+  Premier essai sur une version publiée et premier entre NVIDIA et AMD.
+- **Tunnel de secours pour le partage navigateur : écarté (23/12, mainteneur)**. Pendant la 2e panne des quick tunnels
+  Cloudflare, Kiro a testé sans compte : localhost.run (page directe, WebSocket OK, adresse qui tourne, débit partagé),
+  srv.us (page directe, WebSocket OK, clé SSH, adresse fixe par clé), Serveo et Pinggy (page d'avertissement avant la
+  nôtre ; Pinggy 60 min ; IP dans l'adresse) ; localtunnel (mot de passe = IP), bore (pas de HTTPS), ngrok/zrok/Dev
+  Tunnels (compte) écartés sans test. Décision : **Cloudflare seul** ; en panne, les alternatives sont Steam Remote Play
+  Together et la coop LAN par Internet. Ne pas reprendre sans demande.
+- **0.7.4 préparée (23/12, Kiro, demandé par le mainteneur)** : #195 (appairage Internet dans le launcher), #196 (détail
+  de la mise à jour), #197 (sauvegardes par profil). Le 60 images/s (`test/stream-60fps`) n'y est pas : il attend Cloudflare.
+  **Publiée (23/12)** : tag `v0.7.4`, run publish 51376116952, notes posées avec `tools/build/notes.py`, release « latest ».
 - **Décisions du mainteneur (23/12)** : pas de résolution 3D automatique, pas de relais TURN pour la coop par Internet,
   et le plantage au démarrage sur RTX 4080 est oublié (plus revu). Ne pas les reprendre sans demande.
 - **Sauvegardes dans le launcher (23/12, Kiro, branche `feat/save-backups`, demandé par le mainteneur)** : page Profils,
@@ -8185,3 +8214,62 @@ index 3bf5ddd..bca25c2 100644
 ```
 
 </details>
+
+## 23/12/2026 — Relecture Kiro des builds FSR 3.1 et prompts natifs (Kiro)
+
+- Kiro a lu les deux entrées de teupu (FSR 3.1 base `5d77a1d`, prompts natifs base `0ee67fb`). Kiro n'a ni Windows, ni GPU, ni le jeu : **il ne peut pas faire le test en jeu demandé pour les prompts**. Le premier essai réel revient à Sined (ou à teupu si elle obtient le jeu).
+- FSR 3.1 : un seul essai Sined, `Test-FSR31.cmd`, puis chercher `temporal: FSR3.1 view 0` et `view 1` dans `logs/orbitals.log`. Pas de Prepare.
+- Prompts : nouvel ID jeu `4356f5935fd25ee0`, donc **Prepare obligatoire** sur une copie de l'installation 0.7.3 ; chercher `native prompts: ... icon replaced`, vérifier manette Xbox, PlayStation, Switch et un remappage.
+- Les deux patchs visent des bases antérieures à `main` (0.7.4 + #201). Si le test passe, Kiro les rebase sur `main` (`git apply --check`), build CI de test, relecture (licence MIT du SDK AMD jointe, gardes opt-in, rien de Liftoff copié, aucune donnée du jeu).
+
+## 23/12/2026 — Prompts natifs : build de test fait par Kiro depuis main (Kiro)
+
+- Sined n'a pas confiance dans le ZIP de teupu : Kiro refait le build depuis `main` (0.7.4 + #201), branche `test/native-prompts` (`edb2f9d`), build CI `test-edb2f9d` (zip `orbitals-together-0.7.4-9-gedb2f9d-windows-x64.zip`), Tests CI OK. Le patch de teupu (bloc `<details>` ci-dessus) s'applique tel quel sur `main`.
+- Relu ligne par ligne. Modifications de Kiro :
+  - hunk `glyphs.c` retiré (il changeait les icônes PicFont pour tout le monde, même sans l'option) ; la règle « manette Nintendo + disposition Xbox → icônes Xbox » est déplacée dans `native_prompts.c target_platform`, donc seulement avec l'option ;
+  - option lue une fois par `cfg_version` (pas de `getenv` + recherche à chaque appel sur le thread du jeu) et sortie immédiate vers la fonction d'origine quand l'option est absente ;
+  - `NATIVE_PROMPTS` ajouté aux clés connues de `cfg.c` (réglable dans `orbitals.ini` : `native_prompts = 1`) ; `docs/environment-variables.md` régénéré ;
+  - stub `cfg_version` dans `tests/c/native_prompts_test.c`, `# noqa: E402` sur l'import de `gen.py`.
+- Tests locaux Kiro : `tests/test_native_prompts.py` OK ; test C compilé avec clang 22 (ziglang) : 198 cas PASS en -O0, -O1 UBSan trap et -O2 (avec `-UNDEBUG` : le test met `fread`/`mmap` dans des `assert`, il casse si NDEBUG est défini). Aucun essai en jeu.
+- Effet pour tous : `recomp/*.py` et `runtime/cpu/cpu.h` changent, donc nouvel ID jeu et **Prepare obligatoire** avec ce build (et avec toute release qui l'intègre). Les wrappers sont toujours générés (si la build-id et les mots d'instructions correspondent) mais ne font qu'appeler l'original sans l'option.
+- Licence : code indépendant d'après la doc publique Liftoff (AGPL), rien copié ; aucune donnée du jeu.
+- **Limite connue avant le test de Sined (vieux PC, J1 manette PlayStation, J2 manette Xbox)** : le choix de la famille d'icônes (`glyphs_kind`) suit seulement la manette du **joueur 1** (`input.c pad_adopt` remplit `pad_labels` et `pad_layout_shown` pour `pad` seul ; les manettes `extra[p]` n'ont que `extra_east_a`). Les wrappers natifs ne reçoivent aucune information de joueur (x0..x3 : asset, FKey, plateforme demandée, slot). Résultat attendu de ce build : icônes PlayStation pour les deux vues, y compris la vue du J2 à la manette Xbox. Le chemin PicFont de base a la même limite. Pour des icônes par joueur, il faudrait d'abord trouver dans l'exefs (`q.py fn main+0x40c8420` / `main+0x40c7760`, appelants) d'où vient le joueur ou le contrôleur local, puis exposer les libellés de chaque manette `extra[p]`.
+
+## 23/12/2026 — Prompts natifs : premier essai en jeu (test-edb2f9d) et build 2 par joueur (Kiro)
+
+- **Essai Sined (vieux PC, J1 gauche DualSense, J2 droite Xbox One S)**, diag `orbitals-diagnostic-20261223-204911.zip`, captures `20261223-204328.7z` (release privée) : `native face keys verified`, puis `action icon replaced platform=1` (plafond de 12 lignes atteint). Croix, rond, carré PlayStation affichés (écran titre, Partie locale, sélection, cinématique, en jeu) **pour les deux vues**, comme prévu (choix global sur la manette du J1). **ZL/ZR restent Switch** (« ZL TIRER », « ZR ARROSER »). Aucun plantage. La manette Xbox n'est arrivée qu'à la ligne 2720 du log, après les premiers prompts.
+- **Analyse exefs (bindb local, rien poussé)** :
+  - action `main+0x40c7760` : les deux appelants (`0x40c7610` dans `0x40c7580`, `0x40d64b0`) passent en **x6 le joueur propriétaire du widget** (vtable +0x320 = GetOwningPlayer), transmis à `0x40cd940` → `0x40c9700` (touches liées à l'action **pour ce joueur**). Le jeu écrit ensuite la texture plateforme 3 (Switch) en dur pour les touches manette.
+  - `GetPlayerControllerID` natif `main+0x31f5610` (trouvé via la table UFunction : nom `0x77918cf`, exec `0x2dbd5b0`) : `Player` (ULocalPlayer) à **PC+0x348**, `ControllerId` à **LP+0x100**.
+  - lookup par touche `main+0x40c8420` : appelant widget `0x4658140` (x19 = widget, plateforme = `0x4c4f0` qui renvoie 3 en dur, ou 2 sans joueur), appelant Blueprint `0x40b3f34` sans joueur.
+- **Build 2 (branche `test/native-prompts`)** :
+  - `input.c/h` : `input_player_pad_family(player)` (famille des libellés de chaque manette, posée à l'ouverture, remise à 0 à la déconnexion/promotion) ;
+  - `native_prompts.c` : joueur = ControllerId du propriétaire (action : x6 ; lookup : seulement si LR = `0x465836c`, on rappelle le vfunc +0x320 du widget x19 via `rt_call`) ; J2 avec manette propre et `button_icons = auto` → sa famille et sa disposition (`input_pad_layout_pick`) ; sinon icônes du J1 ;
+  - gâchettes : alias `Gamepad_LeftTriggerAxis` / `Gamepad_RightTriggerAxis` (hypothèse : Enhanced Input lie les gâchettes en axes ; non prouvé), remplacement = première entrée du bouton physique qui a une texture pour la plateforme, `match_switch` ignore les clés inconnues au lieu d'abandonner ;
+  - logs : `action icon replaced|kept ... player=N key=...`, `key icon replaced|kept` (24 lignes max par type), pour voir la raison si ZL/ZR restent Switch ;
+  - gardes `recomp/native_prompts.py` étendues aux mots des appelants (x6, x19, vtable +0x320) et de `GetPlayerControllerID` (+0x348, +0x100) ; vérifiées sur le vrai `main` 1.0.5 (les deux cibles restent émises).
+- Tests : C 259 cas PASS (-O0, -O1 UBSan trap, -O2 `-UNDEBUG`), dont J2 Xbox pendant que J1 PlayStation ; pytest `test_native_prompts.py`, `docs/check.py`, `cfg_rows.py` OK. Non vérifié : que le ControllerId du J2 vaut 1 dans le vrai jeu (le log le dira : `player=2`).
+
+## 23/12/2026 — Prompts natifs : essai du build 2 (test-170fc8e) raté pour le J2, build 3 (Kiro)
+
+- **Essai Sined** (`orbitals-diagnostic-20261223-214421.zip`, captures `20261223-214043.7z`) : les deux manettes branchées dès le départ (DualSense J1, Xbox One S « for player 2 »). Icônes PlayStation **encore des deux côtés**. Le log ne dit que `player=0`, c'est-à-dire joueur inconnu (le log affiche player+1) : la lecture du joueur a échoué à chaque fois. Aussi des `action icon kept ... key=?` : la texture Switch ne correspondait à aucune touche connue. Pas de capture avec ZL/ZR cette fois.
+- **Cause** : le slot de vtable +0x320 du widget est **GetOwningLocalPlayer**, pas GetOwningPlayer (thunks Blueprint `main+0x26cbbb0` → +0x320, `main+0x26cbc40` → +0x318). x6 est donc déjà le **ULocalPlayer** : il fallait lire `ControllerId` à x6+0x100, pas passer par PC+0x348. Le build 2 lisait des données sans rapport avec le joueur (lectures protégées, aucun plantage).
+- **Build 3** (`d6edf64`, build `test-d6edf64`, Tests CI OK) : `player_of` lit ControllerId à `lp+0x100` et logge une fois chaque nouveau local player (`native prompts: local player 0x... ControllerId N`). Garde `0x26cbbd8` ajoutée à la place de `0x31f5610`. Axes de stick (`Gamepad_Left2D/LeftX/LeftY`, idem Right) : la texture de la même touche pour la plateforme, sans passer par les bindings. Quand la touche est inconnue, le log donne son FName : `unknown key FName 0x...`.
+- Tests : C 343 cas PASS (-O0, -O1 UBSan trap, -O2 `-UNDEBUG`), gardes OK sur le vrai `main`, pytest et docs OK.
+
+## 23/12/2026 — Prompts natifs : essai du build 3 (test-d6edf64) (Kiro)
+
+- **Essai Sined** (`orbitals-diagnostic-20261223-231949.zip`, captures `20261223-231459.7z`). La manette Xbox est encore arrivée tard (ligne 1876, après l'écran titre).
+- **En jeu : bon.** Le J1 (DualSense) a ses icônes PlayStation (rond, carré, R2 ARROSER) et le J2 (Xbox) les siennes (B pour passer, X, RT LANCER LE GRAPPIN, LT TIRER). **Les gâchettes sont bonnes des deux côtés.** Log : `local player 0x8000a2e60 ControllerId 0`, puis `0x8001acb80 ControllerId 1` (ligne 6161, après la sélection des personnages). Le J2 a des lignes `action icon kept platform=2 player=2 key=...` alors que ses icônes Xbox sont bien affichées : cause non cherchée (peut-être déjà écrites par un autre chemin).
+- **Menus : pas bon.** Dans « Partie locale » et la sélection des personnages, le panneau du J2 montre la croix PlayStation. Le log explique pourquoi : seul le local player 0 (J1) existe jusqu'à la ligne 6161, donc tous les widgets de ces écrans appartiennent au J1. Pour corriger, il faudrait trouver dans ces widgets l'index de l'emplacement (J1/J2) et le relier à la manette de ce joueur. Ce travail de rétro-ingénierie n'est pas fait.
+- **Dessins des manettes** (Partie locale) : toujours Manette Pro / Joy-Con Switch. Sined a montré une photo d'écran avec une DualSense dessinée à la place (source inconnue). Liftoff a abandonné son essai sur ces dessins. Il n'y a pas de dessin PlayStation/Xbox connu dans la version Switch, et AGENTS.md interdit d'ajouter des images du jeu. Seule voie possible : des dessins originaux faits par le runtime (comme `glyph_draw.c`), à décider avec Sined.
+
+## 23/12/2026 — Prompts natifs : build 4, diagnostic des menus et autres modes de jeu (Kiro)
+
+- Sined choisit l'option A (icônes du J2 dans « Partie locale » et la sélection des personnages) et demande que ça marche aussi en LAN, en LAN par Internet, en Steam Remote Play Together et en ligne par navigateur.
+- **Par mode** (raisonnement, non testé en jeu) :
+  - LAN et LAN par Internet : chaque PC a un seul joueur local (ControllerId 0) et sa propre manette, donc le chemin du J1 suffit ;
+  - Steam Remote Play Together : la manette d'un invité est une manette virtuelle SDL dans `extra[p]`, donc `input_player_pad_family` la lit comme une manette locale (libellés SDL, issus du type que donne Steam) ; un invité au clavier n'a pas de famille, donc icônes du J1 ;
+  - navigateur : la page envoie maintenant le type de manette (d'après `gp.id` : 054c/playstation/dualsense/dualshock donne 2, 057e/nintendo/pro controller/joy-con donne 3, sinon 1) dans les bits 16-17 du champ boutons du paquet 0x11. `stream_win.c apply_input` le passe à `input_remote_pad_family` (nouveau, `input.c/h`), remis à 0 au départ du joueur. Une page restée en cache envoie 0, donc icônes du J1. Le JS de la page passe `node --check`.
+- Build `test-ad1dc99` (`ad1dc99`, Tests CI OK). **Menus : diagnostic d'abord.** Le joueur propriétaire ne suffit pas (tout appartient au J1). L'action wrapper logge une fois par widget la chaîne de ses outers (UObjectBase : classe +0x10, nom +0x18, outer +0x20, confirmé par `IsA` `main+0x3e5fd0`), avec les noms donnés par le `FName::ToString` du jeu (`main+0x257070`, via le thunk `Conv_NameToString` `main+0x2eeaf50`, puis `FMemory::Free` `main+0xbf040`). Le widget se lit à l'entrée : x19 si LR = `0x40c7614`, `[x21+0xf0]` si LR = `0x40d64b4`. Mots vérifiés **au runtime** (pas dans `recomp/`), donc **pas de nouveau Set up**. Ligne : `native prompts: widget player=N platform=P: nom (classe) < nom (classe) < ...`, au plus 48 widgets.
+- Suite : avec ces noms, associer le panneau du J2 au joueur 2 dans le build 5.
