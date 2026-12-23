@@ -11,6 +11,7 @@
 //   <profile>/save-tx/                 the save mount's working copy and Commit's staging (section "save
 //                                      transactions")
 //   <profile>/save-backup/<time>/      the three committed saves before the current one
+//   <profile>/save-restore             a backup's name the launcher asks the next start to restore (save_restore)
 //   <profile>/temp/                    emptied at start
 //   <profile>/cache/<index>/           cache storage
 //
@@ -591,6 +592,49 @@ static void save_recover(void) {
     rt_log("host save recovery: %s", did);
 }
 
+// The launcher's Restore (launcher_saves.cpp): <profile>/save-restore names one of save-backup's folders. At the next
+// start, after the recovery, the current save goes to save-backup like a commit's replaced one (rotate_backup: the
+// newest three stay, so it can be restored back) and a copy of the chosen backup becomes save/<uid>; the request is
+// deleted either way. A name that is not one of save-backup's folders, or a copy that fails, changes nothing.
+static void save_restore(void) {
+    char req[PATH_CAP];
+    snprintf(req, sizeof req, "%s/save-restore", profile);
+    uint64_t size = 0;
+    uint8_t *text = plat_file_exists(req) ? plat_file_read(req, &size) : NULL;
+    if (!text) return;
+    char name[48] = "";
+    size_t n = 0;
+    while (n < size && n + 1 < sizeof name && text[n] > ' ') name[n] = (char)text[n], n++;
+    name[n] = 0;
+    free(text);
+    plat_file_delete(req);
+    static char names[64][48];
+    int count = backup_names(names), found = 0;
+    for (int i = 0; i < count; i++) found |= !strcmp(names[i], name);
+    if (!found || *ready_root) {
+        rt_log("host save restore: %s", !found ? "no such backup; nothing changed" : "a commit still waits; nothing changed");
+        return;
+    }
+    char *src = join(backup_root, name);
+    int files = 0, linked = 0;
+    uint64_t bytes = 0;
+    if (remove_tree(new_root) || copy_tree(src, new_root, NULL, 1, &files, &linked, &bytes)) {
+        remove_tree(new_root);
+        rt_log("host save restore: cannot copy backup %s; nothing changed", name);
+    } else if (exists(save_root) && move_dir(save_root, old_root, SWAP_TRIES)) {
+        remove_tree(new_root);
+        rt_log("host save restore: the current save is in use; nothing changed");
+    } else if (move_dir(new_root, save_root, MOVE_TRIES)) {
+        move_dir(old_root, save_root, MOVE_TRIES);   // back as it was
+        rt_log("host save restore: cannot put backup %s in place; nothing changed", name);
+    } else {
+        rotate_backup();   // the save it replaced, now a backup itself
+        rt_log("host save restore: backup %s restored (%d files, %.1f MiB); the save it replaced is in save-backup", name,
+               files, bytes / 1048576.0);
+    }
+    free(src);
+}
+
 // The first save mount: a fresh working copy of the newest save.
 static void work_create(void) {
     int n = 0, linked = 0;
@@ -717,6 +761,7 @@ static void storage_init(void *param) {
     snprintf(new_root, sizeof new_root, "%s/new", tx_root);
     snprintf(old_root, sizeof old_root, "%s/old", tx_root);
     save_recover();   // before save_root is created: an absent save_root means a commit to complete
+    save_restore();
     make_dirs(save_root);
     snprintf(p, sizeof p, "%s/temp", profile);
     remove_tree(p);

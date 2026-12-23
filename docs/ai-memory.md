@@ -982,6 +982,17 @@ diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
   plus (celui-ci).
   **Validé (23/12, capture du mainteneur, `test-a39534d` proposant `test-37d5815`)** : panneau « Ce qui change : » à
   droite du menu, à la hauteur du bouton, menu à sa place, ligne courte du build de test. Fusionné.
+- **Décisions du mainteneur (23/12)** : pas de résolution 3D automatique, pas de relais TURN pour la coop par Internet,
+  et le plantage au démarrage sur RTX 4080 est oublié (plus revu). Ne pas les reprendre sans demande.
+- **Sauvegardes dans le launcher (23/12, Kiro, branche `feat/save-backups`, demandé par le mainteneur)** : page Profils,
+  section « Sauvegardes de ce profil » du joueur qui jouera : « Ouvrir le dossier des sauvegardes » (`plat_open_folder`
+  sur le dossier du profil, pour copier les sauvegardes sur un autre PC) et la liste des trois sauvegardes précédentes
+  que le jeu garde déjà (`save-backup/<UTC>`, affichées en heure locale), chacune avec « Restaurer » et confirmation.
+  Restaurer écrit seulement `<profile>/save-restore` (nom du dossier) ; au lancement suivant `fs_host.c save_restore`,
+  après la récupération, copie la sauvegarde choisie en `save-tx/new`, met la sauvegarde actuelle en `old`, puis
+  `new` -> `save/<uid>`, et `rotate_backup` range l'ancienne parmi les sauvegardes (on peut y revenir). Nom inconnu,
+  commit en attente, copie ou déplacement impossible : rien ne change, une ligne `host save restore:` le dit. « Annuler »
+  efface la demande. 8 textes en anglais et français. Non testé en jeu.
 
   **23/12/2026 — build autonome Windows x64 (ChatGPT)** : à la demande du mainteneur, compilation du lanceur natif PE x64 via Zig 0.15.2 et paquet portable avec Node 24.24.0 et le binding Windows 0.33.7 officiel (libdatachannel 0.24.6). SHA256 de node.exe comparé au SHASUMS256 officiel ; ZIP vérifié. Le diagnostic direct est strictement loopback, sans TURN ni STUN, et échoue à la moindre perte ou corruption. Quatre sessions du même code sous Linux (trois directement et une via le lanceur compilé Linux), 4 800 datagrammes simultanés reçus intacts, toutes les 11 tailles et les 200 RTT par session validés. Ce n'est **pas** un build du jeu : aucun changement de runtime Orbitals ni lancement Windows effectué. Archive de test portable fournie au mainteneur : `Orbitals-LAN-P2P-Test-Windows-x64.zip`, SHA256 `90be0e5324b9d29dd900992e07d15bda2cb0a75d4554948287c7e00c4403ed77`. Prochaine étape réelle : intégration native dans les sockets LAN et signalisation autorisée avant un premier EXE du jeu. Ne pas répéter le test loopback déjà validé.
 

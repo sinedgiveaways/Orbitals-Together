@@ -218,6 +218,8 @@ typedef enum {
     // CONFIRM "... %s ..." (the name)
     UI_LAUNCH_PLAYERS, UI_LAUNCH_PLAYER, UI_PLAYER_NOTE, UI_PLAYER_NAME_HINT, UI_PLAYER_CHOOSE, UI_PLAYER_CHOSEN,
     UI_PLAYER_NEW, UI_PLAYER_REMOVE, UI_PLAYER_CONFIRM, UI_PLAYER_FAILED,
+    UI_SAVES_TITLE, UI_SAVES_NOTE, UI_SAVES_OPEN, UI_SAVES_RESTORE, UI_SAVES_CONFIRM,   // CONFIRM, PENDING: "%s" a date
+    UI_SAVES_PENDING, UI_SAVES_CANCEL, UI_SAVES_NONE,
     // Steam Remote Play Together (steam/steam_rpt.c), the Game tab's group: the buttons; CONNECTED "%d connected" (the
     // guests) beside Invite; the notes of a greyed-out group (no App ID, the start screen, Steam not available)
     UI_MENU_GROUP_RPT, UI_MENU_RPT_INVITE, UI_MENU_RPT_INVITE_DESC, UI_MENU_RPT_LINK, UI_MENU_RPT_LINK_DESC,

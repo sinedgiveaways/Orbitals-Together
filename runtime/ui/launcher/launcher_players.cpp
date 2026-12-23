@@ -12,6 +12,7 @@
 #include "imgui.h"
 #include "ui/launcher/launcher_look.h"
 #include "ui/launcher/launcher_players.h"
+#include "ui/launcher/launcher_saves.h"
 
 extern "C" {
 #include "cfg.h"
@@ -163,5 +164,8 @@ void launcher_players_page(float scale, float bottom) {
         ImGui::EndDisabled();
     }
     if (P.failed) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(LOOK_BAD), "%s", menu_text(UI_PLAYER_FAILED));
+    char dir[PLAT_PATH_MAX * 2];
+    launcher_player_dir(dir, sizeof dir);
+    launcher_saves_section(scale, dir);   // the saves of the player the next start plays
     ImGui::EndChild();
 }
