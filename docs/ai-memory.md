@@ -982,6 +982,14 @@ diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
   plus (celui-ci).
   **Validé (23/12, capture du mainteneur, `test-a39534d` proposant `test-37d5815`)** : panneau « Ce qui change : » à
   droite du menu, à la hauteur du bouton, menu à sa place, ligne courte du build de test. Fusionné.
+- **Setup en échec par manque de mémoire (23/12, ami du mainteneur, PC AMD, 32 threads, 63,9 Go, 0.7.3)** : `setup.log`
+  `w6tj1hw.7z` : étape generate, `numpy ... ArrayMemoryError: Unable to allocate 226. MiB` dans un des 32 workers de
+  gen.py (33 s). 32 workers prévus (60 % de la RAM / 0,7 Go) ; Windows refuse l'allocation quand la mémoire engagée
+  (RAM + fichier d'échange) est pleine, même avec de la RAM totale. Le PC du mainteneur (31,8 Go) en lance 24 sans
+  souci. **Corrigé (Kiro, branche `fix/setup-generate-memory`)** : les workers de generate limités aussi à la mémoire
+  libre au lancement (1 Go chacun), et `generate()` relance gen.py avec moitié moins de workers tant qu'une erreur de
+  mémoire revient (jusqu'à 1). Contournement immédiat : fermer les autres programmes, ou agrandir le fichier
+  d'échange de Windows (gestion automatique).
 - **Tunnel de secours pour le partage navigateur : écarté (23/12, mainteneur)**. Pendant la 2e panne des quick tunnels
   Cloudflare, Kiro a testé sans compte : localhost.run (page directe, WebSocket OK, adresse qui tourne, débit partagé),
   srv.us (page directe, WebSocket OK, clé SSH, adresse fixe par clé), Serveo et Pinggy (page d'avertissement avant la
