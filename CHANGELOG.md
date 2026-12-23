@@ -5,6 +5,44 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.7.4] - 2026-12-23
+
+LAN co-op over the internet is paired from the launcher with **copy and paste buttons** instead of a console window,
+the launcher says **what an update changes**, and the Profiles page can **restore one of the previous saves**. The game
+code and the shaders do not change: no new setup is needed after this update.
+
+### Changes
+
+- **LAN co-op over the internet**: **Internet: Host** and **Internet: Join** open a page of the launcher. The host
+  chooses **Copy the invitation** and sends it privately; the friend chooses **Paste the invitation**, then **Copy the
+  response** and sends it back; the host chooses **Paste the response**. The page shows each step, asks again for a
+  wrong or expired code instead of ending the session, and says when no direct connection is possible. The game then
+  starts on both PCs and the launcher closes.
+- **What an update changes**: when the launcher offers an update, a panel beside the menu shows the release's summary
+  and its list of changes (in English, from the release notes). It shows from the next update on: the version you
+  have now does not read them yet.
+- **Saves** (start screen > **Profiles**): a section per profile, the one that plays next open. **Open the save
+  folder** shows it in the file manager, to copy your saves to another PC. The game already keeps the three saves
+  before the current one; each is listed with its date and time, with **Restore**: it replaces the current save at
+  the next game start, and the current one is kept among the previous saves, so you can go back.
+
+### Tested
+
+- Windows (owner, 23/12/2026, test builds of this code): Internet pairing between an i7-4790K and RTX 2060 SUPER
+  hosting and an i7-13700KF and RTX 4080 joining, a wrong code refused and asked again, both players playing; the
+  update panel beside the menu; every profile's previous saves listed, one restored at the next start and back again.
+- The Windows build passes in CI.
+
+### Known issues
+
+- Online play in a browser depends on Cloudflare's quick tunnels, which were down for hours on 22 and 23/12/2026.
+  Steam Remote Play Together and LAN co-op over the internet do not use them.
+- LAN co-op over the internet has no relay: two players both on mobile networks, or both behind a shared address
+  (CGNAT), may not connect.
+- H.264 for the browser stream was tried on an NVIDIA card only; on AMD or Intel an encoder error falls back to VP8.
+- Chapter 6 is slow even on fast PCs (about 18 fps on an i7-13700KF and RTX 4080).
+- The GPU hang at a death in split screen on some AMD cards (#25) is not fixed yet.
+
 ## [0.7.3] - 2026-12-23
 
 **LAN co-op over the internet** (experimental): two PCs on different networks, each running its own game, with no
