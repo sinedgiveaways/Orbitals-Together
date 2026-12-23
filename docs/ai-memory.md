@@ -8279,3 +8279,37 @@ index 3bf5ddd..bca25c2 100644
 - Diag `orbitals-diagnostic-20261224-001356.zip` (RTX 4080, i7-13700KF) : `Version: 0.7.4` (release stable), aucune option `STREAM_FPS` dans les réglages, flux à **30 fps** du début à la fin. Ce n'était donc pas le build 60 fps (`test-796dfe6`, base 0.7.3).
 - Ce que le diag montre quand même : **Cloudflare marche** (tunnel en 4.9 s, nom résolu en 4 s). Le navigateur a rejoint plusieurs fois, en H.264 matériel NVIDIA, 720p à 4500 kb/s puis 1080p à 8000 kb/s, aller-retour de 9 à 32 ms, 0 image perdue ; en 1080p, 1.3 à 2.5 images/s écrasées avant l'encodage.
 - `test/stream-60fps` est mis à jour avec `main` (merge sans conflit, aucun changement de `runtime/cpu`, `recomp`, `gamelib.h` ou `build.py` par rapport à main, donc **pas de Set up**). Nouveau build de test `test-e7bcbc5`. Test à faire : F1 > Jeu > images par seconde du flux = 60, H.264, le joueur au navigateur regarde Stats (fps dans le navigateur ≈ 60), et le log `frames/s: host 60 captured ... encoded`.
+
+
+## 24/12/2026 — Illustrations de manettes dans « Partie locale » : prototype indépendant (teupu)
+
+**Décision de Sined :** valider d'abord le build de Kiro en cours, puis proposer ce changement séparément. Ne pas modifier le build courant ni demander un essai supplémentaire pour les dessins avant son accord. L'objectif est automatique, **par joueur** : DualSense à gauche et Xbox à droite, l'inverse, deux manettes du même type, ou retour au dessin original pour Nintendo/famille inconnue. Suivre la manette effectivement attribuée au slot à la connexion, réattribution et déconnexion, pas une option globale ni le dernier périphérique du J1.
+
+- Exemple montré par Sined : [commentaire Reddit de ChezThomas](https://www.reddit.com/r/onejailbreak/comments/1ych8aq/comment/19tqaq8swy345/) (vidéo WIP de 5 s, capture fournie par Sined : menu Partie locale avec illustration DualSense). La capture montre le résultat visuel, pas le mécanisme de sélection.
+- Source retrouvée : [Cloudiny/orb-ps5-recomp, documentation native PlayStation UI](https://github.com/Cloudiny/orb-ps5-recomp/blob/15c21bc53aa5061c1c081616c9362a902d91afd5/docs/native-playstation-ui.md), [recette](https://github.com/Cloudiny/orb-ps5-recomp/blob/15c21bc53aa5061c1c081616c9362a902d91afd5/builder/assets/native_playstation_ui/recipe.json). Le port PS5 remplace **statiquement** les textures par une DualSense ; cette méthode seule ne répond pas à la demande de Sined.
+- Quatre ressources lobby distinctes sous `Orbitals/Content/Orbitals/UI/textures/` : `T_UI_LobbyScreen_ControllerNS2Pro_L_Flipbook.uasset`, `T_UI_LobbyScreen_ControllerNS2Pro_R_Flipbook.uasset`, `T_UI_LobbyScreen_ControllerNS2_L_Flipbook.uasset`, `T_UI_LobbyScreen_ControllerNS2_R_Flipbook.uasset`. Chacune : atlas 1024 × 512 BGRA8, deux frames côte à côte, offset du payload legacy 136, taille uexp 2 097 312 octets, block height 16 dans la recette PS5. Recette vérifiée par son auteur pour dump v327680 et retoc UE5_6 ; ne pas supposer ces empreintes valables pour toute version. IMPORTANT : les noms L/R suggèrent des slots séparés, mais aucune preuve de ce sens en jeu pour l'instant ; vérifier la correspondance, ne pas l'utiliser comme axiome.
+- Prototype original livré à Sined en privé : `Orbitals-Lobby-Artwork-prototype.zip`, SHA-256 `2e74a9150ad8c745355433dea51eae1837802a1a9bb4a3266897cdaf37718718`. Il contient `art/dualsense.svg`, `art/xbox.svg`, leurs PNG RGBA 1024 × 512 (deux poses sur deux frames de 512 × 512, transparentes), `artwork.py` reproductible (Inkscape/Pillow), `lobby_art.c/h`, `test_lobby_art.c`, `test_atlas.py`, les quatre empreintes source dans `recipe.json`, README d'intégration. Illustrations originales (SVG, générées avec assistance IA, GPL-3.0-or-later), aucun pixel ou asset du jeu dans le ZIP. Les maquettes montrées à Sined (PS/Xbox puis Xbox/PS dans le style Partie locale) lui plaisent ; **ce ne sont pas des captures en jeu**. ZIP et aperçus sont disponibles dans sa conversation privée, à transmettre à Kiro au moment choisi.
+- Sélecteur C testé avec la déclaration réelle de `input.h` de `test/native-prompts` à `ad1dc994130fe306995124877ce0edb5a11d2322` :
+
+```c
+// SPDX-License-Identifier: GPL-3.0-or-later
+// lobby_art.h
+enum LobbyArt { LOBBY_ART_ORIGINAL, LOBBY_ART_XBOX, LOBBY_ART_DUALSENSE };
+enum LobbyArt lobby_art_for_slot(int slot);
+// lobby_art.c (inclut lobby_art.h et input.h)
+enum LobbyArt lobby_art_for_slot(int slot) {
+    if (slot < 0 || slot >= INPUT_MAX_PLAYERS) return LOBBY_ART_ORIGINAL;
+    switch (input_player_pad_family(slot)) {
+    case PAD_FAMILY_PLAYSTATION: return LOBBY_ART_DUALSENSE;
+    case PAD_FAMILY_XBOX: return LOBBY_ART_XBOX;
+    default: return LOBBY_ART_ORIGINAL;
+    }
+}
+```
+
+- Tests off-game : 152 assertions réussies en C (-O2 avec warnings fatals et -O1 UBSan trap) : les 25 couples de familles incluant aucune/Nintendo/inconnue, inversion, déconnexion et indices invalides. Atlases contrôlés RGBA 1024 × 512, deux frames isolées, transparence, pas de pixels hors de leur moitié. Cela ne valide que le sélecteur et les dessins, **pas** le binding graphique Unreal ni le hotplug réel. Aucun patch de runtime intégré, aucun EXE ou test gameplay produit.
+- Intégration proposée une fois le build actuel de Kiro validé :
+  1. Inspecter `WBP_FrontEnd_Lobby` et les widgets/ressources enfants : identifier l'index réel du slot J1/J2 (comme le diagnostic des prompts du build 4). Ne pas partir du seul `GetOwningLocalPlayer` puisqu'avant le jeu le J2 n'a pas d'ULocalPlayer propre. Vérifier si les textures L/R sont effectivement les slots, ou des variantes d'orientation/animation.
+  2. Cibler uniquement ces images. Préférer une sélection de brush/texture par widget avec textures originales précréées. Si et seulement si l'identité de chacune des quatre ressources et son slot sont confirmés, possibilité d'un hook de texture upload/bind dans le runtime Vulkan avec cache par famille. Ne jamais remplacer globalement la même texture partagée ni se fier à la seule taille 1024 × 512. Préserver le dessin original pour tout cas non reconnu ; gardes exactes de version/identité, aucun fichier RomFS modifié, aucune donnée du jeu distribuée.
+  3. Appeler `lobby_art_for_slot(slot)` selon l'attribution réelle des manettes ; réactualiser seulement si celle-ci change, conserver les UV des 2 frames, le glow/matériau et le rendu existants. Pas de modification des prompts en jeu, du schéma des réglages ni des autres modes dans ce patch. Option expérimentale tant que non validée.
+  4. Vérifier en vrai menu les deux permutations, deux familles identiques, réattribution/déconnexion, fallback Nintendo et absence de régression des prompts. Ne pas imposer de nouveaux essais à Sined avant une solution prête ; respecter sa décision de séparer cette évolution du build de Kiro actuel.
