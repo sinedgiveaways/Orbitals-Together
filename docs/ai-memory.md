@@ -998,6 +998,10 @@ diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
   blocage**, sortie normale, ~30 fps. Le blocage #25 n'a été vu que sur RX 6650 XT (RDNA 2, `memory = import`, Samro) :
   pas reproduit sur RDNA 3 en `mirror` avec une seule mort. Une mort ne suffit pas à l'écarter (le blocage de Samro
   revenait à chaque mort en écran partagé).
+- **Coop par Internet avec la 0.7.4 publiée (23/12, mainteneur et son ami)** : hôte 13700KF + RTX 4080 (diagnostic
+  `20261223-183139`), invité Ryzen 9 5950X + RX 7900 XT (`vjmz3r5.zip`), 21 820 et 23 828 images (~12-13 min), sorties
+  normales, aucune erreur ; « strictement aucun problème » (pas de décalage, de ralentissement ni de déconnexion).
+  Premier essai sur une version publiée et premier entre NVIDIA et AMD.
 - **Tunnel de secours pour le partage navigateur : écarté (23/12, mainteneur)**. Pendant la 2e panne des quick tunnels
   Cloudflare, Kiro a testé sans compte : localhost.run (page directe, WebSocket OK, adresse qui tourne, débit partagé),
   srv.us (page directe, WebSocket OK, clé SSH, adresse fixe par clé), Serveo et Pinggy (page d'avertissement avant la
