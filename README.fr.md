@@ -114,8 +114,9 @@ session LAN.
 
 **Par Internet (expérimental) :** la même coop en LAN entre deux PC sur des réseaux différents, chacun avec son propre
 jeu, sans VPN ni Steam. Sur la page Coop en LAN, un joueur choisit **Internet : Héberger** et l'autre **Internet :
-Rejoindre**. Une fenêtre s'ouvre sur chaque PC : envoyez l'invitation qu'elle affiche à votre ami et collez sa réponse
-(en privé, par exemple en message direct), puis le jeu démarre des deux côtés. Windows peut demander d'autoriser
+Rejoindre**. L'hôte choisit **Copier l'invitation** et l'envoie à son ami en privé (un message direct) ; l'ami la
+copie, choisit **Coller l'invitation**, puis **Copier la réponse** et la renvoie ; l'hôte la copie et choisit **Coller
+la réponse**. Le jeu démarre alors des deux côtés. Windows peut demander d'autoriser
 `node.exe` (l'aide du dossier `internet`) à utiliser le réseau : acceptez. La connexion est directe : elle a marché
 d'une connexion fixe vers un téléphone en 4G (mainteneur, 23/12/2026), mais elle peut échouer quand les deux joueurs
 sont derrière des box restrictives ou des réseaux mobiles.

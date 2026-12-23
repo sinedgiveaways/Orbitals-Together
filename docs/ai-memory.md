@@ -953,6 +953,19 @@ diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
   nouveau setup ; zip ~40 Mo plus gros (`internet/`).
   **Publiée (23/12)** : PR #193, tag `v0.7.3` sur `0ee67fb`, run publish 51223175680 réussi, notes posées avec
   `tools/build/notes.py`, release « latest ».
+- **Page d'appairage Internet dans le launcher (23/12, Kiro, branche `feat/internet-pairing-ui`, demandé par le
+  mainteneur)** : plus de console noire. « Internet : Héberger/Rejoindre » ouvre une page : l'hôte « Copier
+  l'invitation » puis « Coller la réponse », l'invité « Coller l'invitation » puis « Copier la réponse » (presse-papiers,
+  codes jamais affichés en entier), états « Préparation… », « Connexion à votre ami… », « En attente du jeu de votre
+  ami… », message clair si pas de chemin direct. Le helper tourne caché (`CREATE_NO_WINDOW`), stdin/stdout sur des tubes,
+  `ORBITALS_INTERNET_UI=1` : lignes `OTUI need|invitation|response|bad-code|status|started|error` ; un code faux est
+  redemandé (10 fois) au lieu de tout arrêter ; une fois le jeu lancé, le helper se tait (stdio du jeu `ignore`) et le
+  launcher quitte. Le mode console reste pour `run.cjs`. Tests : `run.cjs` et nouveau `run_ui.cjs` (mauvaise réponse
+  d'abord) passent ; 15 textes en anglais et français.
+  **Validé (23/12 ~11:55, mainteneur, diagnostics `20261223-115530` et `-115559`, `test-d77d14c`)** : hôte 4790K +
+  RTX 2060 SUPER, invité 13700KF + RTX 4080 (rôles inversés par rapport à la veille), paquets dans les deux sens,
+  Deluxe des deux côtés, fins normales. Faux code refusé puis redemandé ; page jugée claire (« rien de confus »).
+  Fusionné.
 
   **23/12/2026 — build autonome Windows x64 (ChatGPT)** : à la demande du mainteneur, compilation du lanceur natif PE x64 via Zig 0.15.2 et paquet portable avec Node 24.24.0 et le binding Windows 0.33.7 officiel (libdatachannel 0.24.6). SHA256 de node.exe comparé au SHASUMS256 officiel ; ZIP vérifié. Le diagnostic direct est strictement loopback, sans TURN ni STUN, et échoue à la moindre perte ou corruption. Quatre sessions du même code sous Linux (trois directement et une via le lanceur compilé Linux), 4 800 datagrammes simultanés reçus intacts, toutes les 11 tailles et les 200 RTT par session validés. Ce n'est **pas** un build du jeu : aucun changement de runtime Orbitals ni lancement Windows effectué. Archive de test portable fournie au mainteneur : `Orbitals-LAN-P2P-Test-Windows-x64.zip`, SHA256 `90be0e5324b9d29dd900992e07d15bda2cb0a75d4554948287c7e00c4403ed77`. Prochaine étape réelle : intégration native dans les sockets LAN et signalisation autorisée avant un premier EXE du jeu. Ne pas répéter le test loopback déjà validé.
 
