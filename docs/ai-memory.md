@@ -7630,3 +7630,545 @@ index 0000000..44cd6f1
 ```
 
 </details>
+
+
+## 23/12/2026 — Prompts natifs des manettes : build de validation (teupu)
+
+**Pas encore validé en jeu.** Sined signale que certains joueurs voient encore les mauvais prompts. La PR #62 ne faisait que corriger `glyphs_kind` : le chemin PicFont (40 cellules, hashes d'origine Mario Kart World) est hérité de MKW et ne prouve pas l'affichage des textures Unreal d'Orbitals. La [documentation publique de Liftoff](https://github.com/Dimi-Sama/OrbitalsPCRecomp/blob/a67f963165936270eb92cfc295c2a4e0cda9ff1d/docs/BUTTON_LAYOUT.md) indique deux routines natives différentes. Implémentation indépendante, faits ABI publics, pas de réutilisation de leur code AGPL ni de ressources du jeu.
+
+- Base exacte tag v0.7.3 `0ee67fb54692c8b0782afab971dd6c76863ed059`. Nouvel ID jeu/runtime `4356f5935fd25ee0`. EXE SHA256 `5787455d5b20d1f6387889bbb8b679e5043e0b6a58101c7d982ed48764f69ef7`. ZIP incrémental `Orbitals-Prompts-test-v073-Windows-x64.zip` SHA256 `43db7e816904cd8d18c80560e141c0c5ff347f3a9094b6b547a764ae375f5bc6` livré à Sined avec le rendu C du banc de test. Source patch intégral ci-dessous, pas de push sur main hors mémoire.
+- Experimental `ORBITALS_NATIVE_PROMPTS=1`. Recomp vérifie l'ID NSO (1.0.5) et les mots d'instructions des deux fonctions `main+0x40c8420`, `main+0x40c7760`; les wrappers sont émis à l'entrée, donc appels directs et indirects passent par eux. Le runtime conserve l'original, lit les textures natives par FKey et plateforme, choisit la touche physique à partir des bindings réels (pas la position Switch si les boutons ont été remappés), garde les sorties clavier et les registres de l'original. Les FNames sont résolus via la routine de recherche déjà utilisée dans zone.c, vérification des EKeys bottom/right ; texture manquante, map invalide, ambiguïté, résultat inchangé : stock. Pas d'accept/back différent, pas de changement de contrôles, pas encore deux familles de manettes simultanées par joueur. Auto = choix commun actuel.
+- Build Windows 261 étapes + relink, export/import des deux wrappers vérifié par fixture DLL x64. Tests : 198 cas C avec fixtures Unreal synthétiques, UBSan trap, 32 icônes exportées par le vrai moteur C; suite Python 3.14 + clang 175 passed, 15 skipped, 2 xfailed. Les images livrées sont celles du harnais, pas de captures gameplay. Le jeu et son code préparé ne sont PAS présents sur la machine de teupu. Aucune exécution Windows en jeu ni vraie texture Unreal testée, donc ne pas annoncer un fix confirmé. Le clavier natif reste inchangé, la ligne clavier de la galerie est uniquement le rendu local des glyphes.
+- Kiro : prendre une copie de l'installation v0.7.3, extraire le ZIP incrémental (EXE, setup/src/recomp/gen.py + native_prompts.py, cpu.h, build.py, setup/lib/import library); ne pas remplacer `orbitalgame.id` à la main. Lancer `Test-Prompts.cmd`, faire Prepare UNE fois (nouvel ABI/codegen, shaders inchangés), Play. Vérifier les prompts réels, dispositions et bindings, et les lignes `native prompts: ... icon replaced`. Ne pas demander une série de tests à Sined avant la validation. Le runtime seul ne contient pas les données du jeu. Attention au test FSR antérieur, distinct et non inclus.
+
+<details><summary>Patch exact du candidat prompts natifs — base 0ee67fb</summary>
+
+```diff
+diff --git a/docs/research.md b/docs/research.md
+index 6d53d86..a968c65 100644
+--- a/docs/research.md
++++ b/docs/research.md
+@@ -123,3 +123,11 @@ Orbitals' shaders are not in agl/BNSH archives, so the setup's shader step is sk
+ `skip_steps`). Where its programs sit in the `.pak`/`.utoc` containers, and how they reach NVN2, is still to find.
+ Until then a run dumps every program it meets without SPIR-V and the player translates them; see
+ [shaders.md](shaders.md).
++
++### Native Orbitals controller prompts (experimental)
++
++The public Liftoff 1.0.5 button-layout documentation and ABI observations at
++[a67f963](https://github.com/Dimi-Sama/OrbitalsPCRecomp/tree/a67f963165936270eb92cfc295c2a4e0cda9ff1d/docs/BUTTON_LAYOUT.md)
++identify the native Unreal key and action prompt entries. The independent wrapper here uses those
++build-specific facts, not Liftoff source or assets. It resolves the physical binding via the runtime's
++own input maps and checks the game's live icon entries; the original function always runs.
+diff --git a/recomp/README.md b/recomp/README.md
+index 71916a1..49f7442 100644
+--- a/recomp/README.md
++++ b/recomp/README.md
+@@ -45,3 +45,5 @@ Mods: the launcher's Mods page and its tools were removed on 27/11/2026. `gen.py
+ `patches.py` `load_mods` / `load_image` stay for now: any change to `recomp/*.py` changes the setup's generate and
+ compile keys (`tools/prepare/prepare.py` `GENERATOR`), so every player would rebuild the game code for nothing. Remove
+ them with the next change that rebuilds it anyway (and `tests/test_mods.py` with them).
++
++`native_prompts.py`: build-ID and instruction-checked wrappers for Orbitals' native per-key and action prompt routines.
+diff --git a/recomp/gen.py b/recomp/gen.py
+index 74652cc..2c15c33 100644
+--- a/recomp/gen.py
++++ b/recomp/gen.py
+@@ -42,6 +42,7 @@ import jumptables  # noqa: E402
+ import nso  # noqa: E402
+ import patches  # noqa: E402
+ import regs  # noqa: E402
++import native_prompts
+ from layout import layout, write as write_layout  # noqa: E402
+ from lifter import hx  # noqa: E402
+ from module import Module  # noqa: E402
+@@ -275,6 +276,9 @@ class Emitter:
+     def __init__(self, mod, starts, patched=None, reg_locals=regs.LOCALS, callee_saved=True, spins=None,
+                  spanned=None):
+         self.mod = mod
++        self.native_prompt_targets = native_prompts.targets(mod)
++        if not self.native_prompt_targets.keys() <= starts:
++            self.native_prompt_targets = {}
+         self.starts = starts
+         self.patched = patched or {}   # {address: (set index, [replacement words])} (recomp/patches.py)
+         self.spins = spins or {}       # {spin wait back-edge: its head} (recomp/patches.py `spin`)
+@@ -626,6 +630,8 @@ class Emitter:
+         out.append('}')
+         self.stats['functions'] += 1
+         self.stats['instructions'] += len(insns)
++        if entry in self.native_prompt_targets:
++            out = native_prompts.wrap(out, entry, self.native_prompt_targets[entry])
+         return out, refs
+ 
+ 
+diff --git a/recomp/native_prompts.py b/recomp/native_prompts.py
+new file mode 100644
+index 0000000..4c96c77
+--- /dev/null
++++ b/recomp/native_prompts.py
+@@ -0,0 +1,38 @@
++"""Checked Orbitals 1.0.5 native prompt entries. Public ABI observations: Liftoff docs/BUTTON_LAYOUT.md
++and runtime/orbitals_buttons.c, a67f963. Independently generated wrappers, no game assets or code distributed.
++"""
++BUILD = "d6efcc0a51c1c792e1a83d986077ce97"
++LOOKUP, ACTION = 0x40c8420, 0x40c7760
++# Public entry, argument, element-stride, platform and store signatures; fail closed on a different image.
++LOOKUP_WORDS = {
++    LOOKUP: 0xd503237f, LOOKUP+4: 0xa9bc7bfd,
++    0x40c84b8: 0x52800e0c, 0x40c8524: 0x5280030a, 0x40c852c: 0x3940016c,
++    0x40c8550: 0xf9400568, 0x40b3f34: 0x9400513b, 0x4658368: 0x97e9c02e,
++}
++ACTION_WORDS = {
++    ACTION: 0xd503237f, ACTION+4: 0xd10243ff, 0x40c77a0: 0xaa0203f4,
++    0x40c77c8: 0xf90007f4, 0x40c77c4: 0x52800e1a, 0x40c7824: 0xb9403b08,
++    0x40c7828: 0xb9406709, 0x40c7860: 0xf9401b09, 0x40c7874: 0xb9406908,
++    0x40c7904: 0xb9402109, 0x40c7908: 0xb9404d0a, 0x40c7914: 0xf9402d0a,
++    0x40c7918: 0x91014109, 0x40c7924: 0xb940610a, 0x40c792c: 0x1200054a,
++    0x40c793c: 0xf9400d09, 0x40c7940: 0x52800308, 0x40c7948: 0x39400148,
++    0x40c794c: 0x71000d1f, 0x40c7954: 0xb940114a, 0x40c79d0: 0xf9400548,
++    0x40c79d4: 0xf94007e9, 0x40c79d8: 0xf9000128, 0x40c7610: 0x94000054,
++    0x40d64b0: 0x97ffc4ac,
++}
++
++def targets(mod):
++    if mod.name != "main" or not getattr(getattr(mod, "nso", None), "build_id", "").startswith(BUILD):
++        return {}
++    if not all(mod.in_text(mod.base + off) and mod.word(mod.base + off) == word
++               for off, word in (LOOKUP_WORDS | ACTION_WORDS).items()):
++        return {}
++    return {mod.base + LOOKUP: "rt_native_prompt_lookup", mod.base + ACTION: "rt_native_prompt_action"}
++
++def wrap(lines, entry, helper):
++    public = f"f_{entry:x}"
++    private = f"native_prompt_body_{entry:x}"
++    decl = f"void {public}(Cpu *c) {{"
++    assert lines.count(decl) == 1
++    lines[lines.index(decl)] = f"static void {private}(Cpu *c) {{"
++    return lines + [f"void {public}(Cpu *c) {{ {helper}(c, {private}); }}"]
+diff --git a/runtime/cpu/cpu.h b/runtime/cpu/cpu.h
+index e0ce418..290dac8 100644
+--- a/runtime/cpu/cpu.h
++++ b/runtime/cpu/cpu.h
+@@ -33,6 +33,8 @@ _Static_assert(offsetof(Cpu, v) == 512, "v");
+ typedef void (*GuestFn)(Cpu *);
+ 
+ // ---- runtime services (runtime/*.c)
++void rt_native_prompt_lookup(Cpu *c, GuestFn original);
++void rt_native_prompt_action(Cpu *c, GuestFn original);
+ void rt_dispatch(Cpu *c);                 // call function at c->pc
+ // Optional TPIDR_EL0 trace (ORBITALS_TRACE_TPIDR=1): guest PC and old/new values.
+ int rt_tpidr_trace_enabled(void);
+diff --git a/runtime/ui/glyphs/README.md b/runtime/ui/glyphs/README.md
+index 16dfc47..fb6927d 100644
+--- a/runtime/ui/glyphs/README.md
++++ b/runtime/ui/glyphs/README.md
+@@ -7,3 +7,6 @@ Button icons matching the controller: in the game's icon sheet and in the menu.
+ | `glyphs.c`, `glyphs.h` | Button icons matching the controller: the game's icon sheet (PicFont, 40 cells) is redrawn on upload with Xbox, PlayStation or keyboard and mouse buttons, following the bindings; `ORBITALS_BUTTON_ICONS` (auto from the last device). `ORBITALS_GLYPH_DUMP=<dir>` dumps the sheet |
+ | `glyph_draw.c`, `glyph_draw.h` | Drawing those icons: shapes by signed distance and text with stb_truetype (from SavageWindRecomp, MIT), composed in the game's style (white body, grey symbol, translucent border) |
+ | `pad_icons.cpp`, `pad_icons.h` | The same icons with ImGui primitives for the "Controller" column of Controls (F1 menu and start screen) |
++
++`native_prompts.c`: experimental Orbitals Unreal native prompt hooks (1.0.5 checked by recomp/native_prompts.py).
++The legacy PicFont path is distinct. `ORBITALS_NATIVE_PROMPTS=1` opts in.
+diff --git a/runtime/ui/glyphs/glyphs.c b/runtime/ui/glyphs/glyphs.c
+index 4b7e2c8..0ba0b54 100644
+--- a/runtime/ui/glyphs/glyphs.c
++++ b/runtime/ui/glyphs/glyphs.c
+@@ -64,7 +64,7 @@ int glyphs_kind(void) {
+     if (input_last_device() == INPUT_DEVICE_KEYBOARD) return GLYPHS_KEYBOARD;
+     int south = input_pad_label(PAD_SOUTH), east = input_pad_label(PAD_EAST);
+     if (south == PAD_LABEL_CROSS) return GLYPHS_PLAYSTATION;
+-    if (east == PAD_LABEL_A) return GLYPHS_NINTENDO;
++    if (east == PAD_LABEL_A && input_pad_layout() != PAD_LAYOUT_XBOX) return GLYPHS_NINTENDO;
+     return GLYPHS_XBOX;
+ }
+ 
+diff --git a/runtime/ui/glyphs/native_prompts.c b/runtime/ui/glyphs/native_prompts.c
+new file mode 100644
+index 0000000..ed00d9c
+--- /dev/null
++++ b/runtime/ui/glyphs/native_prompts.c
+@@ -0,0 +1,209 @@
++// Independent native Unreal icon selection for Orbitals update 1.0.5. Public ABI facts: Liftoff
++// docs/BUTTON_LAYOUT.md, runtime/orbitals_buttons.c (a67f963). The codegen guards check the build and
++// instruction signatures. No game textures or game code are packaged. Experimental, disabled by default.
++#include "cpu.h"
++#include "host.h"
++#include "cfg.h"
++#include "input.h"
++#include "input_map.h"
++#include "glyphs.h"
++#include "platform/platform.h"
++#include "dispatch.h"
++#include <string.h>
++#include <stdlib.h>
++
++enum { MAX_KEYS = 512, MAX_PLATFORMS = 32 };
++#define BASE 0x7000000000ull
++#define FNAME (BASE + 0x2547e0ull)
++#define EKEY_BOTTOM (BASE + 0x953c028ull)
++#define EKEY_RIGHT (BASE + 0x953c040ull)
++typedef struct { uint64_t key, icon[4]; } Entry;
++typedef struct { Entry e[MAX_KEYS]; unsigned count; } Icons;
++typedef struct { int pad, action; const char *name; } PadKey;
++// The original Switch key is positional. Map the action through the user's current bindings
++// to the actual physical button, then pick that key's native platform texture.
++static const PadKey keys[] = {
++    {PAD_SOUTH,B_B,"Gamepad_FaceButton_Bottom"}, {PAD_EAST,B_A,"Gamepad_FaceButton_Right"},
++    {PAD_WEST,B_Y,"Gamepad_FaceButton_Left"}, {PAD_NORTH,B_X,"Gamepad_FaceButton_Top"},
++    {PAD_L,B_L,"Gamepad_LeftShoulder"}, {PAD_R,B_R,"Gamepad_RightShoulder"},
++    {PAD_ZL,B_ZL,"Gamepad_LeftTrigger"}, {PAD_ZR,B_ZR,"Gamepad_RightTrigger"},
++    {PAD_LSTICK,B_STICK_L,"Gamepad_LeftThumbstick"}, {PAD_RSTICK,B_STICK_R,"Gamepad_RightThumbstick"},
++    {PAD_START,B_PLUS,"Gamepad_Special_Right"}, {PAD_BACK,B_MINUS,"Gamepad_Special_Left"},
++    {PAD_DPAD_UP,B_UP,"Gamepad_DPad_Up"}, {PAD_DPAD_DOWN,B_DOWN,"Gamepad_DPad_Down"},
++    {PAD_DPAD_LEFT,B_LEFT,"Gamepad_DPad_Left"}, {PAD_DPAD_RIGHT,B_RIGHT,"Gamepad_DPad_Right"},
++};
++#define NKEYS (sizeof keys / sizeof keys[0])
++static uint64_t names[NKEYS];
++static int name_state;
++static unsigned reports[4];
++static int guest_span(uint64_t a,size_t n) {
++    return a && a < (1ull << 39) && n <= (1ull << 39) - a;
++}
++static int readmem(uint64_t a, void *p, size_t n) {
++    return guest_span(a,n) && plat_mem_read(a,p,n);
++}
++static uint32_t u32(const unsigned char *p) { uint32_t x; memcpy(&x,p,4); return x; }
++static uint64_t u64(const unsigned char *p) { uint64_t x; memcpy(&x,p,8); return x; }
++static int writable(uint64_t a, size_t n) {
++    RtMemoryInfo m;
++    return a && !(a & 7) && n <= (1ull << 39) && a < (1ull << 39) - n &&
++           !mem_query(a, &m) && (m.perm & 3) == 3 && a >= m.base && a-m.base <= m.size &&
++           n <= m.size-(a-m.base) && plat_mem_readable(a,n);
++}
++static void report(unsigned i, const char *s, int platform) {
++    if (__atomic_fetch_add(&reports[i],1,__ATOMIC_RELAXED)<12)
++        rt_log("native prompts: %s platform=%d",s,platform);
++}
++// Copy the live-bit words before using a sparse array. Never treat its freed slots as objects.
++static int flags(unsigned char *header, unsigned inline_at, unsigned heap_at, unsigned bits_at,
++                 unsigned cap_at, unsigned num, unsigned capacity, unsigned free_count, unsigned limit, uint32_t *out) {
++    unsigned bits=u32(header+bits_at), cap=u32(header+cap_at);
++    if(num>capacity || capacity>limit || free_count>num || bits!=num || cap<bits) return 0;
++    uint64_t heap=u64(header+heap_at);
++    size_t bytes=((size_t)bits+31)/32 * 4;
++    if(heap) { if((heap&3) || !readmem(heap,out,bytes)) return 0; }
++    else { if(cap>128) return 0; memcpy(out,header+inline_at,bytes); }
++    unsigned live=0;
++    for(unsigned i=0;i<bits;i++) live+=(out[i/32]>>(i%32))&1;
++    return live==num-free_count;
++}
++static int live(const uint32_t *bits,unsigned i) { return (bits[i/32]>>(i%32))&1; }
++static int scan_icons(uint64_t asset, Icons *out) {
++    unsigned char head[0x68];
++    uint32_t allocated[MAX_KEYS/32]={0};
++    out->count=0;
++    if((asset&7)||!readmem(asset,head,sizeof head)) return 0;
++    unsigned n=u32(head+0x38), cap=u32(head+0x3c), free_count=u32(head+0x64);
++    uint64_t data=u64(head+0x30);
++    if(!flags(head,0x40,0x50,0x58,0x5c,n,cap,free_count,MAX_KEYS,allocated)) return 0;
++    if(n && ((data&7) || !guest_span(data,n*0x70ull) || !plat_mem_readable(data,n*0x70ull))) return 0;
++    for(unsigned i=0;i<n;i++) if(live(allocated,i)) {
++        unsigned char elt[0x70];
++        if(!readmem(data+i*0x70ull,elt,sizeof elt)) return 0;
++        Entry e={.key=u64(elt)};
++        if(!e.key) return 0;
++        for(unsigned j=0;j<out->count;j++) if(out->e[j].key==e.key) return 0;
++        uint32_t inner[1]={0};
++        unsigned ni=u32(elt+0x20), ci=u32(elt+0x24), fi=u32(elt+0x4c), seen=0;
++        uint64_t di=u64(elt+0x18);
++        if(!flags(elt,0x28,0x38,0x40,0x44,ni,ci,fi,MAX_PLATFORMS,inner)) return 0;
++        if(ni&&((di&7)||!guest_span(di,ni*0x18ull)||!plat_mem_readable(di,ni*0x18ull))) return 0;
++        for(unsigned j=0;j<ni;j++) if(live(inner,j)) {
++            unsigned char v[0x18];
++            if(!readmem(di+j*0x18ull,v,sizeof v)) return 0;
++            unsigned p=v[0];
++            if(p>3) continue;
++            if(seen&(1u<<p)) return 0;
++            seen|=1u<<p;
++            uint64_t texture=u64(v+8);
++            if(texture && ((texture&7)||!guest_span(texture,8)||!plat_mem_readable(texture,8))) return 0;
++            e.icon[p]=texture;
++        }
++        out->e[out->count++]=e;
++    }
++    return 1;
++}
++static const Entry *find(const Icons *a,uint64_t key) {
++    if(!key)return NULL;
++    for(unsigned i=0;i<a->count;i++) if(a->e[i].key==key)return &a->e[i];
++    return NULL;
++}
++// FName is looked up, never inserted. Verify the two independently known EKeys globals before
++// publishing any results. The only guest scratch is below SP, as in the existing checkpoint hook.
++static int init_names(Cpu *c) {
++    int state=__atomic_load_n(&name_state,__ATOMIC_ACQUIRE);
++    if(state==2)return 1;
++    if(state!=0||!rt_dispatch_lookup(FNAME))return 0;
++    uint64_t bottom,right;
++    if(!readmem(EKEY_BOTTOM,&bottom,8)||!readmem(EKEY_RIGHT,&right,8)||!bottom||!right||bottom==right)return 0;
++    uint64_t at=(c->sp-0x200)&~15ull, found[NKEYS]={0};
++    if(c->sp<0x200||!writable(at,0x100))return 0;
++    int expected=0;
++    if(!__atomic_compare_exchange_n(&name_state,&expected,1,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))return 0;
++    Cpu saved=*c;
++    for(unsigned i=0;i<NKEYS;i++) {
++        uint16_t text[64]={0}; size_t n=strlen(keys[i].name);
++        for(size_t j=0;j<n;j++)text[j]=(uint8_t)keys[i].name[j];
++        ST64(at,0); memcpy((void*)(uintptr_t)(at+16),text,sizeof text);
++        c->sp=at;
++        rt_call(c,FNAME,3,at,at+16,(uint64_t)0);
++        found[i]=LD64(at); *c=saved;
++    }
++    int ok=found[0]==bottom&&found[1]==right&&found[2]&&found[3];
++    for(unsigned i=0;i<NKEYS;i++) for(unsigned j=0;j<i;j++)
++        if(found[i]&&found[i]==found[j])ok=0;
++    if(ok)memcpy(names,found,sizeof names);
++    __atomic_store_n(&name_state,ok?2:-1,__ATOMIC_RELEASE);
++    report(0,ok?"native face keys verified":"native key identity mismatch; stock retained",0);
++    return ok;
++}
++static int target_platform(void) {
++    const char *opt=cfg_get("ORBITALS_NATIVE_PROMPTS");
++    if(!opt||strcmp(opt,"1"))return -1;
++    switch(glyphs_kind()) {
++    case GLYPHS_XBOX: return 2;
++    case GLYPHS_PLAYSTATION: return 1;
++    case GLYPHS_NINTENDO: return 3;
++    default: return -1; // game's separate keyboard output remains unchanged
++    }
++}
++static uint64_t replacement(const Icons *a, const Entry *source,int platform,const InputMap *m,int layout) {
++    if(!source||layout<0||layout>=PAD_LAYOUT_COUNT)return 0;
++    int k=-1;
++    for(unsigned i=0;i<NKEYS;i++)if(names[i]&&names[i]==source->key){k=(int)i;break;}
++    if(k<0)return 0; // unfamiliar FKey: preserve the game's choice
++    int pad=-1;
++    int n=m->npads[layout];
++    if(n<0||n>INPUT_PAD_BINDING_MAX)return 0;
++    for(int i=0;i<n;i++)if(m->pads[layout][i].action==keys[k].action){
++        int next=m->pads[layout][i].pad;
++        if(pad!=-1&&pad!=next)return 0; // more than one physical binding, leave alone
++        pad=next;
++    }
++    if(pad<0)return 0;
++    for(unsigned i=0;i<NKEYS;i++)if(keys[i].pad==pad){
++        const Entry *dst=find(a,names[i]);
++        return dst?dst->icon[platform]:0;
++    }
++    return 0;
++}
++static uint64_t match_switch(const Icons *a,uint64_t texture,int platform,const InputMap *m,int layout) {
++    uint64_t rep=0; int seen=0;
++    if(!texture)return 0;
++    for(unsigned i=0;i<a->count;i++)if(a->e[i].icon[3]==texture){
++        uint64_t n=replacement(a,&a->e[i],platform,m,layout);
++        if(!n||(seen&&n!=rep))return 0;
++        rep=n;seen=1;
++    }
++    return rep;
++}
++void rt_native_prompt_lookup(Cpu *c, GuestFn original) {
++    uint64_t asset=c->x[0], keyptr=c->x[1], slot=c->x[3], key=0, old=0, rep=0;
++    int platform=target_platform(), requested=(int)(uint8_t)c->x[2], layout=input_pad_layout();
++    if(platform>=0&&(requested==3||requested==2)&&layout>=0&&writable(slot,8)&&
++       readmem(slot,&old,8)&&readmem(keyptr,&key,8)&&init_names(c)){
++        Icons a; InputMap m; input_map_snapshot(&m);
++        if(scan_icons(asset,&a))rep=replacement(&a,find(&a,key),platform,&m,layout);
++        else report(1,"key map rejected",platform);
++    }
++    original(c);
++    // Keep the original result, return value and registers. Only override a non-null icon it actually wrote.
++    uint64_t got=0;
++    if(rep&&(c->x[0]&1)&&writable(slot,8)&&readmem(slot,&got,8)&&got&&got!=old&&got!=rep){
++        ST64(slot,rep); report(2,"key icon replaced",platform);
++    }
++}
++void rt_native_prompt_action(Cpu *c, GuestFn original) {
++    uint64_t asset=c->x[1], slot=c->x[2], old=0, got=0;
++    int platform=target_platform(),layout=input_pad_layout(),ok=0;
++    Icons a; InputMap m;
++    if(platform>=0&&c->x[0]&&layout>=0&&writable(slot,8)&&readmem(slot,&old,8)&&init_names(c)){
++        input_map_snapshot(&m); ok=scan_icons(asset,&a);
++        if(!ok)report(1,"action map rejected",platform);
++    }
++    original(c);
++    if(ok&&writable(slot,8)&&readmem(slot,&got,8)&&got&&got!=old){
++        uint64_t rep=match_switch(&a,got,platform,&m,layout);
++        if(rep&&rep!=got){ST64(slot,rep);report(3,"action icon replaced",platform);}
++    }
++}
+diff --git a/tests/README.md b/tests/README.md
+index b9492ca..da66627 100644
+--- a/tests/README.md
++++ b/tests/README.md
+@@ -29,3 +29,6 @@ end's regression test runs over captures instead (`tools/test/`).
+ | `test_discover.py` | Function discovery (`recomp/gen.py` `discover`) on made-up words: an ADR followed by a tail call names the function after the padding (`main+0x452f240`, 29/11/2026), a jump-table ADR is still no start |
+ 
+ Usage: `uv run pytest tests`
++
++`test_native_prompts.py`: build/signature guards and generated native prompt wrappers.
++`c/native_prompts_test.c`: synthetic Unreal asset fixtures exercising actual native prompt code and the real glyph renderer.
+diff --git a/tests/c/native_prompts_test.c b/tests/c/native_prompts_test.c
+new file mode 100644
+index 0000000..7f05e98
+--- /dev/null
++++ b/tests/c/native_prompts_test.c
+@@ -0,0 +1,107 @@
++#define _GNU_SOURCE
++#include <sys/mman.h>
++#include <assert.h>
++#include <stdarg.h>
++#include <stdio.h>
++#include <string.h>
++#include "../../runtime/ui/glyphs/native_prompts.c"
++#include "glyph_draw.h"
++static unsigned char *arena,*globals,*font;
++static int kindmode,layoutmode=PAD_LAYOUT_XBOX,last=INPUT_DEVICE_PAD,forced,opt=1;
++static InputMap map;
++static size_t alloc_at;
++static unsigned char *take(size_t n){alloc_at=(alloc_at+15)&~15u;unsigned char *p=arena+alloc_at;alloc_at+=n;assert(alloc_at<1048576);memset(p,0,n);return p;}
++static uint64_t ptr(void*p){return (uint64_t)(uintptr_t)p;}
++static void p32(void*p,uint32_t v){memcpy(p,&v,4);}
++static void p64(void*p,uint64_t v){memcpy(p,&v,8);}
++static int contained(uint64_t a,size_t n,uint64_t b,size_t s){return a>=b&&a-b<=s&&n<=s-(a-b);}
++int plat_mem_readable(uint64_t a,uint64_t n){return contained(a,n,ptr(arena),1048576)||contained(a,n,ptr(globals),4096);}
++int plat_mem_read(uint64_t a,void*out,size_t n){if(!plat_mem_readable(a,n))return 0;memcpy(out,(void*)(uintptr_t)a,n);return 1;}
++uint32_t mem_query(uint64_t a,RtMemoryInfo*m){if(!contained(a,1,ptr(arena),1048576))return 1;*m=(RtMemoryInfo){.base=ptr(arena),.size=1048576,.perm=3};return 0;}
++void rt_log(const char *fmt,...){}
++static void nothing(Cpu*c){}
++GuestFn rt_dispatch_lookup(uint64_t pc){return pc==FNAME?nothing:NULL;}
++uint64_t rt_call(Cpu*c,uint64_t fn,int n,...){
++    assert(fn==FNAME&&n==3);va_list va;va_start(va,n);uint64_t out=va_arg(va,uint64_t),st=va_arg(va,uint64_t),fl=va_arg(va,uint64_t);va_end(va);assert(fl==0);
++    uint16_t *t=(uint16_t*)(uintptr_t)st;char txt[64]={0};for(unsigned i=0;i<63&&t[i];i++)txt[i]=(char)t[i];
++    for(unsigned i=0;i<NKEYS;i++)if(!strcmp(txt,keys[i].name)){ST64(out,1000+i);c->x[0]=out;return out;}
++    ST64(out,0);return out;
++}
++const char* cfg_get(const char *n){if(!strcmp(n,"ORBITALS_NATIVE_PROMPTS"))return opt?"1":"0";return NULL;}
++const char* cfg_value(const char *n){
++    if(!strcmp(n,"ORBITALS_BUTTON_ICONS"))return forced?forced==1?"nintendo":forced==2?"xbox":"playstation":"auto";
++    if(!strcmp(n,"ORBITALS_PAD_LAYOUT"))return layoutmode==PAD_LAYOUT_XBOX?"xbox":"nintendo";
++    return "";
++}
++int input_last_device(void){return last;}
++int input_pad_layout(void){return layoutmode;}
++int input_pad_label(int p){
++    if(kindmode==1)return p==PAD_SOUTH?PAD_LABEL_CROSS:PAD_LABEL_CIRCLE;
++    if(kindmode==3)return p==PAD_EAST?PAD_LABEL_A:PAD_LABEL_B;
++    return p==PAD_SOUTH?PAD_LABEL_A:PAD_LABEL_B;
++}
++void input_map_snapshot(InputMap*m){*m=map;}
++uint32_t input_key_char(int k){return 0;}
++const unsigned char*menu_look_font_data(void){return font;}
++static unsigned char *asset,*outer,*inners[NKEYS];
++static uint64_t textures[NKEYS][4];
++static uint64_t *slot,*keyboard,*label;
++static int chosen,call_count;
++static void original_action(Cpu*c){*slot=textures[chosen][3];*keyboard=0x1234;*label=0x5678;c->x[0]=1;c->x[8]=0x123456;call_count++;}
++static void original_key(Cpu*c){*slot=textures[chosen][(uint8_t)c->x[2]];c->x[0]=1;c->x[8]=0x123456;call_count++;}
++static void fixtures(void){
++    asset=take(0x80);outer=take(NKEYS*0x70);p64(asset+0x30,ptr(outer));p32(asset+0x38,NKEYS);p32(asset+0x3c,NKEYS);p32(asset+0x40,(1u<<NKEYS)-1);p32(asset+0x58,NKEYS);p32(asset+0x5c,32);
++    for(unsigned i=0;i<NKEYS;i++){unsigned char *e=outer+0x70*i; p64(e,1000+i);inners[i]=take(0x18*4);p64(e+0x18,ptr(inners[i]));p32(e+0x20,4);p32(e+0x24,4);p32(e+0x28,15);p32(e+0x40,4);p32(e+0x44,32);
++        for(unsigned j=0;j<4;j++){textures[i][j]=ptr(take(16));p32(inners[i]+0x18*j,j);p64(inners[i]+0x18*j+8,textures[i][j]);}
++    }
++    slot=(uint64_t*)take(8);keyboard=(uint64_t*)take(8);label=(uint64_t*)take(8);
++    for(int l=0;l<2;l++)for(unsigned i=0;i<NKEYS;i++){int a=keys[i].action;if(l==PAD_LAYOUT_XBOX&&i<4)a=(int[]){B_A,B_B,B_X,B_Y}[i];map.pads[l][i]=(PadBinding){keys[i].pad,a};map.npads[l]=NKEYS;}
++    map.keys[0]=(Binding){KEY_SPACE,B_A};map.keys[1]=(Binding){KEY_LSHIFT,B_B};map.keys[2]=(Binding){KEY_V,B_X};map.keys[3]=(Binding){KEY_MOUSE_L,B_Y};map.nkeys=4;
++}
++static Cpu setup(int i,int is_action){
++    chosen=i;*slot=0;*keyboard=0;*label=0;
++    Cpu c={0}; c.sp=ptr(arena)+0xF0000;
++    if(is_action){c.x[0]=1;c.x[1]=ptr(asset);c.x[2]=ptr(slot);c.x[3]=ptr(keyboard);c.x[4]=ptr(label);}
++    else{c.x[0]=ptr(asset);c.x[1]=ptr(outer+i*0x70);c.x[2]=3;c.x[3]=ptr(slot);}
++    return c;
++}
++static uint64_t test(int i,int is_action,uint64_t expected){
++    Cpu c=setup(i,is_action);int before=call_count;
++    if(is_action)rt_native_prompt_action(&c,original_action);else rt_native_prompt_lookup(&c,original_key);
++    assert(*slot==expected&&call_count==before+1&&c.x[0]==1&&c.x[8]==0x123456);
++    if(is_action)assert(*keyboard==0x1234&&*label==0x5678);
++    return *slot;
++}
++static void draw_result(FILE *f,uint64_t tex){
++    int i=-1,p=-1;for(unsigned r=0;r<NKEYS;r++)for(int s=0;s<4;s++)if(textures[r][s]==tex)i=r,p=s;
++    assert(i>=0&&p>=1);
++    GlyphCanvas c={.size=104};GlyphBox b={52,52,84,84};GlyphLook l={{245,245,245},{120,120,120},{0,0,0},.3,4};unsigned char rgba[104*104*4];
++    if(i<4){if(p==1)glyph_ps_face(&c,b,(int[]){GLYPH_PS_CROSS,GLYPH_PS_CIRCLE,GLYPH_PS_SQUARE,GLYPH_PS_TRIANGLE}[i]);else glyph_round(&c,b,p==2? (const char*[]){"A","B","X","Y"}[i]:(const char*[]){"B","A","Y","X"}[i]);}
++    else if(i<8)glyph_tab(&c,b,p==1?(const char*[]){"L1","R1","L2","R2"}[i-4]:p==2?(const char*[]){"LB","RB","LT","RT"}[i-4]:(const char*[]){"L","R","ZL","ZR"}[i-4]);
++    else glyph_round(&c,b,"?");
++    glyph_compose(&c,rgba,104*4,&l);assert(fwrite(rgba,1,sizeof rgba,f)==sizeof rgba);
++}
++int main(int argc,char**argv){
++    assert(argc==3);
++    arena=mmap((void*)0x30000000,1048576,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);assert(arena!=MAP_FAILED);
++    globals=mmap((void*)(uintptr_t)(EKEY_BOTTOM&~4095ull),4096,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);assert(globals!=MAP_FAILED);
++    p64((void*)(uintptr_t)EKEY_BOTTOM,1000);p64((void*)(uintptr_t)EKEY_RIGHT,1001);
++    FILE *ff=fopen(argv[1],"rb");assert(ff);fseek(ff,0,SEEK_END);long n=ftell(ff);rewind(ff);font=malloc(n);assert(fread(font,1,n,ff)==(size_t)n);fclose(ff);glyph_font_set(font);
++    fixtures();FILE *f=fopen(argv[2],"wb");assert(f);
++    unsigned count=0;
++    for(int family=1;family<=3;family++){kindmode=family;for(int l=0;l<2;l++){layoutmode=l;int want=(family==3&&l==1)?2:family;for(unsigned a=0;a<NKEYS;a++){
++        int dest=-1;for(unsigned b=0;b<NKEYS;b++)if(map.pads[l][b].action==keys[a].action)dest=b;
++        assert(dest>=0);for(int mode=0;mode<2;mode++){uint64_t t=test(a,mode,textures[dest][want]);count++;if(mode==1&&a<8&&((family==3&&l==0)||(family!=3&&l==1)))draw_result(f,t);}
++    }}}
++    // Binding swap, missing replacement, duplicate native texture, malformed sparse array, disabled/keyboard.
++    kindmode=2;layoutmode=PAD_LAYOUT_XBOX;int a=map.pads[1][0].action;map.pads[1][0].action=map.pads[1][1].action;map.pads[1][1].action=a;
++    test(0,1,textures[0][2]);count++;
++    p64(inners[0]+2*0x18+8,0);test(0,1,textures[0][3]);count++;p64(inners[0]+2*0x18+8,textures[0][2]);
++    p64(inners[1]+3*0x18+8,textures[0][3]);test(0,1,textures[0][3]);count++;p64(inners[1]+3*0x18+8,textures[1][3]);
++    p32(asset+0x40,0);test(0,1,textures[0][3]);count++;p32(asset+0x40,(1u<<NKEYS)-1);
++    opt=0;test(0,1,textures[0][3]);count++;opt=1;last=INPUT_DEVICE_KEYBOARD;test(0,1,textures[0][3]);count++;
++    // The local renderer's keyboard icons are generated separately (native keyboard slot stays untouched).
++    GlyphCanvas c;GlyphBox b={52,52,84,84};GlyphLook gl={{245,245,245},{120,120,120},{0,0,0},.3,4};unsigned char rgba[104*104*4];
++    for(int j=0;j<8;j++){memset(&c,0,sizeof c);c.size=104;if(j==2)glyph_mouse(&c,b,1);else glyph_keycap(&c,b,(const char*[]){"Shift","Space","","V", "Q","R","Z","F"}[j],0);glyph_compose(&c,rgba,104*4,&gl);fwrite(rgba,1,sizeof rgba,f);}
++    fclose(f);printf("PASS %u native-wrapper cases, both entry points, 3 controller families, 2 layouts, remap/fallback; renderer exported 32 icons. Synthetic assets only.\n",count);
++}
+diff --git a/tests/test_native_prompts.py b/tests/test_native_prompts.py
+new file mode 100644
+index 0000000..b1f5b70
+--- /dev/null
++++ b/tests/test_native_prompts.py
+@@ -0,0 +1,29 @@
++import sys
++from pathlib import Path
++from types import SimpleNamespace
++sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"recomp"))
++import native_prompts as prompts
++
++class Mod:
++    name="main"
++    base=0x7000000000
++    nso=SimpleNamespace(build_id=prompts.BUILD+"00"*16)
++    words=prompts.LOOKUP_WORDS | prompts.ACTION_WORDS
++    def in_text(self, a): return a-self.base in self.words
++    def word(self, a): return self.words[a-self.base]
++
++def test_both_guards_and_wrapper():
++    m=Mod()
++    assert prompts.targets(m)=={m.base+prompts.LOOKUP:"rt_native_prompt_lookup", m.base+prompts.ACTION:"rt_native_prompt_action"}
++    for entry, helper in prompts.targets(m).items():
++        source=[f"void f_{entry:x}(Cpu *c) {{","    c->x[0]=42;","}"]
++        out=prompts.wrap(source,entry,helper)
++        assert out[-1]==f"void f_{entry:x}(Cpu *c) {{ {helper}(c, native_prompt_body_{entry:x}); }}"
++        assert out[0]==f"static void native_prompt_body_{entry:x}(Cpu *c) {{"
++    for off in m.words:
++        bad=Mod();bad.words=dict(m.words);bad.words[off]^=1
++        assert not prompts.targets(bad)
++    bad=Mod();bad.nso=SimpleNamespace(build_id="00"*32)
++    assert not prompts.targets(bad)
++    bad=Mod();bad.name="sdk"
++    assert not prompts.targets(bad)
+diff --git a/tools/build/build.py b/tools/build/build.py
+index 3bf5ddd..bca25c2 100644
+--- a/tools/build/build.py
++++ b/tools/build/build.py
+@@ -232,7 +232,7 @@ def defaults_glue(exefs: Path, romfs: Path, dist: bool) -> str:
+ 
+ # What the game code library calls in the runtime (runtime/cpu/cpu.h): the executable exports them.
+ RT_EXPORTS = ("rt_dispatch", "rt_sj_owner", "rt_svc", "rt_brk", "rt_udf", "rt_ticks", "rt_spin_gate", "fnprof_hit",
+-              "rt_tpidr_trace_enabled", "rt_tpidr_read", "rt_tpidr_write")
++              "rt_tpidr_trace_enabled", "rt_tpidr_read", "rt_tpidr_write", "rt_native_prompt_lookup", "rt_native_prompt_action")
+ 
+ 
+ def ninja_file(target: Target, gen: Path, out: Path, rt_extra: list[str], dist: Path | None,
+```
+
+</details>
