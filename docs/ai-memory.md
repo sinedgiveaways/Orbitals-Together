@@ -1003,6 +1003,15 @@ diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
   avec les secondes, et les millisecondes du nom quand deux lignes voisines tombent sur la même seconde.
   **Validé (23/12, mainteneur, `test-29ae152`)** : les trois sauvegardes listées par profil ; restauration testée
   jusqu'au bout (restaurée au lancement, retour en arrière possible). Fusionné.
+- **Partage navigateur à 60 images/s, essai (23/12, Kiro, branche `test/stream-60fps`, demandé par le mainteneur)** :
+  F1 > Jeu « Images par seconde du partage navigateur » 30 (défaut) / 60 (`ORBITALS_STREAM_FPS`, à chaud). Constat :
+  avec la génération d'images, les images faites étaient déjà copiées pour le flux (chaque blit fait sa copie), mais la
+  cadence de 33,3 ms les refusait ; et elles arrivent par paires (blittées ensemble). Changé : `vk_backend.c` donne
+  l'heure d'affichage de chaque blit (`vk_present_show_at`), `gfx_present.c` la garde par emplacement et la passe à
+  `webplay_push_video(..., show_ns)` ; la cadence suit ces heures (16,7 ms en 60), une file de 2 images remplace le
+  double tampon, et l'encodeur n'envoie pas une image plus tôt après la précédente que l'écart de leurs heures
+  d'affichage (sinon le navigateur dessine les deux dans la même vsync). 60 seulement en H.264 (`h264_open` prend
+  maintenant les fps ; GOP 2 s) ; VP8 reste à 30. Sans génération d'images rien ne change. Non testé en jeu.
 
   **23/12/2026 — build autonome Windows x64 (ChatGPT)** : à la demande du mainteneur, compilation du lanceur natif PE x64 via Zig 0.15.2 et paquet portable avec Node 24.24.0 et le binding Windows 0.33.7 officiel (libdatachannel 0.24.6). SHA256 de node.exe comparé au SHASUMS256 officiel ; ZIP vérifié. Le diagnostic direct est strictement loopback, sans TURN ni STUN, et échoue à la moindre perte ou corruption. Quatre sessions du même code sous Linux (trois directement et une via le lanceur compilé Linux), 4 800 datagrammes simultanés reçus intacts, toutes les 11 tailles et les 200 RTT par session validés. Ce n'est **pas** un build du jeu : aucun changement de runtime Orbitals ni lancement Windows effectué. Archive de test portable fournie au mainteneur : `Orbitals-LAN-P2P-Test-Windows-x64.zip`, SHA256 `90be0e5324b9d29dd900992e07d15bda2cb0a75d4554948287c7e00c4403ed77`. Prochaine étape réelle : intégration native dans les sockets LAN et signalisation autorisée avant un premier EXE du jeu. Ne pas répéter le test loopback déjà validé.
 

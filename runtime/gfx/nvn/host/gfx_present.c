@@ -542,6 +542,9 @@ static VkBuffer g_st_buf;
 static VmaAllocation g_st_alloc;
 static uint8_t *g_st_ptr;
 static uint8_t g_st_pending[FRAMES];
+static uint64_t g_st_show[FRAMES], g_show_next;   // when each slot's stream picture is shown; the next blit's
+
+void vk_present_show_at(uint64_t ns) { g_show_next = ns; }
 
 static void free_stream_cap(void) {
     VkCtx *c = vk_ctx();
@@ -621,6 +624,8 @@ static void record_stream_cap(VkCommandBuffer cb, VkImage dst, unsigned fence_sl
     VkDependencyInfo d = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1, .pMemoryBarriers = &mb};
     vkCmdPipelineBarrier2(cb, &d);
     g_st_pending[fence_slot] = 1;
+    g_st_show[fence_slot] = g_show_next ? g_show_next : kern_now_ns();
+    g_show_next = 0;
 }
 
 int vk_thumbs_read(uint64_t frame, uint8_t *rgba) {
@@ -782,7 +787,7 @@ static void present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w
         g_st_pending[slot] = 0;
         if (g_st_ptr) {
             vmaInvalidateAllocation(c->vma, g_st_alloc, g_st_bytes * slot, g_st_bytes);
-            webplay_push_video(g_st_ptr + g_st_bytes * slot, g_st_w, g_st_h, g_st_w * 4, g_st_rgba);
+            webplay_push_video(g_st_ptr + g_st_bytes * slot, g_st_w, g_st_h, g_st_w * 4, g_st_rgba, g_st_show[slot]);
         }
     }
 

@@ -30,7 +30,7 @@ const char *webplay_reason(void);            // why it failed (English, for the 
 // each captured frame is handed over with webplay_push_video (bytes in B, G, R, A order, or R, G, B, A with rgba set).
 // The copy is all the caller pays: the conversion and VP8 run on the stream's own thread.
 int webplay_video_wanted(int *w, int *h);
-void webplay_push_video(const uint8_t *px, int w, int h, int stride, int rgba);
+void webplay_push_video(const uint8_t *px, int w, int h, int stride, int rgba, uint64_t show_ns);   // show_ns: when it is shown
 // The link to the browser as its last report gave it (round trip in ms, frames it decoded a second) and the rate the
 // encoder uses now (kb/s): 1 when a browser is connected and has reported. Any thread.
 int webplay_stats(int *rtt_ms, int *fps, int *kbps);

@@ -2122,6 +2122,17 @@ msgstr ""
 "브라우저가 받는 화면: 느린 연결에는 480p(1.5Mb/s), 720p(4.5Mb/s), 또는 이 PC의 프로세서를 더 많이 쓰는 1080p(8Mb/s). 이후 전송률은 "
 "연결 상태에 맞춰 바뀝니다. 바로 적용됩니다."
 
+msgctxt "UI_MENU_STREAM_FPS"
+msgid "Browser stream frames per second"
+msgstr ""
+
+msgctxt "UI_MENU_STREAM_FPS_DESC"
+msgid ""
+"60 sends your friend the frames frame generation makes as well (turn it on in the Screen tab): "
+"smoother, not more responsive, and up to one more frame of delay. Only with an H.264 stream (the "
+"Stats of the page say); otherwise 30. Applies at once."
+msgstr ""
+
 msgctxt "UI_MENU_RENDER_SCALE"
 msgid "3D resolution"
 msgstr ""
