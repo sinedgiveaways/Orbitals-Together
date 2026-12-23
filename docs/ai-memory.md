@@ -1032,6 +1032,17 @@ diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
   avec les secondes, et les millisecondes du nom quand deux lignes voisines tombent sur la même seconde.
   **Validé (23/12, mainteneur, `test-29ae152`)** : les trois sauvegardes listées par profil ; restauration testée
   jusqu'au bout (restaurée au lancement, retour en arrière possible). Fusionné.
+- **Partage navigateur à 60 images/s, essai (23/12, Kiro, branche `test/stream-60fps`, demandé par le mainteneur)** :
+  F1 > Jeu « Images par seconde du partage navigateur » 30 (défaut) / 60 (`ORBITALS_STREAM_FPS`, à chaud). Constat :
+  avec la génération d'images, les images faites étaient déjà copiées pour le flux (chaque blit fait sa copie), mais la
+  cadence de 33,3 ms les refusait ; et elles arrivent par paires (blittées ensemble). Changé : `vk_backend.c` donne
+  l'heure d'affichage de chaque blit (`vk_present_show_at`), `gfx_present.c` la garde par emplacement et la passe à
+  `webplay_push_video(..., show_ns)` ; la cadence suit ces heures (16,7 ms en 60), une file de 2 images remplace le
+  double tampon, et l'encodeur n'envoie pas une image plus tôt après la précédente que l'écart de leurs heures
+  d'affichage (sinon le navigateur dessine les deux dans la même vsync). 60 seulement en H.264 (`h264_open` prend
+  maintenant les fps ; GOP 2 s) ; VP8 reste à 30. Sans génération d'images rien ne change. Non testé en jeu.
+  Build `test-796dfe6`. Test en attente : **nouvelle panne des quick tunnels Cloudflare le 23/12 vers 14:19** (tunnel
+  enregistré, nom NXDOMAIN plus d'une minute, chez Kiro et chez le mainteneur). Deuxième panne en deux jours.
 
   **23/12/2026 — build autonome Windows x64 (ChatGPT)** : à la demande du mainteneur, compilation du lanceur natif PE x64 via Zig 0.15.2 et paquet portable avec Node 24.24.0 et le binding Windows 0.33.7 officiel (libdatachannel 0.24.6). SHA256 de node.exe comparé au SHASUMS256 officiel ; ZIP vérifié. Le diagnostic direct est strictement loopback, sans TURN ni STUN, et échoue à la moindre perte ou corruption. Quatre sessions du même code sous Linux (trois directement et une via le lanceur compilé Linux), 4 800 datagrammes simultanés reçus intacts, toutes les 11 tailles et les 200 RTT par session validés. Ce n'est **pas** un build du jeu : aucun changement de runtime Orbitals ni lancement Windows effectué. Archive de test portable fournie au mainteneur : `Orbitals-LAN-P2P-Test-Windows-x64.zip`, SHA256 `90be0e5324b9d29dd900992e07d15bda2cb0a75d4554948287c7e00c4403ed77`. Prochaine étape réelle : intégration native dans les sockets LAN et signalisation autorisée avant un premier EXE du jeu. Ne pas répéter le test loopback déjà validé.
 
@@ -8262,3 +8273,9 @@ index 3bf5ddd..bca25c2 100644
   - navigateur : la page envoie maintenant le type de manette (d'après `gp.id` : 054c/playstation/dualsense/dualshock donne 2, 057e/nintendo/pro controller/joy-con donne 3, sinon 1) dans les bits 16-17 du champ boutons du paquet 0x11. `stream_win.c apply_input` le passe à `input_remote_pad_family` (nouveau, `input.c/h`), remis à 0 au départ du joueur. Une page restée en cache envoie 0, donc icônes du J1. Le JS de la page passe `node --check`.
 - Build `test-ad1dc99` (`ad1dc99`, Tests CI OK). **Menus : diagnostic d'abord.** Le joueur propriétaire ne suffit pas (tout appartient au J1). L'action wrapper logge une fois par widget la chaîne de ses outers (UObjectBase : classe +0x10, nom +0x18, outer +0x20, confirmé par `IsA` `main+0x3e5fd0`), avec les noms donnés par le `FName::ToString` du jeu (`main+0x257070`, via le thunk `Conv_NameToString` `main+0x2eeaf50`, puis `FMemory::Free` `main+0xbf040`). Le widget se lit à l'entrée : x19 si LR = `0x40c7614`, `[x21+0xf0]` si LR = `0x40d64b4`. Mots vérifiés **au runtime** (pas dans `recomp/`), donc **pas de nouveau Set up**. Ligne : `native prompts: widget player=N platform=P: nom (classe) < nom (classe) < ...`, au plus 48 widgets.
 - Suite : avec ces noms, associer le panneau du J2 au joueur 2 dans le build 5.
+
+## 24/12/2026 — Diag « test 60 fps » : c'était la 0.7.4, Cloudflare remarche (Kiro)
+
+- Diag `orbitals-diagnostic-20261224-001356.zip` (RTX 4080, i7-13700KF) : `Version: 0.7.4` (release stable), aucune option `STREAM_FPS` dans les réglages, flux à **30 fps** du début à la fin. Ce n'était donc pas le build 60 fps (`test-796dfe6`, base 0.7.3).
+- Ce que le diag montre quand même : **Cloudflare marche** (tunnel en 4.9 s, nom résolu en 4 s). Le navigateur a rejoint plusieurs fois, en H.264 matériel NVIDIA, 720p à 4500 kb/s puis 1080p à 8000 kb/s, aller-retour de 9 à 32 ms, 0 image perdue ; en 1080p, 1.3 à 2.5 images/s écrasées avant l'encodage.
+- `test/stream-60fps` est mis à jour avec `main` (merge sans conflit, aucun changement de `runtime/cpu`, `recomp`, `gamelib.h` ou `build.py` par rapport à main, donc **pas de Set up**). Nouveau build de test `test-e7bcbc5`. Test à faire : F1 > Jeu > images par seconde du flux = 60, H.264, le joueur au navigateur regarde Stats (fps dans le navigateur ≈ 60), et le log `frames/s: host 60 captured ... encoded`.
