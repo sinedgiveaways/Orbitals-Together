@@ -26,6 +26,7 @@ uint64_t rt_call(Cpu*c,uint64_t fn,int n,...){
     assert(fn==FNAME&&n==3);va_list va;va_start(va,n);uint64_t out=va_arg(va,uint64_t),st=va_arg(va,uint64_t),fl=va_arg(va,uint64_t);va_end(va);assert(fl==0);
     uint16_t *t=(uint16_t*)(uintptr_t)st;char txt[64]={0};for(unsigned i=0;i<63&&t[i];i++)txt[i]=(char)t[i];
     for(unsigned i=0;i<NKEYS;i++)if(!strcmp(txt,keys[i].name)){ST64(out,1000+i);c->x[0]=out;return out;}
+    for(unsigned i=0;i<NPANELS;i++)if(!strcmp(txt,panels[i].name)){ST64(out,2000+i);c->x[0]=out;return out;}
     ST64(out,0);return out;
 }
 const char* cfg_get(const char *n){if(!strcmp(n,"ORBITALS_NATIVE_PROMPTS"))return opt?"1":"0";return NULL;}
@@ -110,6 +111,16 @@ int main(int argc,char**argv){
         }
         p32(lp+0x100,0);{Cpu c=setup(0,1);c.x[6]=ptr(lp);rt_native_prompt_action(&c,original_action);}
         assert(*slot!=textures[0][2]);count++;   // ControllerId 0: player 1's PlayStation icons
+        // A lobby or character panel named for player 2, its widget owned by player 1: player 2's Xbox icons.
+        unsigned char *w=take(0x40),*tree=take(0x40),*panel=take(0x40);p64(w+0x20,ptr(tree));p64(tree+0x20,ptr(panel));
+        for(unsigned k=0;k<NPANELS;k++){
+            p64(panel+0x18,2000+k);
+            Cpu c=setup(0,1);c.x[6]=ptr(lp);c.x[30]=ACTION_RET_WIDGET_X19;c.x[19]=ptr(w);rt_native_prompt_action(&c,original_action);
+            int dest=-1;for(unsigned b=0;b<NKEYS;b++)if(map.pads[PAD_LAYOUT_XBOX][b].action==keys[0].action){dest=b;break;}
+            assert(*slot==textures[dest][panels[k].player?2:1]);count++;
+        }
+        p64(panel+0x18,0x77);{Cpu c=setup(0,1);c.x[6]=ptr(lp);c.x[30]=ACTION_RET_WIDGET_X19;c.x[19]=ptr(w);rt_native_prompt_action(&c,original_action);}
+        assert(*slot!=textures[0][2]);count++;   // another panel: the owner's (player 1's)
         p2family=PAD_FAMILY_NONE;
     }
     // Binding swap, missing replacement, duplicate native texture, malformed sparse array, disabled/keyboard.

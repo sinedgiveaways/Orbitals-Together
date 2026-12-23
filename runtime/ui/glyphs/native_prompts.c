@@ -41,8 +41,17 @@ static const PadKey keys[] = {
 };
 #define NKEYS (sizeof keys / sizeof keys[0])
 static uint64_t names[NKEYS];
+// Menu panels whose prompts all belong to player 1's local player (player 2 has none yet), named in the game's widget
+// trees (Sined's 24/12 run, the outer chains log_panel wrote): the panel is the prompt icon's outer's outer. The lobby
+// names its two by player; the character choice and the synced cutscene skip by character. Maki is player 1's and Omura
+// player 2's while nobody swaps (the character choice starts so); a swap shows each panel the other player's icons.
+static const struct { const char *name; int player; } panels[] = {
+    {"PlayerReadyWidget1",0}, {"PlayerReadyWidget2",1}, {"MakiReady",0}, {"OmuraReady",1}, {"MakiPrompt",0}, {"OmuraPrompt",1},
+};
+#define NPANELS (sizeof panels / sizeof panels[0])
+static uint64_t panel_names[NPANELS];
 static int name_state;
-static unsigned reports[9];
+static unsigned reports[9];   // 7: menu panels, 8: unknown keys
 static int guest_span(uint64_t a,size_t n) {
     return a && a < (1ull << 39) && n <= (1ull << 39) - a;
 }
@@ -140,6 +149,18 @@ static int init_names(Cpu *c) {
         rt_call(c,FNAME,3,at,at+16,(uint64_t)0);
         found[i]=LD64(at); *c=saved;
     }
+    uint64_t panel_found[NPANELS]={0};
+    for(unsigned i=0;i<NPANELS;i++) {
+        uint16_t text[64]={0}; size_t n=strlen(panels[i].name);
+        for(size_t j=0;j<n;j++)text[j]=(uint8_t)panels[i].name[j];
+        ST64(at,0); memcpy((void*)(uintptr_t)(at+16),text,sizeof text);
+        c->sp=at;
+        rt_call(c,FNAME,3,at,at+16,(uint64_t)0);
+        panel_found[i]=LD64(at); *c=saved;
+    }
+    for(unsigned i=0;i<NPANELS;i++) for(unsigned j=0;j<i;j++)
+        if(panel_found[i]&&panel_found[i]==panel_found[j])panel_found[i]=panel_found[j]=0;   // ambiguous: neither
+    memcpy(panel_names,panel_found,sizeof panel_names);
     int ok=found[0]==bottom&&found[1]==right&&found[2]&&found[3];
     for(unsigned i=0;i<NKEYS;i++) for(unsigned j=0;j<i;j++)
         if(found[i]&&found[i]==found[j])ok=0;
@@ -241,6 +262,14 @@ static uint64_t action_widget(const Cpu *c) {
     if(c->x[30]==ACTION_RET_WIDGET_X19)widget=c->x[19];
     else if(c->x[30]==ACTION_RET_WIDGET_X21&&!readmem(c->x[21]+0xf0,&widget,8))widget=0;
     return widget&7?0:widget;
+}
+// The player of the menu panel the prompt widget sits in (panels[]), -1 for another widget. Three guarded reads.
+static int panel_player(uint64_t widget) {
+    uint64_t tree=0, panel=0, name=0;
+    if(!widget||!readmem(widget+0x20,&tree,8)||!tree||(tree&7)||!readmem(tree+0x20,&panel,8)||!panel||(panel&7)||
+       !readmem(panel+0x18,&name,8)||!name)return -1;
+    for(unsigned i=0;i<NPANELS;i++)if(panel_names[i]==name)return panels[i].player;
+    return -1;
 }
 static void log_panel(Cpu *c, uint64_t widget, int player, int platform) {
     if(!widget||!name_helpers())return;
@@ -356,6 +385,14 @@ void rt_native_prompt_action(Cpu *c, GuestFn original) {
     int ok=0, player=player_of(c->x[6]);   // x6: the widget's owning local player (both callers, words checked)
     uint64_t widget=action_widget(c);
     Icons a; InputMap m;
+    // A menu panel's own player when the widget belongs to player 1 (as all of those do); never against player 2's.
+    if(player<=0&&init_names(c)){
+        int p=panel_player(widget);
+        if(p>=0){
+            if(p!=player&&__atomic_fetch_add(&reports[7],1,__ATOMIC_RELAXED)<12)rt_log("native prompts: menu panel of player %d",p+1);
+            player=p;
+        }
+    }
     if(c->x[0]&&target(player,&t)&&writable(slot,8)&&readmem(slot,&old,8)&&init_names(c)){
         input_map_snapshot(&m); ok=scan_icons(asset,&a);
         if(!ok)report(1,"action map rejected",t.platform);
