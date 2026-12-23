@@ -982,6 +982,12 @@ diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
   plus (celui-ci).
   **Validé (23/12, capture du mainteneur, `test-a39534d` proposant `test-37d5815`)** : panneau « Ce qui change : » à
   droite du menu, à la hauteur du bouton, menu à sa place, ligne courte du build de test. Fusionné.
+- **Tunnel de secours pour le partage navigateur : écarté (23/12, mainteneur)**. Pendant la 2e panne des quick tunnels
+  Cloudflare, Kiro a testé sans compte : localhost.run (page directe, WebSocket OK, adresse qui tourne, débit partagé),
+  srv.us (page directe, WebSocket OK, clé SSH, adresse fixe par clé), Serveo et Pinggy (page d'avertissement avant la
+  nôtre ; Pinggy 60 min ; IP dans l'adresse) ; localtunnel (mot de passe = IP), bore (pas de HTTPS), ngrok/zrok/Dev
+  Tunnels (compte) écartés sans test. Décision : **Cloudflare seul** ; en panne, les alternatives sont Steam Remote Play
+  Together et la coop LAN par Internet. Ne pas reprendre sans demande.
 - **Décisions du mainteneur (23/12)** : pas de résolution 3D automatique, pas de relais TURN pour la coop par Internet,
   et le plantage au démarrage sur RTX 4080 est oublié (plus revu). Ne pas les reprendre sans demande.
 - **Sauvegardes dans le launcher (23/12, Kiro, branche `feat/save-backups`, demandé par le mainteneur)** : page Profils,
