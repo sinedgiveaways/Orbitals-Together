@@ -39,6 +39,7 @@ static int pad_east_a;               // ... and labels its east face button A (N
 static int pad_layout = -1;          // PAD_LAYOUT_* in effect for the open gamepad, -1 to pick again; live (cfg_version)
 static unsigned pad_layout_seen;
 static volatile int32_t pad_layout_shown = -1;   // pad_layout for the menu (any thread), -1 without a gamepad
+static volatile int32_t pad_family[INPUT_MAX_PLAYERS];   // by player, PAD_FAMILY_* (input_player_pad_family), any thread
 static volatile int32_t last_device;           // INPUT_DEVICE_* the player used last, 0 none yet (input_last_device)
 static SDL_JoystickID sensor_pad[INPUT_MAX_PLAYERS]; // by player: the gamepad whose sensors the motion thread set up, 0 none
 static int sensor_ok[8];             // ... and it has both sensors, enabled
@@ -227,17 +228,26 @@ static int host_pad(SDL_JoystickID id, int guests) {
 
 static void pad_adopt(void);
 
+// The labels' kind, as glyphs.c glyphs_kind reads player 1's: a cross on the south button, else an A on the east one, else Xbox.
+static int family_of(SDL_Gamepad *g) {
+    if (SDL_GetGamepadButtonLabel(g, SDL_GAMEPAD_BUTTON_SOUTH) == SDL_GAMEPAD_BUTTON_LABEL_CROSS) return PAD_FAMILY_PLAYSTATION;
+    if (SDL_GetGamepadButtonLabel(g, SDL_GAMEPAD_BUTTON_EAST) == SDL_GAMEPAD_BUTTON_LABEL_A) return PAD_FAMILY_NINTENDO;
+    return PAD_FAMILY_XBOX;
+}
+
 // Close the gamepads that went away and open the new ones (player 1 first, then the first free player); logs each change.
 static void scan_pads(void) {
     if (pad && !SDL_GamepadConnected(pad)) {
         SDL_CloseGamepad(pad); pad = NULL; sensor_pad[0] = 0; sensor_ok[0] = 0;
         plat_xchg32(&pad_layout_shown, -1);
         for (int i = 0; i < 4; i++) plat_xchg32(&pad_labels[i], PAD_LABEL_NONE);
+        plat_xchg32(&pad_family[0], PAD_FAMILY_NONE);
         rt_log("input: gamepad disconnected");
     }
     for (int p = 1; p < INPUT_MAX_PLAYERS; p++)
         if (extra[p] && !SDL_GamepadConnected(extra[p])) {
             SDL_CloseGamepad(extra[p]); extra[p] = NULL; sensor_pad[p] = 0; sensor_ok[p] = 0;
+            plat_xchg32(&pad_family[p], PAD_FAMILY_NONE);
             rt_log("input: gamepad of player %d disconnected", p + 1);
         }
     // Player 1's gamepad went away and another player holds one of the host's own: it becomes player 1's. A player keeps
@@ -249,6 +259,7 @@ static void scan_pads(void) {
         pad = extra[p];
         extra[p] = NULL;
         extra_rumble[p] = extra_east_a[p] = 0;
+        plat_xchg32(&pad_family[p], PAD_FAMILY_NONE);
         sensor_pad[p] = 0; sensor_ok[p] = 0;   // the motion thread sets the sensors up again for player 1's slot
         sensor_pad[0] = 0; sensor_ok[0] = 0;
         rt_log("input: the gamepad of player %d is player 1's now (player 1's went away)", p + 1);
@@ -281,6 +292,7 @@ static void scan_pads(void) {
         extra_guest[p] = !host_only && (virt || guests > 0);
         extra_rumble[p] = SDL_GetBooleanProperty(SDL_GetGamepadProperties(g), SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
         extra_east_a[p] = SDL_GetGamepadButtonLabel(g, SDL_GAMEPAD_BUTTON_EAST) == SDL_GAMEPAD_BUTTON_LABEL_A;
+        plat_xchg32(&pad_family[p], family_of(g));
         rt_log("input: gamepad \"%s\" for player %d (%s%s)", SDL_GetGamepadName(g), p + 1,
                extra_rumble[p] ? "rumble" : "no rumble", host_only ? ", the host's through Steam Input" : virt ? ", a Remote Play guest's" : "");
         if (virt && !host_only) {
@@ -308,6 +320,7 @@ static void pad_adopt(void) {
                                             : lb == SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE ? PAD_LABEL_TRIANGLE
                                                                                       : PAD_LABEL_NONE);
     }
+    plat_xchg32(&pad_family[0], family_of(pad));
     pad_layout = -1;
     int motion = SDL_GamepadHasSensor(pad, SDL_SENSOR_GYRO) && SDL_GamepadHasSensor(pad, SDL_SENSOR_ACCEL);
     rt_log("input: gamepad \"%s\" (%s, %s, east button %s)", SDL_GetGamepadName(pad), pad_rumble ? "rumble" : "no rumble",
@@ -666,6 +679,11 @@ int input_last_device(void) {
 
 int input_pad_layout(void) {
     return (int)plat_cas32(&pad_layout_shown, 0, 0);
+}
+
+int input_player_pad_family(int player) {
+    if (player < 0 || player >= INPUT_MAX_PLAYERS) return PAD_FAMILY_NONE;
+    return (int)plat_cas32(&pad_family[player], 0, 0);
 }
 
 int input_pad_label(int pad_id) {

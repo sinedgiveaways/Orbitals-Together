@@ -9,4 +9,5 @@ Button icons matching the controller: in the game's icon sheet and in the menu.
 | `pad_icons.cpp`, `pad_icons.h` | The same icons with ImGui primitives for the "Controller" column of Controls (F1 menu and start screen) |
 
 `native_prompts.c`: experimental Orbitals Unreal native prompt hooks (1.0.5 checked by recomp/native_prompts.py).
-The legacy PicFont path is distinct. `ORBITALS_NATIVE_PROMPTS=1` opts in.
+The legacy PicFont path is distinct. `ORBITALS_NATIVE_PROMPTS=1` opts in. Each prompt follows the gamepad of the player
+it is for (the owning player's ControllerId, `input_player_pad_family`); without one, player 1's icons.

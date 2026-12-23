@@ -8,6 +8,8 @@ LOOKUP_WORDS = {
     LOOKUP: 0xd503237f, LOOKUP+4: 0xa9bc7bfd,
     0x40c84b8: 0x52800e0c, 0x40c8524: 0x5280030a, 0x40c852c: 0x3940016c,
     0x40c8550: 0xf9400568, 0x40b3f34: 0x9400513b, 0x4658368: 0x97e9c02e,
+    # The widget caller: x19 is the widget, its owning player from vtable slot 0x320 (ldr x8, [x19]; ldr x8, [x8, #0x320]).
+    0x4658318: 0xf9400268, 0x4658320: 0xf9419108,
 }
 ACTION_WORDS = {
     ACTION: 0xd503237f, ACTION+4: 0xd10243ff, 0x40c77a0: 0xaa0203f4,
@@ -19,6 +21,10 @@ ACTION_WORDS = {
     0x40c794c: 0x71000d1f, 0x40c7954: 0xb940114a, 0x40c79d0: 0xf9400548,
     0x40c79d4: 0xf94007e9, 0x40c79d8: 0xf9000128, 0x40c7610: 0x94000054,
     0x40d64b0: 0x97ffc4ac,
+    # x6 is the widget's owning player at both calls (vtable slot 0x320; mov x6, x0 / mov x6, x23), passed on (mov x1, x6).
+    0x40c75ec: 0xf9419108, 0x40c75f4: 0xaa0003e6, 0x40d6470: 0xf9419108, 0x40d64ac: 0xaa1703e6, 0x40c77a4: 0xaa0603e1,
+    # GetPlayerControllerID: Player at +0x348, ULocalPlayer::ControllerId at +0x100 (runtime/ui/glyphs/native_prompts.c).
+    0x31f5610: 0xf941a408, 0x31f5648: 0xb9410100,
 }
 
 def targets(mod):

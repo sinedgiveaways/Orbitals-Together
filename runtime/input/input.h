@@ -54,6 +54,11 @@ int input_pad_layout(void);
 enum { PAD_LABEL_NONE, PAD_LABEL_A, PAD_LABEL_B, PAD_LABEL_X, PAD_LABEL_Y, PAD_LABEL_CROSS, PAD_LABEL_CIRCLE,
        PAD_LABEL_SQUARE, PAD_LABEL_TRIANGLE };
 int input_pad_label(int pad);
+// The kind of labels on a player's gamepad (0 = player 1, INPUT_MAX_PLAYERS - 1 the last), as SDL reports them when it is
+// opened: PAD_FAMILY_NONE without a gamepad of its own (keyboard, a browser guest). For the game's own button prompts per
+// player (ui/glyphs/native_prompts.c). Any thread.
+enum { PAD_FAMILY_NONE, PAD_FAMILY_XBOX, PAD_FAMILY_PLAYSTATION, PAD_FAMILY_NINTENDO };
+int input_player_pad_family(int player);
 // The menu's remapping rows (Controls tab). input_map_snapshot copies the tables in effect (after any changed ORBITALS_BIND_* line).
 // input_capture polls the keys, the mouse buttons and the gamepad for a press: reset 1 takes what is held now as the
 // start (a held key counts once released and pressed again) and returns NONE; then it returns KEY or PAD with *id the

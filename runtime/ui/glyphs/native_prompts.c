@@ -31,11 +31,14 @@ static const PadKey keys[] = {
     {PAD_START,B_PLUS,"Gamepad_Special_Right"}, {PAD_BACK,B_MINUS,"Gamepad_Special_Left"},
     {PAD_DPAD_UP,B_UP,"Gamepad_DPad_Up"}, {PAD_DPAD_DOWN,B_DOWN,"Gamepad_DPad_Down"},
     {PAD_DPAD_LEFT,B_LEFT,"Gamepad_DPad_Left"}, {PAD_DPAD_RIGHT,B_RIGHT,"Gamepad_DPad_Right"},
+    // Enhanced Input maps the triggers as axes: Sined's 23/12 run kept the Switch ZL/ZR icons with the names above only.
+    // After the main names, so a button's own entry is preferred as the replacement.
+    {PAD_ZL,B_ZL,"Gamepad_LeftTriggerAxis"}, {PAD_ZR,B_ZR,"Gamepad_RightTriggerAxis"},
 };
 #define NKEYS (sizeof keys / sizeof keys[0])
 static uint64_t names[NKEYS];
 static int name_state;
-static unsigned reports[4];
+static unsigned reports[8];
 static int guest_span(uint64_t a,size_t n) {
     return a && a < (1ull << 39) && n <= (1ull << 39) - a;
 }
@@ -53,6 +56,10 @@ static int writable(uint64_t a, size_t n) {
 static void report(unsigned i, const char *s, int platform) {
     if (__atomic_fetch_add(&reports[i],1,__ATOMIC_RELAXED)<12)
         rt_log("native prompts: %s platform=%d",s,platform);
+}
+static void report_player(unsigned i, const char *s, int platform, int player, const char *key) {
+    if (__atomic_fetch_add(&reports[i],1,__ATOMIC_RELAXED)<24)
+        rt_log("native prompts: %s platform=%d player=%d key=%s",s,platform,player+1,key?key:"?");
 }
 // Copy the live-bit words before using a sparse array. Never treat its freed slots as objects.
 static int flags(unsigned char *header, unsigned inline_at, unsigned heap_at, unsigned bits_at,
@@ -149,21 +156,59 @@ static int enabled(void) {
     }
     return __atomic_load_n(&on, __ATOMIC_RELAXED);
 }
-static int target_platform(void) {
-    if(!enabled())return -1;
+// The player a prompt is for, from its owning APlayerController: Player (ULocalPlayer) at +0x348, its ControllerId at
+// +0x100, as the game's own GetPlayerControllerID reads them (main+0x31f5610, its words checked by
+// recomp/native_prompts.py). -1 when unknown: player 1's controller is used then.
+#define PC_PLAYER 0x348ull
+#define LP_CONTROLLER_ID 0x100ull
+static int player_of(uint64_t pc) {
+    uint64_t lp=0; int32_t id=-1;
+    if(!pc||(pc&7)||!readmem(pc+PC_PLAYER,&lp,8)||!lp||(lp&7)||!readmem(lp+LP_CONTROLLER_ID,&id,4))return -1;
+    return id>=0&&id<INPUT_MAX_PLAYERS?id:-1;
+}
+// The key lookup's widget caller (main+0x4658140) holds the widget in x19 and asks it for its owning player through
+// vtable slot 0x320 just before the call; asked again here the same way. The other caller (a Blueprint thunk) has none.
+#define KEY_WIDGET_RETURN (BASE + 0x465836cull)
+#define WIDGET_OWNING_PLAYER 0x320ull
+static uint64_t widget_player(Cpu *c) {
+    uint64_t widget=c->x[19], vt=0, fn=0;
+    if(c->x[30]!=KEY_WIDGET_RETURN||!widget||(widget&7)||!readmem(widget,&vt,8)||!vt||(vt&7)||
+       !readmem(vt+WIDGET_OWNING_PLAYER,&fn,8)||!rt_dispatch_lookup(fn))return 0;
+    Cpu saved=*c;
+    uint64_t pc=rt_call(c,fn,1,widget);
+    *c=saved;
+    return pc;
+}
+typedef struct { int platform, layout, player; } Target;
+// The icon family and gamepad layout for one player: player 2's own gamepad when it has one and the icons follow the
+// controller (ORBITALS_BUTTON_ICONS auto), else what player 1's icons show (glyphs.c glyphs_kind).
+static int target(int player, Target *t) {
+    if(!enabled())return 0;
+    t->player=player;
+    int family=player>0?input_player_pad_family(player):PAD_FAMILY_NONE;
+    if(family!=PAD_FAMILY_NONE&&!strcmp(cfg_value("ORBITALS_BUTTON_ICONS"),"auto")) {
+        t->layout=input_pad_layout_pick(cfg_value("ORBITALS_PAD_LAYOUT"),family==PAD_FAMILY_NINTENDO);
+        t->platform=family==PAD_FAMILY_PLAYSTATION?1:family==PAD_FAMILY_NINTENDO&&t->layout!=PAD_LAYOUT_XBOX?3:2;
+        return t->layout>=0;
+    }
+    t->layout=input_pad_layout();
     switch(glyphs_kind()) {
-    case GLYPHS_XBOX: return 2;
-    case GLYPHS_PLAYSTATION: return 1;
+    case GLYPHS_XBOX: t->platform=2; break;
+    case GLYPHS_PLAYSTATION: t->platform=1; break;
     // A Nintendo pad played with the Xbox (positional) layout shows Xbox prompts here only; the PicFont
     // path (glyphs.c) is unchanged.
-    case GLYPHS_NINTENDO: return input_pad_layout()==PAD_LAYOUT_XBOX ? 2 : 3;
-    default: return -1; // game's separate keyboard output remains unchanged
+    case GLYPHS_NINTENDO: t->platform=t->layout==PAD_LAYOUT_XBOX?2:3; break;
+    default: return 0; // game's separate keyboard output remains unchanged
     }
+    return t->layout>=0;
+}
+static int key_index(uint64_t key) {
+    for(unsigned i=0;i<NKEYS;i++)if(names[i]&&names[i]==key)return (int)i;
+    return -1;
 }
 static uint64_t replacement(const Icons *a, const Entry *source,int platform,const InputMap *m,int layout) {
     if(!source||layout<0||layout>=PAD_LAYOUT_COUNT)return 0;
-    int k=-1;
-    for(unsigned i=0;i<NKEYS;i++)if(names[i]&&names[i]==source->key){k=(int)i;break;}
+    int k=key_index(source->key);
     if(k<0)return 0; // unfamiliar FKey: preserve the game's choice
     int pad=-1;
     int n=m->npads[layout];
@@ -174,16 +219,23 @@ static uint64_t replacement(const Icons *a, const Entry *source,int platform,con
         pad=next;
     }
     if(pad<0)return 0;
+    // The physical button's entry with a texture for the platform: its own name first, then an alias (an axis).
     for(unsigned i=0;i<NKEYS;i++)if(keys[i].pad==pad){
         const Entry *dst=find(a,names[i]);
-        return dst?dst->icon[platform]:0;
+        if(dst&&dst->icon[platform])return dst->icon[platform];
     }
     return 0;
 }
-static uint64_t match_switch(const Icons *a,uint64_t texture,int platform,const InputMap *m,int layout) {
+// The entries showing the Switch texture the game wrote: each known one must give the same replacement. Unknown keys
+// sharing the texture are skipped. *key: the first known key's name, for the log.
+static uint64_t match_switch(const Icons *a,uint64_t texture,int platform,const InputMap *m,int layout,const char **key) {
     uint64_t rep=0; int seen=0;
+    *key=NULL;
     if(!texture)return 0;
     for(unsigned i=0;i<a->count;i++)if(a->e[i].icon[3]==texture){
+        int k=key_index(a->e[i].key);
+        if(k<0)continue;
+        if(!*key)*key=keys[k].name;
         uint64_t n=replacement(a,&a->e[i],platform,m,layout);
         if(!n||(seen&&n!=rep))return 0;
         rep=n;seen=1;
@@ -191,36 +243,40 @@ static uint64_t match_switch(const Icons *a,uint64_t texture,int platform,const 
     return rep;
 }
 void rt_native_prompt_lookup(Cpu *c, GuestFn original) {
-    int platform=target_platform();
-    if(platform<0){original(c);return;}
+    Target t;
+    if(!enabled()){original(c);return;}
     uint64_t asset=c->x[0], keyptr=c->x[1], slot=c->x[3], key=0, old=0, rep=0;
-    int requested=(int)(uint8_t)c->x[2], layout=input_pad_layout();
-    if((requested==3||requested==2)&&layout>=0&&writable(slot,8)&&
-       readmem(slot,&old,8)&&readmem(keyptr,&key,8)&&init_names(c)){
+    int requested=(int)(uint8_t)c->x[2], k=-1;
+    if((requested==3||requested==2)&&writable(slot,8)&&readmem(slot,&old,8)&&readmem(keyptr,&key,8)&&init_names(c)&&
+       target(player_of(widget_player(c)),&t)){
         Icons a; InputMap m; input_map_snapshot(&m);
-        if(scan_icons(asset,&a))rep=replacement(&a,find(&a,key),platform,&m,layout);
-        else report(1,"key map rejected",platform);
+        k=key_index(key);
+        if(scan_icons(asset,&a))rep=replacement(&a,find(&a,key),t.platform,&m,t.layout);
+        else report(1,"key map rejected",t.platform);
+        if(!rep)report_player(6,"key icon kept",t.platform,t.player,k>=0?keys[k].name:NULL);
     }
     original(c);
     // Keep the original result, return value and registers. Only override a non-null icon it actually wrote.
     uint64_t got=0;
     if(rep&&(c->x[0]&1)&&writable(slot,8)&&readmem(slot,&got,8)&&got&&got!=old&&got!=rep){
-        ST64(slot,rep); report(2,"key icon replaced",platform);
+        ST64(slot,rep); report_player(2,"key icon replaced",t.platform,t.player,keys[k].name);
     }
 }
 void rt_native_prompt_action(Cpu *c, GuestFn original) {
-    int platform=target_platform();
-    if(platform<0){original(c);return;}
+    Target t;
+    if(!enabled()){original(c);return;}
     uint64_t asset=c->x[1], slot=c->x[2], old=0, got=0;
-    int layout=input_pad_layout(),ok=0;
+    int ok=0, player=player_of(c->x[6]);   // x6: the widget's owning player (both callers, words checked)
     Icons a; InputMap m;
-    if(c->x[0]&&layout>=0&&writable(slot,8)&&readmem(slot,&old,8)&&init_names(c)){
+    if(c->x[0]&&target(player,&t)&&writable(slot,8)&&readmem(slot,&old,8)&&init_names(c)){
         input_map_snapshot(&m); ok=scan_icons(asset,&a);
-        if(!ok)report(1,"action map rejected",platform);
+        if(!ok)report(1,"action map rejected",t.platform);
     }
     original(c);
     if(ok&&writable(slot,8)&&readmem(slot,&got,8)&&got&&got!=old){
-        uint64_t rep=match_switch(&a,got,platform,&m,layout);
-        if(rep&&rep!=got){ST64(slot,rep);report(3,"action icon replaced",platform);}
+        const char *key;
+        uint64_t rep=match_switch(&a,got,t.platform,&m,t.layout,&key);
+        if(rep&&rep!=got){ST64(slot,rep);report_player(3,"action icon replaced",t.platform,t.player,key);}
+        else report_player(5,"action icon kept",t.platform,t.player,key);
     }
 }

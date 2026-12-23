@@ -32,7 +32,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_BIND_SKIP` | `runtime/gfx/vk/exec/vk_exec_bind.c:992` | ORBITALS_BIND_SKIP=0 builds every draw; =check builds every draw and stops when a draw with equal inputs gets other writes, census counts or descriptor commands. |
 | `ORBITALS_BIND_STATS` | `runtime/gfx/vk/exec/vk_draw_internal.h:88` | ORBITALS_BIND_STATS counters (vk_exec_bind.c bind_stats). ORBITALS_BIND_STATS counters (bind_stats). |
 | `ORBITALS_BIND_XF` | `runtime/gfx/vk/exec/vk_exec_xbind.c:30` | ORBITALS_BIND_XF (a measurement for the draw cache, default off): graphics descriptors kept across frames by the draw's inputs (the pipeline and the bound-slot bytes it reads, vk_exec_bind.c xb_key). =check resolves ever |
-| `ORBITALS_BUTTON_ICONS` | `runtime/ui/glyphs/glyphs.c:59` |  |
+| `ORBITALS_BUTTON_ICONS` | `runtime/ui/glyphs/native_prompts.c:189` | ORBITALS_BUTTON_ICONS auto), else what player 1's icons show (glyphs.c glyphs_kind). |
 | `ORBITALS_CAPTURE` | `runtime/gfx/cap/cap_record.c:476` | ORBITALS_CAPTURE=1: the back end is wrapped from the boot so the state a capture starts from is known (live pools in init order, the MapVirtual requests of the live virtual pools, the texture and sampler slots). A captur |
 | `ORBITALS_CAPTURE_AT` | `runtime/gfx/cap/cap_record.c:487` | ORBITALS_CAPTURE_AT=<present> or the control channel (`capture DIR [FRAMES]`, ctl.c); it drains the queue, writes the guest memory and that state, then every back end call that changes what the GPU sees until FRAMES pres |
 | `ORBITALS_CAPTURE_DIR` | `runtime/gfx/cap/cap_record.c:487` |  |
@@ -133,7 +133,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_IND_SNAP` | `runtime/gfx/vk/exec/vk_exec_ops.c:158` | ORBITALS_IND_SNAP (a measurement, default 0; "ab"): an indirect draw without a count whose arguments were copied at the game's submit (p_draw_idx_ind.snap) draws with that copy, unless a GPU write not copied back may tou |
 | `ORBITALS_IND_SNAP_COUNT` | `runtime/gfx/vk/exec/vk_exec_ops.c:159` | ORBITALS_IND_SNAP_COUNT=1 ("ab"): vk_mem_gpu_may_write takes shadow_lock, which the shadow's early thread holds while it syncs a pool, and the replay waited there 40 ms a second of race for a count nobody read (lp1). |
 | `ORBITALS_IND_TRACE` | `runtime/gfx/vk/exec/vk_exec_dstat.c:107` | ORBITALS_IND_TRACE, ORBITALS_BIND_STATS's repeat census and the ORBITALS_TRACE=perf report of prepare_draw and bind_resources by stage. |
-| `ORBITALS_INPUT` | `runtime/input/input.c:374` |  |
+| `ORBITALS_INPUT` | `runtime/input/input.c:387` |  |
 | `ORBITALS_INPUT_RECORD` | `runtime/input/input_script.c:193` | no default: not recording when unset |
 | `ORBITALS_INPUT_SCRIPT` | `runtime/input/input_script.c:91` | ORBITALS_INPUT_SCRIPT presses, ORBITALS_CTL injections and ORBITALS_INPUT_RECORD. Split from input.c; every function here runs on the input thread or ctl.c's, under script_lock. |
 | `ORBITALS_INTERNET_BRIDGE_PORT` | `runtime/sdk/ov/ov_lansession.c:54` |  |
@@ -177,9 +177,9 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_MIRROR_GAP` | `runtime/gfx/vk/mem/vk_mem_log.c:221` |  |
 | `ORBITALS_MIRROR_RACE` | `runtime/gfx/vk/mem/vk_mem_mirror.c:318` | ORBITALS_MIRROR_RACE=1 (diagnosis, measurement only): whether the prologue's GPU copy takes newer bytes than the ones the CPU had written when the replay chose the page. The copy reads the imported guest page when the GP |
 | `ORBITALS_MIRROR_REUP` | `runtime/gfx/vk/mem/vk_mem_mirror.c:945` | ORBITALS_MIRROR_REUP=1 (diagnosis, replay only): the GPU writes of the last submission, to count the pages the next sync uploads again although only the GPU wrote them since (NX2navi 6c971b7 saved 57 of 60 MiB a frame th |
-| `ORBITALS_MOTION` | `runtime/input/input.c:769` | ORBITALS_MOTION=0, live), nothing is fed and the six-axis sensor reads at rest. |
-| `ORBITALS_MOUSE_SENS` | `runtime/input/input.c:64` |  |
-| `ORBITALS_NATIVE_PROMPTS` | `runtime/ui/glyphs/native_prompts.c:146` |  |
+| `ORBITALS_MOTION` | `runtime/input/input.c:787` | ORBITALS_MOTION=0, live), nothing is fed and the six-axis sensor reads at rest. |
+| `ORBITALS_MOUSE_SENS` | `runtime/input/input.c:65` |  |
+| `ORBITALS_NATIVE_PROMPTS` | `runtime/ui/glyphs/native_prompts.c:153` |  |
 | `ORBITALS_NO_LAUNCHER` | `runtime/core/boot/main.c:630` | ORBITALS_NO_LAUNCHER=1 or any other mode skip it; Play runs the process again with ORBITALS_LAUNCHED=1, so the game claims its address space in a fresh process (and on Windows the window's libraries are gone). Steam laun |
 | `ORBITALS_NO_SUCH_SETTING` | `runtime/probes/cfg_probe.c:52` |  |
 | `ORBITALS_OCCLUSION` | `runtime/gfx/vk/exec/vk_exec_xfer.c:270` | ORBITALS_OCCLUSION=visible (diagnosis, default off): every samples-passed report adds 1024 samples to the running count, so whatever a query tested counts as visible, by a reset (the count) or by two reports (their diffe |
@@ -262,7 +262,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_RUMBLE` | `runtime/sdk/ov/ov_input.c:314` | strength 0 keeps the devices (silent), so the menu can turn rumble up again |
 | `ORBITALS_RUMBLE_CURVE` | `runtime/sdk/ov/ov_input.c:278` | ORBITALS_RUMBLE_CURVE (exponent on the amplitude, 0.2..1.5, default 0.6). HD rumble is strong at low amplitude, an ERM motor hardly turns there, so weak values are lifted by the curve (0.1 -> 0.25) and the strength scale |
 | `ORBITALS_RUMBLE_STRENGTH` | `runtime/sdk/ov/ov_input.c:277` | ORBITALS_RUMBLE_STRENGTH (percent, 0..300, default 130; 0 = off) and ORBITALS_RUMBLE_CURVE (exponent on the amplitude, 0.2..1.5, default 0.6). HD rumble is strong at low amplitude, an ERM motor hardly turns there, so wea |
-| `ORBITALS_RUMBLE_TRIGGERS` | `runtime/input/input.c:710` |  |
+| `ORBITALS_RUMBLE_TRIGGERS` | `runtime/input/input.c:728` |  |
 | `ORBITALS_SAVE` | `runtime/ui/menu/menu.cpp:291` |  |
 | `ORBITALS_SHADERS_AUTO` | `runtime/gfx/nvn/host/gfx_shader_auto.c:128` | ORBITALS_SHADERS_AUTO=0 turns it off. The child gets a quarter of the processors (at least one) so the game keeps the rest; its output is kept in logs/shaders-auto.log and its summary lines go into the run's log. |
 | `ORBITALS_SHADER_MEMO` | `runtime/gfx/vk/exec/vk_exec_draw.c:569` | ORBITALS_SHADER_MEMO=0 turns it off; =check looks the shaders up on every hit too and stops on a difference. |
@@ -366,7 +366,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_USNAP_AT_SUBMIT` | `runtime/gfx/vk/mem/vk_usnap_take.c:42` | On by default where submits no longer wait for their replay (Windows, ORBITALS_SUBMIT_CATCHUP, nvn_api_core.c): 12/12/2026, i7-4790K, chapters 6 and 10, no artefact without the wait with it on, about 20 ms a frame saved. |
 | `ORBITALS_USNAP_CMP` | `runtime/gfx/vk/mem/vk_usnap_take.c:43` | ORBITALS_USNAP_CMP=1 (a measurement, without ORBITALS_USNAP_AT_SUBMIT): taken, but the snapshot still copies guest memory where the recording starts; vk_usnap.c counts per frame the ranges whose bytes changed in between  |
 | `ORBITALS_VATTR_MAX` | `runtime/gfx/nvn/api/nvn_api_state.c:231` | ORBITALS_VATTR_MAX (diagnosis, 16 to 32, default 32): lists longer than it are dropped, as all past 16 were before. |
-| `ORBITALS_VIRTUAL_PADS` | `runtime/input/input.c:356` | ORBITALS_VIRTUAL_PADS=N (1-2): N virtual SDL gamepads, opened like real ones after them, to try local multiplayer without controllers. They have no input of their own: the script's "p<N>" lines press for their players. |
+| `ORBITALS_VIRTUAL_PADS` | `runtime/input/input.c:369` | ORBITALS_VIRTUAL_PADS=N (1-2): N virtual SDL gamepads, opened like real ones after them, to try local multiplayer without controllers. They have no input of their own: the script's "p<N>" lines press for their players. |
 | `ORBITALS_VK_CS_SUBGROUP` | `runtime/gfx/vk/device/vk_caps.c:105` | (the branch stack) limits the waves an SP holds; the compiler then ends the process (ir3.c ir3_get_reg_independent_max_waves: "impossible to have enough concurrent waves", exit(1)), which MKW's translated shaders hit at  |
 | `ORBITALS_VK_DYN_VERTEX` | `runtime/gfx/vk/pipe/vk_pipeline.c:212` | no fixed default: it depends on the GPU, see above |
 | `ORBITALS_VK_FORMAT_LIST` | `runtime/gfx/vk/tex/vk_tex_image.c:155` | ORBITALS_VK_FORMAT_LIST=0 / 1: off / on; by default on with an integrated GPU. |

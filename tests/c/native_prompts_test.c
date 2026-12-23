@@ -42,6 +42,9 @@ int input_pad_label(int p){
     return p==PAD_SOUTH?PAD_LABEL_A:PAD_LABEL_B;
 }
 void input_map_snapshot(InputMap*m){*m=map;}
+static int p2family=PAD_FAMILY_NONE;
+int input_player_pad_family(int player){return player==1?p2family:PAD_FAMILY_NONE;}
+int input_pad_layout_pick(const char*set,int east_a){(void)set;return east_a?PAD_LAYOUT_NINTENDO:PAD_LAYOUT_XBOX;}
 uint32_t input_key_char(int k){return 0;}
 const unsigned char*menu_look_font_data(void){return font;}
 static unsigned char *asset,*outer,*inners[NKEYS];
@@ -91,9 +94,22 @@ int main(int argc,char**argv){
     fixtures();FILE *f=fopen(argv[2],"wb");assert(f);
     unsigned count=0;
     for(int family=1;family<=3;family++){kindmode=family;for(int l=0;l<2;l++){layoutmode=l;int want=(family==3&&l==1)?2:family;for(unsigned a=0;a<NKEYS;a++){
-        int dest=-1;for(unsigned b=0;b<NKEYS;b++)if(map.pads[l][b].action==keys[a].action)dest=b;
+        int dest=-1;for(unsigned b=0;b<NKEYS;b++)if(map.pads[l][b].action==keys[a].action){dest=b;break;}
         assert(dest>=0);for(int mode=0;mode<2;mode++){uint64_t t=test(a,mode,textures[dest][want]);count++;if(mode==1&&a<8&&((family==3&&l==0)||(family!=3&&l==1)))draw_result(f,t);}
     }}}
+    // Player 2 on an Xbox pad while player 1 holds a PlayStation one: the owning player's ControllerId picks its pad.
+    {
+        unsigned char *pc=take(0x400),*lp=take(0x200);p64(pc+0x348,ptr(lp));p32(lp+0x100,1);
+        kindmode=1;layoutmode=PAD_LAYOUT_XBOX;p2family=PAD_FAMILY_XBOX;
+        for(unsigned a=0;a<NKEYS;a++){
+            int dest=-1;for(unsigned b=0;b<NKEYS;b++)if(map.pads[PAD_LAYOUT_XBOX][b].action==keys[a].action){dest=b;break;}
+            Cpu c=setup(a,1);c.x[6]=ptr(pc);rt_native_prompt_action(&c,original_action);assert(*slot==textures[dest][2]);count++;
+            c=setup(a,1);rt_native_prompt_action(&c,original_action);assert(*slot==textures[dest][1]);count++;   // no player: player 1's
+        }
+        p32(lp+0x100,0);{Cpu c=setup(0,1);c.x[6]=ptr(pc);rt_native_prompt_action(&c,original_action);}
+        assert(*slot!=textures[0][2]);count++;   // ControllerId 0: player 1's PlayStation icons
+        p2family=PAD_FAMILY_NONE;
+    }
     // Binding swap, missing replacement, duplicate native texture, malformed sparse array, disabled/keyboard.
     kindmode=2;layoutmode=PAD_LAYOUT_XBOX;int a=map.pads[1][0].action;map.pads[1][0].action=map.pads[1][1].action;map.pads[1][1].action=a;
     test(0,1,textures[0][2]);count++;
