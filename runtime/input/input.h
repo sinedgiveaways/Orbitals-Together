@@ -30,6 +30,9 @@ void input_remote_key(int player, int key, int down);
 // two sticks (-32767..32767, up positive), held until the next call; after 500 ms without one it reads as released
 // (a dropped connection leaves nothing held). Only for a player input_remote_attach gave. Any thread.
 void input_remote_pad(int player, uint32_t buttons, int lx, int ly, int rx, int ry);
+// The kind of gamepad a remote player holds (PAD_FAMILY_*, the browser's guess from its name; NONE for keys or touch),
+// for input_player_pad_family. Ignored while the player has a gamepad of its own here. Any thread.
+void input_remote_pad_family(int player, int family);
 // The key id (input_map.h KEY_*) of a USB HID keyboard usage (page 7: SDL scancodes, Steam Remote Play's scancodes);
 // 0 for a usage without one. Any thread.
 int input_key_of_usb(int usage);

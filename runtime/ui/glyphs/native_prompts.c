@@ -9,6 +9,7 @@
 #include "glyphs.h"
 #include "platform/platform.h"
 #include "dispatch.h"
+#include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 
@@ -191,6 +192,78 @@ static uint64_t widget_player(Cpu *c) {
     *c=saved;
     return lp;
 }
+// ---- which panel a menu prompt sits in (diagnosis, 23/12/2026)
+// In "Partie locale" and the character choice every widget belongs to player 1's local player (player 2 has none yet):
+// Sined's third run. The panel a prompt sits in may tell the two apart: its outer chain (UObjectBase: class +0x10,
+// name +0x18, outer +0x20, as main+0x3e5fd0 reads the class) is logged once per prompt widget, with the names from the
+// game's own FName::ToString (main+0x257070, as Conv_NameToString's thunk main+0x2eeaf50 calls it; FMemory::Free
+// main+0xbf040 after). Those words are checked here at run time, so this needs no new setup.
+#define ACTION_RET_WIDGET_X19 (BASE + 0x40c7614ull)   // after main+0x40c7610: x19 is the widget
+#define ACTION_RET_WIDGET_X21 (BASE + 0x40d64b4ull)   // after main+0x40d64b0: the widget is [x21 + 0xf0]
+#define NAME_TO_STRING (BASE + 0x257070ull)
+#define MEMORY_FREE (BASE + 0xbf040ull)
+static int names_ok;   // 0 unchecked, 1 usable, -1 not
+static int name_helpers(void) {
+    int st=__atomic_load_n(&names_ok,__ATOMIC_ACQUIRE);
+    if(st)return st>0;
+    static const struct { uint64_t at; uint32_t word; } w[] = {
+        {BASE+0x2eeb0d4ull,0x974dafe7}, {BASE+0x2eeb0ecull,0x97474fd5}, {BASE+0x40d6440ull,0xf9407aa0},
+        {BASE+0x40c7610ull,0x94000054}, {BASE+0x40d64b0ull,0x97ffc4ac},
+    };
+    int ok=rt_dispatch_lookup(NAME_TO_STRING)&&rt_dispatch_lookup(MEMORY_FREE);
+    for(unsigned i=0;ok&&i<sizeof w/sizeof w[0];i++){uint32_t v=0;ok=readmem(w[i].at,&v,4)&&v==w[i].word;}
+    __atomic_store_n(&names_ok,ok?1:-1,__ATOMIC_RELEASE);
+    if(!ok)rt_log("native prompts: name helpers not found, no panel names");
+    return ok;
+}
+// The name of the FName at guest address fname, ASCII (others as '?'), into out; scratch below SP as init_names.
+static void fname_text(Cpu *c, uint64_t fname, char *out, size_t n) {
+    out[0]=0;
+    uint64_t at=(c->sp-0x200)&~15ull, v=0;
+    if(!readmem(fname,&v,8)||c->sp<0x200||!writable(at,0x40))return;
+    Cpu saved=*c;
+    ST64(at,v); ST64(at+16,0); ST64(at+24,0);
+    c->x[8]=at+16;
+    rt_call(c,NAME_TO_STRING,1,at);
+    uint64_t data=LD64(at+16); int32_t len=(int32_t)LD64(at+24);
+    size_t k=0;
+    if(data&&len>0){
+        uint16_t t[64]; size_t m=(size_t)len<64?(size_t)len:64;
+        if(readmem(data,t,m*2))for(size_t i=0;i<m&&k+1<n&&t[i];i++)out[k++]=t[i]<128?(char)t[i]:'?';
+        rt_call(c,MEMORY_FREE,1,data);
+    }
+    out[k]=0;
+    *c=saved;
+}
+// The prompt widget, read at the wrapper's entry (the caller's x30, x19, x21).
+static uint64_t action_widget(const Cpu *c) {
+    uint64_t widget=0;
+    if(c->x[30]==ACTION_RET_WIDGET_X19)widget=c->x[19];
+    else if(c->x[30]==ACTION_RET_WIDGET_X21&&!readmem(c->x[21]+0xf0,&widget,8))widget=0;
+    return widget&7?0:widget;
+}
+static void log_panel(Cpu *c, uint64_t widget, int player, int platform) {
+    if(!widget||!name_helpers())return;
+    static uint64_t seen[48];
+    unsigned i=0;
+    for(;i<48;i++){
+        uint64_t was=__atomic_load_n(&seen[i],__ATOMIC_RELAXED);
+        if(was==widget)return;
+        if(!was&&__atomic_compare_exchange_n(&seen[i],&was,widget,0,__ATOMIC_RELAXED,__ATOMIC_RELAXED))break;
+    }
+    if(i==48)return;
+    char line[600]; size_t k=(size_t)snprintf(line,sizeof line,"native prompts: widget player=%d platform=%d:",player+1,platform);
+    uint64_t o=widget;
+    for(int depth=0;depth<7&&o&&!(o&7)&&k<sizeof line-80;depth++){
+        uint64_t cls=0,outer=0; char nm[48],cn[48];
+        if(!readmem(o+0x10,&cls,8)||!readmem(o+0x20,&outer,8))break;
+        fname_text(c,o+0x18,nm,sizeof nm);   // with its number (FName::ToString adds it)
+        cn[0]=0; if(cls&&!(cls&7))fname_text(c,cls+0x18,cn,sizeof cn);
+        k+=(size_t)snprintf(line+k,sizeof line-k," %s (%s) <",nm,cn);
+        o=outer;
+    }
+    rt_log("%s",line);
+}
 typedef struct { int platform, layout, player; } Target;
 // The icon family and gamepad layout for one player: player 2's own gamepad when it has one and the icons follow the
 // controller (ORBITALS_BUTTON_ICONS auto), else what player 1's icons show (glyphs.c glyphs_kind).
@@ -281,12 +354,14 @@ void rt_native_prompt_action(Cpu *c, GuestFn original) {
     if(!enabled()){original(c);return;}
     uint64_t asset=c->x[1], slot=c->x[2], old=0, got=0;
     int ok=0, player=player_of(c->x[6]);   // x6: the widget's owning local player (both callers, words checked)
+    uint64_t widget=action_widget(c);
     Icons a; InputMap m;
     if(c->x[0]&&target(player,&t)&&writable(slot,8)&&readmem(slot,&old,8)&&init_names(c)){
         input_map_snapshot(&m); ok=scan_icons(asset,&a);
         if(!ok)report(1,"action map rejected",t.platform);
     }
     original(c);
+    if(ok)log_panel(c,widget,t.player,t.platform);
     if(ok&&writable(slot,8)&&readmem(slot,&got,8)&&got&&got!=old){
         const char *key; uint64_t unknown;
         uint64_t rep=match_switch(&a,got,t.platform,&m,t.layout,&key,&unknown);

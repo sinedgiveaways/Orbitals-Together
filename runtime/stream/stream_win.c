@@ -334,6 +334,8 @@ static const char k_page[] =
 "for(const gp of(navigator.getGamepads?navigator.getGamepads():[])){if(!gp)continue;"
 "const map=padMap(gp),tr=trigAxes(gp),ax=tr?[...gp.axes.keys()].filter(i=>!tr.includes(i)):[0,1,2,3];"
 "for(let i=0;i<map.length;i++)if(gp.buttons[map[i]]&&gp.buttons[map[i]].pressed)b|=1<<i;"
+// bits 16-17: the kind of gamepad from its name, for the game's own button prompts (input_remote_pad_family)
+"b|=(/054c|playstation|dualsense|dualshock/i.test(gp.id)?2:/057e|nintendo|pro controller|joy-con/i.test(gp.id)?3:1)<<16;"
 "if(tr){if(tr.length>0&&gp.axes[tr[0]]>-0.5)b|=256;if(tr.length>1&&gp.axes[tr[1]]>-0.5)b|=512;}"
 "if(ax.length>=2&&ax[1]<gp.axes.length){const x=gp.axes[ax[0]],y=-gp.axes[ax[1]];if(Math.abs(x)>0.08)lx=(x*32767)|0;if(Math.abs(y)>0.08)ly=(y*32767)|0;}"
 "if(ax.length>=4&&ax[3]<gp.axes.length){const x=gp.axes[ax[2]],y=-gp.axes[ax[3]];if(Math.abs(x)>0.08)rx=(x*32767)|0;if(Math.abs(y)>0.08)ry=(y*32767)|0;}break;}"
@@ -362,7 +364,8 @@ static int recv_exact(SOCKET s, uint8_t *buf, size_t len) {
     return 0;
 }
 
-// The browser's 13-byte packet: 0x11, the buttons in nn::hid's order (input_map.h B_A..B_DOWN), then the two sticks.
+// The browser's 13-byte packet: 0x11, the buttons in nn::hid's order (input_map.h B_A..B_DOWN) with the kind of gamepad
+// in bits 16-17 (PAD_FAMILY_*; 0 before 0.7.5 and without one), then the two sticks.
 static void apply_input(const uint8_t *buf, size_t len) {
     if (len < 13 || buf[0] != 0x11) return;
     uint32_t b;
@@ -374,6 +377,7 @@ static void apply_input(const uint8_t *buf, size_t len) {
     C.last_input_ns = plat_now_ns();
     plat_mutex_unlock(&g_lock);
     input_remote_pad(p, b & 0xffffu, v[0], v[1], v[2], v[3]);
+    input_remote_pad_family(p, (int)(b >> 16 & 3));
 }
 
 // The browser's link report, once a second: 0x12, its clock (ms, f64), its last round trip (ms) and the frames it drew a

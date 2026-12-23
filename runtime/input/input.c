@@ -630,6 +630,7 @@ void input_remote_detach(int player) {
     remote_on[player] = 0;
     memset(remote_keys[player], 0, sizeof remote_keys[player]);
     memset(&remote_pad[player], 0, sizeof remote_pad[player]);
+    if (!extra[player]) plat_xchg32(&pad_family[player], PAD_FAMILY_NONE);
     plat_mutex_unlock(&lock);
     if (was) rt_log("input: remote player %d gone", player + 1);
 }
@@ -640,6 +641,18 @@ void input_remote_pad(int player, uint32_t buttons, int lx, int ly, int rx, int 
     if (remote_on[player])
         remote_pad[player].b = buttons & 0xffffu, remote_pad[player].l[0] = lx, remote_pad[player].l[1] = ly,
         remote_pad[player].r[0] = rx, remote_pad[player].r[1] = ry, remote_pad[player].at_ns = plat_now_ns();
+    plat_mutex_unlock(&lock);
+}
+
+void input_remote_pad_family(int player, int family) {
+    if (player <= 0 || player >= INPUT_MAX_PLAYERS || family < PAD_FAMILY_NONE || family > PAD_FAMILY_NINTENDO) return;
+    plat_mutex_lock(&lock);
+    if (remote_on[player] && !extra[player] && (int)plat_cas32(&pad_family[player], 0, 0) != family) {
+        plat_xchg32(&pad_family[player], family);
+        rt_log("input: remote player %d holds %s", player + 1,
+               family == PAD_FAMILY_PLAYSTATION ? "a PlayStation gamepad" : family == PAD_FAMILY_NINTENDO ? "a Nintendo gamepad"
+               : family == PAD_FAMILY_XBOX ? "an Xbox-style gamepad" : "no gamepad");
+    }
     plat_mutex_unlock(&lock);
 }
 

@@ -32,7 +32,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_BIND_SKIP` | `runtime/gfx/vk/exec/vk_exec_bind.c:992` | ORBITALS_BIND_SKIP=0 builds every draw; =check builds every draw and stops when a draw with equal inputs gets other writes, census counts or descriptor commands. |
 | `ORBITALS_BIND_STATS` | `runtime/gfx/vk/exec/vk_draw_internal.h:88` | ORBITALS_BIND_STATS counters (vk_exec_bind.c bind_stats). ORBITALS_BIND_STATS counters (bind_stats). |
 | `ORBITALS_BIND_XF` | `runtime/gfx/vk/exec/vk_exec_xbind.c:30` | ORBITALS_BIND_XF (a measurement for the draw cache, default off): graphics descriptors kept across frames by the draw's inputs (the pipeline and the bound-slot bytes it reads, vk_exec_bind.c xb_key). =check resolves ever |
-| `ORBITALS_BUTTON_ICONS` | `runtime/ui/glyphs/native_prompts.c:189` | ORBITALS_BUTTON_ICONS auto), else what player 1's icons show (glyphs.c glyphs_kind). |
+| `ORBITALS_BUTTON_ICONS` | `runtime/ui/glyphs/native_prompts.c:274` | ORBITALS_BUTTON_ICONS auto), else what player 1's icons show (glyphs.c glyphs_kind). |
 | `ORBITALS_CAPTURE` | `runtime/gfx/cap/cap_record.c:476` | ORBITALS_CAPTURE=1: the back end is wrapped from the boot so the state a capture starts from is known (live pools in init order, the MapVirtual requests of the live virtual pools, the texture and sampler slots). A captur |
 | `ORBITALS_CAPTURE_AT` | `runtime/gfx/cap/cap_record.c:487` | ORBITALS_CAPTURE_AT=<present> or the control channel (`capture DIR [FRAMES]`, ctl.c); it drains the queue, writes the guest memory and that state, then every back end call that changes what the GPU sees until FRAMES pres |
 | `ORBITALS_CAPTURE_DIR` | `runtime/gfx/cap/cap_record.c:487` |  |
@@ -177,16 +177,16 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_MIRROR_GAP` | `runtime/gfx/vk/mem/vk_mem_log.c:221` |  |
 | `ORBITALS_MIRROR_RACE` | `runtime/gfx/vk/mem/vk_mem_mirror.c:318` | ORBITALS_MIRROR_RACE=1 (diagnosis, measurement only): whether the prologue's GPU copy takes newer bytes than the ones the CPU had written when the replay chose the page. The copy reads the imported guest page when the GP |
 | `ORBITALS_MIRROR_REUP` | `runtime/gfx/vk/mem/vk_mem_mirror.c:945` | ORBITALS_MIRROR_REUP=1 (diagnosis, replay only): the GPU writes of the last submission, to count the pages the next sync uploads again although only the GPU wrote them since (NX2navi 6c971b7 saved 57 of 60 MiB a frame th |
-| `ORBITALS_MOTION` | `runtime/input/input.c:787` | ORBITALS_MOTION=0, live), nothing is fed and the six-axis sensor reads at rest. |
+| `ORBITALS_MOTION` | `runtime/input/input.c:800` | ORBITALS_MOTION=0, live), nothing is fed and the six-axis sensor reads at rest. |
 | `ORBITALS_MOUSE_SENS` | `runtime/input/input.c:65` |  |
-| `ORBITALS_NATIVE_PROMPTS` | `runtime/ui/glyphs/native_prompts.c:153` |  |
+| `ORBITALS_NATIVE_PROMPTS` | `runtime/ui/glyphs/native_prompts.c:157` |  |
 | `ORBITALS_NO_LAUNCHER` | `runtime/core/boot/main.c:630` | ORBITALS_NO_LAUNCHER=1 or any other mode skip it; Play runs the process again with ORBITALS_LAUNCHED=1, so the game claims its address space in a fresh process (and on Windows the window's libraries are gone). Steam laun |
 | `ORBITALS_NO_SUCH_SETTING` | `runtime/probes/cfg_probe.c:52` |  |
 | `ORBITALS_OCCLUSION` | `runtime/gfx/vk/exec/vk_exec_xfer.c:270` | ORBITALS_OCCLUSION=visible (diagnosis, default off): every samples-passed report adds 1024 samples to the running count, so whatever a query tested counts as visible, by a reset (the count) or by two reports (their diffe |
 | `ORBITALS_ONE_PER_CORE` | `runtime/core/diag/perf.c:245` | ORBITALS_ONE_PER_CORE. The sampling profiler (ORBITALS_PROFILE) is the OS's (prof_win.c); without one the weak prof_sampler_* below do nothing. |
 | `ORBITALS_OPERATION_MODE` | `runtime/sdk/ov/ov_system.c:50` | ORBITALS_OPERATION_MODE                    ignored since 0.7.1: the game is told it is docked ORBITALS_ASSUME_FOCUS=1                GetCurrentFocusState always reports in focus, whatever the window says; the window open |
 | `ORBITALS_OP_DUMP` | `runtime/gfx/vk/exec/vk_exec.c:646` | ORBITALS_OP_DUMP=FILE (diagnosis, with ORBITALS_TRACE=draw): per draw or dispatch, a line "submission op-position kind ticks" (kind: the op, or OPX_HIT / OPX_CAP for ORBITALS_REUSE), to match draws between two serial rep |
-| `ORBITALS_PAD_LAYOUT` | `runtime/stream/stream_win.c:408` | the host's layout (F1 > Controls > Button layout): 1 Nintendo, 2 Xbox, 0 automatic (the page reads the pad's name: Nintendo's controllers by position, every other one by label, as input.c does for local pads) |
+| `ORBITALS_PAD_LAYOUT` | `runtime/stream/stream_win.c:412` | the host's layout (F1 > Controls > Button layout): 1 Nintendo, 2 Xbox, 0 automatic (the page reads the pad's name: Nintendo's controllers by position, every other one by label, as input.c does for local pads) |
 | `ORBITALS_PASS_NOBARRIER` | `runtime/gfx/vk/exec/vk_exec.c:183` | ORBITALS_PASS_NOBARRIER (default 0; "ab": in the B blocks): no memory barrier before a pass. A measurement only, of what that barrier costs the GPU (~137 passes a race frame, rt-y2); without it passes may read stale resu |
 | `ORBITALS_PASS_TIMING` | `runtime/gfx/vk/diag/vk_passtime.c:44` | ORBITALS_PASS_TIMING=1: where the GPU's time goes, by render pass size and compute program. The replay writes a GPU timestamp before each pass begins and after it ends, around each dispatch and at the start of each submi |
 | `ORBITALS_PERF_OVERLAY` | `runtime/ui/menu/menu.cpp:438` | ORBITALS_PERF_OVERLAY), in the top right corner. "fps": the frame rate over the presents of the last half second; with frame generation on (ORBITALS_FRAMEGEN), the game's frames and the presents, "60/240 fps" as Lossless |
@@ -262,7 +262,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_RUMBLE` | `runtime/sdk/ov/ov_input.c:314` | strength 0 keeps the devices (silent), so the menu can turn rumble up again |
 | `ORBITALS_RUMBLE_CURVE` | `runtime/sdk/ov/ov_input.c:278` | ORBITALS_RUMBLE_CURVE (exponent on the amplitude, 0.2..1.5, default 0.6). HD rumble is strong at low amplitude, an ERM motor hardly turns there, so weak values are lifted by the curve (0.1 -> 0.25) and the strength scale |
 | `ORBITALS_RUMBLE_STRENGTH` | `runtime/sdk/ov/ov_input.c:277` | ORBITALS_RUMBLE_STRENGTH (percent, 0..300, default 130; 0 = off) and ORBITALS_RUMBLE_CURVE (exponent on the amplitude, 0.2..1.5, default 0.6). HD rumble is strong at low amplitude, an ERM motor hardly turns there, so wea |
-| `ORBITALS_RUMBLE_TRIGGERS` | `runtime/input/input.c:728` |  |
+| `ORBITALS_RUMBLE_TRIGGERS` | `runtime/input/input.c:741` |  |
 | `ORBITALS_SAVE` | `runtime/ui/menu/menu.cpp:291` |  |
 | `ORBITALS_SHADERS_AUTO` | `runtime/gfx/nvn/host/gfx_shader_auto.c:128` | ORBITALS_SHADERS_AUTO=0 turns it off. The child gets a quarter of the processors (at least one) so the game keeps the rest; its output is kept in logs/shaders-auto.log and its summary lines go into the run's log. |
 | `ORBITALS_SHADER_MEMO` | `runtime/gfx/vk/exec/vk_exec_draw.c:569` | ORBITALS_SHADER_MEMO=0 turns it off; =check looks the shaders up on every hit too and stops on a difference. |
@@ -311,7 +311,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_STEAM_APPIDS` | `runtime/ui/menu/settings_tabs.cpp:267` |  |
 | `ORBITALS_STEAM_INVITE` | `runtime/steam/steam_rpt.c:193` |  |
 | `ORBITALS_STICK_DEADZONE` | `runtime/ui/menu/settings_tabs.cpp:424` | input.c |
-| `ORBITALS_STREAM_CODEC` | `runtime/stream/stream_win.c:668` | "vp8" keeps VP8; unset or "auto": H.264 when it can |
+| `ORBITALS_STREAM_CODEC` | `runtime/stream/stream_win.c:672` | "vp8" keeps VP8; unset or "auto": H.264 when it can |
 | `ORBITALS_STREAM_QUALITY` | `runtime/stream/stream_win.c:52` | ORBITALS_STREAM_QUALITY (F1 > Game): the picture size and its starting rate; 720p at 4.5 Mb/s is MTF's "Balanced" preset, the only one before 0.7.1. The rate then follows the link (adapt_rate): down a quarter when frames |
 | `ORBITALS_SUBMIT_CATCHUP` | `runtime/gfx/nvn/api/nvn_api_core.c:856` | ORBITALS_SUBMIT_CATCHUP (default rec, 0 on Linux; 1 the full wait; 0 no wait; "ab", "report"): with 1 the submit returns once its replay and GPU work are done, as on the console, where the GPU runs a submit right after i |
 | `ORBITALS_SUBMIT_THREAD` | `runtime/gfx/vk/device/vk_sync.c:540` | ORBITALS_SUBMIT_THREAD (default 1; "ab" in the B blocks only): a part's vkQueueSubmit2 (vk_sync_split_with) is not made on the replay thread, the race frame's critical path, but by the thread "vk submit": in the race ~1, |
