@@ -2404,3 +2404,74 @@ msgid ""
 msgstr ""
 "L'aide Internet est absente (le dossier internet à côté du programme) : réinstallez cette version "
 "depuis son zip."
+
+msgctxt "UI_LAUNCH_INET_STEP_COPY_INVITE"
+msgid ""
+"1. Copy the invitation and send it to your friend privately (a direct message). It is valid for "
+"15 minutes."
+msgstr ""
+"1. Copiez l'invitation et envoyez-la à votre ami en privé (un message direct). Elle est valable "
+"15 minutes."
+
+msgctxt "UI_LAUNCH_INET_STEP_PASTE_RESPONSE"
+msgid "2. When your friend sends back their response, copy it, then paste it here."
+msgstr "2. Quand votre ami vous renvoie sa réponse, copiez-la, puis collez-la ici."
+
+msgctxt "UI_LAUNCH_INET_STEP_PASTE_INVITE"
+msgid "1. Copy the invitation your friend sent you, then paste it here."
+msgstr "1. Copiez l'invitation que votre ami vous a envoyée, puis collez-la ici."
+
+msgctxt "UI_LAUNCH_INET_STEP_COPY_RESPONSE"
+msgid "2. Copy your response and send it back to your friend privately."
+msgstr "2. Copiez votre réponse et renvoyez-la à votre ami en privé."
+
+msgctxt "UI_LAUNCH_INET_COPY_INVITE"
+msgid "Copy the invitation"
+msgstr "Copier l'invitation"
+
+msgctxt "UI_LAUNCH_INET_PASTE_RESPONSE"
+msgid "Paste the response"
+msgstr "Coller la réponse"
+
+msgctxt "UI_LAUNCH_INET_PASTE_INVITE"
+msgid "Paste the invitation"
+msgstr "Coller l'invitation"
+
+msgctxt "UI_LAUNCH_INET_COPY_RESPONSE"
+msgid "Copy the response"
+msgstr "Copier la réponse"
+
+msgctxt "UI_LAUNCH_INET_BAD_CODE"
+msgid ""
+"That is not a valid code, or it has expired: copy it again from the message, or ask for a new one."
+msgstr ""
+"Ce n'est pas un code valable, ou il a expiré : recopiez-le depuis le message, ou demandez-en un "
+"nouveau."
+
+msgctxt "UI_LAUNCH_INET_PREPARING"
+msgid "Preparing..."
+msgstr "Préparation..."
+
+msgctxt "UI_LAUNCH_INET_CONNECTING"
+msgid "Connecting to your friend..."
+msgstr "Connexion à votre ami..."
+
+msgctxt "UI_LAUNCH_INET_WAIT_HOST"
+msgid "Connected. Waiting for your friend's game..."
+msgstr "Connecté. En attente du jeu de votre ami..."
+
+msgctxt "UI_LAUNCH_INET_STARTING"
+msgid "Connected. Starting the game..."
+msgstr "Connecté. Démarrage du jeu..."
+
+msgctxt "UI_LAUNCH_INET_NO_DIRECT"
+msgid ""
+"No direct connection: neither network lets the other in (a restrictive router, 4G or a shared "
+"address on both sides). Let the other player host, or try another network."
+msgstr ""
+"Pas de connexion directe : aucun des deux réseaux ne laisse entrer l'autre (box restrictive, 4G "
+"ou adresse partagée des deux côtés). Laissez l'autre joueur héberger, ou essayez un autre réseau."
+
+msgctxt "UI_LAUNCH_INET_FAILED"
+msgid "The connection stopped:"
+msgstr "La connexion s'est arrêtée :"

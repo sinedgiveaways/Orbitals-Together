@@ -42,33 +42,57 @@ function unpack(code,want){
 let sessionId,until;
 function attach(channel){if(dc&&dc!==channel){channel.close();return;}dc=channel;dc.onMessage(fromPeer);dc.onError(e=>console.error('P2P:',e));dc.onClosed(()=>{ready=false;console.log('Peer disconnected.');});}
 async function gather(){await waitFor(()=>pc.localDescription()&&pc.gatheringState()==='complete','ICE gathering');const d=pc.localDescription();return pack({v:1,type:d.type,sdp:d.sdp,id:sessionId,until});}
+// ORBITALS_INTERNET_UI=1 (the launcher's pairing page, launcher_internet_win.cpp): one "OTUI <what> [text]" line per
+// step on stdout instead of the console prompts, codes read from stdin, a wrong code asked again, and silence once the
+// game runs (the launcher has closed its end of the pipes by then).
+const ui=process.env.ORBITALS_INTERNET_UI==='1';
+function say(what,text=''){if(ui)stdout.write('OTUI '+what+(text?' '+String(text).replace(/[\r\n]+/g,' '):'')+'\n');}
+async function ask(rl,what,prompt,want){
+ for(let tries=0;;tries++){
+  say('need',what);
+  const code=(await rl.question(ui?'':prompt)).trim();
+  try{return unpack(code,want);}catch(e){if(!ui||tries>=9)throw e;say('bad-code',e.message);}
+ }
+}
 async function main(){
  if(!['host','guest'].includes(role)||!exe)throw Error('launch from Orbitals Together');
  await bind();
  const options={iceServers:localTest?[]:['stun:stun.l.google.com:19302'],maxMessageSize:65535,...(localTest?{bindAddress:'127.0.0.1'}:{})};
  pc=new rtc.PeerConnection('orbitals-game',options);pc.onDataChannel(attach);
- pc.onStateChange(s=>{console.log('P2P',s);if(s==='failed'||s==='closed')closed=true;});
- const rl=readline.createInterface({input:stdin,output:stdout});
+ pc.onStateChange(s=>{if(!ui)console.log('P2P',s);if(s==='failed'||s==='closed')closed=true;});
+ const rl=readline.createInterface({input:stdin,output:stdout,terminal:!ui});
  try{
-  console.log('Orbitals Together - LAN Internet experimental. Echangez les codes uniquement avec votre partenaire de confiance. / Exchange codes privately with your trusted partner only.');
+  if(!ui)console.log('Orbitals Together - LAN Internet experimental. Echangez les codes uniquement avec votre partenaire de confiance. / Exchange codes privately with your trusted partner only.');
+  say('status','preparing');
   if(role==='host'){
    sessionId=crypto.randomBytes(16).toString('hex');until=Date.now()+15*60*1000;
    attach(pc.createDataChannel('orbitals-game',{unordered:true,maxRetransmits:0}));
-   console.log('INVITATION:\n'+await gather());console.log('Envoyez cette invitation a votre partenaire. / Send the invitation privately.');
-   const answer=unpack((await rl.question('Collez la reponse / Paste partner response: ')).trim(),'answer');if(answer.id!==sessionId||answer.until!==until)throw Error('response belongs to another invitation');pc.setRemoteDescription(answer.sdp,answer.type);
+   const invitation=await gather();
+   if(ui)say('invitation',invitation);
+   else{console.log('INVITATION:\n'+invitation);console.log('Envoyez cette invitation a votre partenaire. / Send the invitation privately.');}
+   let answer;
+   for(;;){answer=await ask(rl,'response','Collez la reponse / Paste partner response: ','answer');
+    if(answer.id===sessionId&&answer.until===until)break;
+    if(!ui)throw Error('response belongs to another invitation');say('bad-code','response belongs to another invitation');}
+   pc.setRemoteDescription(answer.sdp,answer.type);
   }else{
-   const offer=unpack((await rl.question('Collez l invitation / Paste host invitation: ')).trim(),'offer');sessionId=offer.id;until=offer.until;pc.setRemoteDescription(offer.sdp,offer.type);
-   console.log('RESPONSE:\n'+await gather());console.log('Envoyez cette reponse a l hote. / Send this response privately to the host.');
+   const offer=await ask(rl,'invitation','Collez l invitation / Paste host invitation: ','offer');sessionId=offer.id;until=offer.until;pc.setRemoteDescription(offer.sdp,offer.type);
+   const response=await gather();
+   if(ui)say('response',response);
+   else{console.log('RESPONSE:\n'+response);console.log('Envoyez cette reponse a l hote. / Send this response privately to the host.');}
   }
-  await waitFor(()=>dc?.isOpen(),'P2P connection',90000);ready=true;
+  say('status','connecting');
+  await waitFor(()=>dc?.isOpen(),'P2P connection',ui?15*60*1000:90000);ready=true;   // the friend may take a while to answer
   if(role==='host')hostTimer=setInterval(announceHost,500);
-  else {console.log('Connected. Waiting for the host game to listen.');await waitFor(()=>hostListening,'host game listener',300000);}
-  console.log('Connected. Starting Orbitals Together.');
+  else {say('status','waiting-host');if(!ui)console.log('Connected. Waiting for the host game to listen.');await waitFor(()=>hostListening,'host game listener',300000);}
+  if(!ui)console.log('Connected. Starting Orbitals Together.');
  }finally{rl.close();}
  // The normal game executable is the child. The private token never crosses the data channel.
  const env={...process.env,ORBITALS_LAN_SESSION:role==='host'?'internet-host':'internet-guest',ORBITALS_INTERNET_BRIDGE_PORT:String(sock.address().port),ORBITALS_INTERNET_BRIDGE_TOKEN:token.toString('hex'),ORBITALS_LAUNCHED:'1'};
- game=spawn(exe,['--play',...args],{env,stdio:'inherit',windowsHide:false});
+ delete env.ORBITALS_INTERNET_UI;
+ game=spawn(exe,['--play',...args],{env,stdio:ui?'ignore':'inherit',windowsHide:false});
+ if(ui){say('started');const mute=()=>{};console.log=console.error=mute;stdout.on('error',mute);process.stderr.on('error',mute);}
  await new Promise((ok,bad)=>{game.once('error',bad);game.once('exit',(code,signal)=>{console.log('Game exited',code,signal||'');if(code!==0)process.exitCode=code||1;ok();});});
 }
 // No relay (TURN) yet: when the direct path never opens, say what usually blocks it and what to try
-main().catch(async e=>{console.error('Internet session:',e.message);if(/P2P connection|session closed/.test(e.message))console.error('Connexion directe impossible : les deux r\u00e9seaux ne se laissent pas joindre (box restrictive, 4G ou partage d IP des deux c\u00f4t\u00e9s). Essayez que l autre joueur h\u00e9berge, ou un autre r\u00e9seau. / No direct connection: neither network lets the other in (restrictive router, 4G or shared IP on both sides). Let the other player host, or try another network.');if(!localTest){const rl=readline.createInterface({input:stdin,output:stdout});try{await rl.question('Press Enter to close.');}finally{rl.close();}}process.exitCode=1;}).finally(()=>{ready=false;clearInterval(hostTimer);ports.clear();try{dc?.close();pc?.close();sock.close();}catch{};setTimeout(()=>{rtc.cleanup();process.exit(process.exitCode||0);},200);});
+main().catch(async e=>{const hint=/P2P connection|session closed/.test(e.message);say('error',hint?'no-direct':e.message);console.error('Internet session:',e.message);if(hint)console.error('Connexion directe impossible : les deux r\u00e9seaux ne se laissent pas joindre (box restrictive, 4G ou partage d IP des deux c\u00f4t\u00e9s). Essayez que l autre joueur h\u00e9berge, ou un autre r\u00e9seau. / No direct connection: neither network lets the other in (restrictive router, 4G or shared IP on both sides). Let the other player host, or try another network.');if(!localTest&&!ui){const rl=readline.createInterface({input:stdin,output:stdout});try{await rl.question('Press Enter to close.');}finally{rl.close();}}process.exitCode=1;}).finally(()=>{ready=false;clearInterval(hostTimer);ports.clear();try{dc?.close();pc?.close();sock.close();}catch{};setTimeout(()=>{rtc.cleanup();process.exit(process.exitCode||0);},200);});

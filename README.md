@@ -111,8 +111,9 @@ If Windows asks whether Orbitals Together may use the network, allow it on priva
 
 **Over the internet (experimental):** the same LAN co-op between two PCs on different networks, each running its own
 game, with no VPN or Steam. On the LAN co-op page, one player chooses **Internet: Host** and the other **Internet:
-Join**. A window opens on each PC: send the invitation it shows to your friend and paste their response (privately,
-for example by direct message), and the game starts on both. Windows may ask to let `node.exe` (the helper in the
+Join**. The host chooses **Copy the invitation** and sends it to their friend privately (a direct message); the friend
+copies it, chooses **Paste the invitation**, then **Copy the response** and sends it back; the host copies it and
+chooses **Paste the response**. The game then starts on both. Windows may ask to let `node.exe` (the helper in the
 `internet` folder) use the network: allow it. The connection is direct: it worked from a home connection to a 4G
 phone (owner, 23/12/2026), but it can fail when both players are behind restrictive routers or mobile networks.
 

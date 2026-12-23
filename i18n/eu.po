@@ -2368,3 +2368,68 @@ msgid ""
 "The Internet helper is missing (the internet folder next to the program): install this version "
 "again from its zip."
 msgstr ""
+
+msgctxt "UI_LAUNCH_INET_STEP_COPY_INVITE"
+msgid ""
+"1. Copy the invitation and send it to your friend privately (a direct message). It is valid for "
+"15 minutes."
+msgstr ""
+
+msgctxt "UI_LAUNCH_INET_STEP_PASTE_RESPONSE"
+msgid "2. When your friend sends back their response, copy it, then paste it here."
+msgstr ""
+
+msgctxt "UI_LAUNCH_INET_STEP_PASTE_INVITE"
+msgid "1. Copy the invitation your friend sent you, then paste it here."
+msgstr ""
+
+msgctxt "UI_LAUNCH_INET_STEP_COPY_RESPONSE"
+msgid "2. Copy your response and send it back to your friend privately."
+msgstr ""
+
+msgctxt "UI_LAUNCH_INET_COPY_INVITE"
+msgid "Copy the invitation"
+msgstr ""
+
+msgctxt "UI_LAUNCH_INET_PASTE_RESPONSE"
+msgid "Paste the response"
+msgstr ""
+
+msgctxt "UI_LAUNCH_INET_PASTE_INVITE"
+msgid "Paste the invitation"
+msgstr ""
+
+msgctxt "UI_LAUNCH_INET_COPY_RESPONSE"
+msgid "Copy the response"
+msgstr ""
+
+msgctxt "UI_LAUNCH_INET_BAD_CODE"
+msgid ""
+"That is not a valid code, or it has expired: copy it again from the message, or ask for a new one."
+msgstr ""
+
+msgctxt "UI_LAUNCH_INET_PREPARING"
+msgid "Preparing..."
+msgstr ""
+
+msgctxt "UI_LAUNCH_INET_CONNECTING"
+msgid "Connecting to your friend..."
+msgstr ""
+
+msgctxt "UI_LAUNCH_INET_WAIT_HOST"
+msgid "Connected. Waiting for your friend's game..."
+msgstr ""
+
+msgctxt "UI_LAUNCH_INET_STARTING"
+msgid "Connected. Starting the game..."
+msgstr ""
+
+msgctxt "UI_LAUNCH_INET_NO_DIRECT"
+msgid ""
+"No direct connection: neither network lets the other in (a restrictive router, 4G or a shared "
+"address on both sides). Let the other player host, or try another network."
+msgstr ""
+
+msgctxt "UI_LAUNCH_INET_FAILED"
+msgid "The connection stopped:"
+msgstr ""

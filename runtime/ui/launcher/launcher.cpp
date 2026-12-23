@@ -59,10 +59,10 @@ extern const char rt_port_version[];
 void app_icon_set(SDL_Window *w);   // build/obj/rt/app_icon.c, drawn by tools/build/icon.py
 }
 
-enum Page { PAGE_MAIN, PAGE_SETTINGS, PAGE_FILES, PAGE_PLAYERS, PAGE_LAN };
+enum Page { PAGE_MAIN, PAGE_SETTINGS, PAGE_FILES, PAGE_PLAYERS, PAGE_LAN, PAGE_INTERNET };
 #ifdef _WIN32
+#include "launcher_internet.h"
 static void lan_scan(bool on);   // the LAN page's search, below
-extern "C" int launcher_internet_start(int host);
 #endif
 
 static struct {
@@ -585,9 +585,9 @@ static void page_lan(float w, float h) {
     bool host = ImGui::Button(menu_text(UI_LAUNCH_INTERNET_HOST), ImVec2(0, item_height()));
     ImGui::SameLine();
     bool join = ImGui::Button(menu_text(UI_LAUNCH_INTERNET_JOIN), ImVec2(0, item_height()));
-    if (host || join) {   // the helper starts the game itself once both players are paired
-        int r = launcher_internet_start(host ? 1 : 0);
-        if (r > 0) L.result = LAUNCHER_QUIT;
+    if (host || join) {   // the pairing page; the helper starts the game itself once both players are paired
+        int r = inet_start(host ? 1 : 0);
+        if (r > 0) L.page = PAGE_INTERNET;
         else L.lan_error = r == 0 ? UI_LAUNCH_INTERNET_MISSING : UI_LAUNCH_LAN_START_FAILED;
     }
 
@@ -623,6 +623,73 @@ static void page_lan(float w, float h) {
     ImGui::End();
     if (back || L.page != PAGE_LAN || L.result >= 0) lan_scan(false);
     if (back) go_main();
+}
+
+// Internet LAN pairing: the host copies its invitation and pastes the friend's response, the guest pastes the
+// invitation and copies its response; codes go through the clipboard (they are long), never shown whole on screen.
+// The helper (launcher_internet_win.cpp) starts the game once the direct connection is open, and the launcher quits.
+static void page_internet(float w, float h) {
+    static double copied_at;
+    static bool paste_failed;   // the clipboard held no code (the helper's own check comes as bad_code)
+    InetView *v = (InetView *)ImGui::MemAlloc(sizeof *v);   // 34 kB: not on the stack every frame
+    inet_state(v);
+    panel_begin("##internet", v->host ? UI_LAUNCH_INTERNET_HOST : UI_LAUNCH_INTERNET_JOIN, w, h);
+    const char *mine = menu_text(v->host ? UI_LAUNCH_INET_COPY_INVITE : UI_LAUNCH_INET_COPY_RESPONSE);
+    const char *theirs = menu_text(v->host ? UI_LAUNCH_INET_PASTE_RESPONSE : UI_LAUNCH_INET_PASTE_INVITE);
+    bool waiting = v->status <= INET_WAIT_CODE;
+    // step 1 (host: copy) and step 2 (host: paste); the guest pastes first
+    for (int step = 0; step < 2; step++) {
+        bool copy_step = (step == 0) == (v->host != 0);
+        ImGui::Spacing();
+        ImGui::TextWrapped("%s", menu_text(copy_step ? (v->host ? UI_LAUNCH_INET_STEP_COPY_INVITE : UI_LAUNCH_INET_STEP_COPY_RESPONSE)
+                                                     : (v->host ? UI_LAUNCH_INET_STEP_PASTE_RESPONSE : UI_LAUNCH_INET_STEP_PASTE_INVITE)));
+        if (copy_step) {
+            ImGui::BeginDisabled(!v->code_ready);
+            if (ImGui::Button(mine, ImVec2(0, item_height()))) {
+                ImGui::SetClipboardText(v->code);
+                copied_at = ImGui::GetTime();
+            }
+            ImGui::EndDisabled();
+            if (copied_at > 0 && ImGui::GetTime() - copied_at < 3) {
+                ImGui::SameLine();
+                ImGui::TextColored(col4(LOOK_OK), "%s", menu_text(UI_MENU_COPY_INFO_DONE));
+            }
+        } else {
+            ImGui::BeginDisabled(!v->need || !waiting);
+            if (ImGui::Button(theirs, ImVec2(0, item_height()))) {
+                const char *clip = ImGui::GetClipboardText();
+                paste_failed = !clip || !inet_send(clip);
+            }
+            ImGui::EndDisabled();
+            if (v->bad_code || paste_failed) ImGui::TextColored(col4(LOOK_BAD), "%s", menu_text(UI_LAUNCH_INET_BAD_CODE));
+        }
+    }
+    ImGui::Spacing();
+    UiTextId st = v->status == INET_PREPARING ? UI_LAUNCH_INET_PREPARING
+                : v->status == INET_CONNECTING ? UI_LAUNCH_INET_CONNECTING
+                : v->status == INET_WAIT_HOST ? UI_LAUNCH_INET_WAIT_HOST
+                : v->status == INET_STARTED   ? UI_LAUNCH_INET_STARTING
+                                              : UI_TEXT_COUNT;
+    if (st != UI_TEXT_COUNT) ImGui::TextColored(col4(LOOK_DIM), "%s", menu_text(st));
+    if (v->status == INET_FAILED) {
+        ImGui::TextColored(col4(LOOK_BAD), "%s", menu_text(v->no_direct ? UI_LAUNCH_INET_NO_DIRECT : UI_LAUNCH_INET_FAILED));
+        if (!v->no_direct && v->error[0]) ImGui::TextColored(col4(LOOK_DIM), "%s", v->error);
+    }
+    ImGui::Spacing();
+    ImGui::PushStyleColor(ImGuiCol_Text, col4(LOOK_DIM));
+    ImGui::TextWrapped("%s", menu_text(UI_LAUNCH_INTERNET_HELP));
+    ImGui::PopStyleColor();
+    bool back = panel_back_row() || (!ImGui::GetIO().WantTextInput && back_pressed());
+    ImGui::End();
+    if (v->status == INET_STARTED) {
+        inet_stop();   // the helper keeps running with the game
+        L.result = LAUNCHER_QUIT;
+    } else if (back) {
+        inet_stop();
+        copied_at = 0, paste_failed = false;
+        L.page = PAGE_LAN;
+    }
+    ImGui::MemFree(v);
 }
 #endif
 
@@ -1042,6 +1109,7 @@ extern "C" int launcher_run(void) {
         case PAGE_PLAYERS: page_players((float)pw, (float)ph); break;
 #ifdef _WIN32
         case PAGE_LAN: page_lan((float)pw, (float)ph); break;
+        case PAGE_INTERNET: page_internet((float)pw, (float)ph); break;
 #endif
         }
         // the page just switched to comes in from its own colour in 0.15 s, over everything drawn this frame

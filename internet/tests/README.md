@@ -6,6 +6,7 @@
 cc -O2 -D_WIN32 -Iinternet/tests/stubs -c runtime/sdk/ov/ov_lansession.c -o internet/tests/session.o
 cc -O2 -D_GNU_SOURCE -pthread -Iinternet/tests/stubs internet/tests/guest.c internet/tests/session.o -o internet/tests/guest-runtime
 node internet/tests/run.cjs
+node internet/tests/run_ui.cjs
 ```
 
 This selects the Windows session branch for the fixture but uses actual POSIX UDP sockets. It is not a Windows or actual game test. The test only uses loopback (no STUN). No fixture is needed on the players' PCs.
