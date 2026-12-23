@@ -136,23 +136,26 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_INPUT` | `runtime/input/input.c:374` |  |
 | `ORBITALS_INPUT_RECORD` | `runtime/input/input_script.c:193` | no default: not recording when unset |
 | `ORBITALS_INPUT_SCRIPT` | `runtime/input/input_script.c:91` | ORBITALS_INPUT_SCRIPT presses, ORBITALS_CTL injections and ORBITALS_INPUT_RECORD. Split from input.c; every function here runs on the input thread or ctl.c's, under script_lock. |
+| `ORBITALS_INTERNET_BRIDGE_PORT` | `runtime/sdk/ov/ov_lansession.c:54` |  |
+| `ORBITALS_INTERNET_BRIDGE_TOKEN` | `runtime/sdk/ov/ov_lansession.c:54` |  |
+| `ORBITALS_INTERNET_UI` | `runtime/ui/launcher/launcher_internet_win.cpp:147` | ORBITALS_INTERNET_UI=1, it reports each step as an "OTUI <what> [text]" line (read here on a thread of its own) and takes the friend's code on stdin. Once it says "started" the game runs as its child and the launcher qui |
 | `ORBITALS_INT_IMAGES` | `runtime/gfx/vk/exec/vk_exec_draw.c:166` | 0 keeps the float declarations for comparison |
 | `ORBITALS_INT_OUTPUTS` | `runtime/gfx/vk/pipe/vk_pipeline.c:469` | ORBITALS_INT_OUTPUTS=0 keeps the float outputs (to compare). |
 | `ORBITALS_LAN` | `runtime/probes/ov_sdk2_probe.c:89` | ORBITALS_LAN=1: a local network request is connected and reports an address; an internet one stays unavailable |
 | `ORBITALS_LANG` | `runtime/sdk/ov/ov_system.c:124` | ORBITALS_LANG=<Switch language code>   the game's language as given ("ja", "en-GB", "zh-Hant", ...) ORBITALS_LOCALE=<BCP 47 tag>           else the language for this locale ("pt-BR"), else the Windows user locale; a lang |
 | `ORBITALS_LAN_IP` | `runtime/sdk/ov/ov_lanaddr.c:93` | ORBITALS_LAN_IP, else the best interface that is up with a local network address (lan_only, not loopback), read from the system's interface list (nothing is sent), with its mask. Pia builds its broadcast from both. Best  |
-| `ORBITALS_LAN_SESSION` | `runtime/sdk/ov/ov_lansession.c:70` |  |
+| `ORBITALS_LAN_SESSION` | `runtime/sdk/ov/ov_lansession.c:95` |  |
 | `ORBITALS_LAUNCHED` | `runtime/core/boot/main.c:630` | ORBITALS_LAUNCHED=1, so the game claims its address space in a fresh process (and on Windows the window's libraries are gone). Steam launch options `"...\\orbitals-together.exe" %command%` on a Steam game (docs/remote-pl |
-| `ORBITALS_LAUNCHER_EXIT_AFTER_SETUP` | `runtime/ui/launcher/launcher.cpp:1043` | ORBITALS_LAUNCHER_EXIT_AFTER_SETUP=1 quits when that setup ends, after saving the page as <shot out>-end.png (its result is in the log); ORBITALS_LAUNCHER_SHOT then takes its shot without quitting. During a shot the upda |
-| `ORBITALS_LAUNCHER_LASTRUN` | `runtime/ui/launcher/launcher.cpp:971` | ORBITALS_LAUNCHER_LASTRUN=1. |
-| `ORBITALS_LAUNCHER_PLAY` | `runtime/ui/launcher/launcher.cpp:392` | (test) once, as the button does |
-| `ORBITALS_LAUNCHER_PLAYER_NEW` | `runtime/ui/launcher/launcher_players.cpp:136` | ORBITALS_LAUNCHER_PLAYER_NEW=<name> makes that player once, as the New profile button does; ORBITALS_LAUNCHER_PLAYER_PICK=<id> picks it once, as its Play as button does. |
-| `ORBITALS_LAUNCHER_PLAYER_PICK` | `runtime/ui/launcher/launcher_players.cpp:140` | ORBITALS_LAUNCHER_PLAYER_PICK=<id> picks it once, as its Play as button does. |
-| `ORBITALS_LAUNCHER_SETUP` | `runtime/ui/launcher/launcher.cpp:973` | (test) the setup started from that folder, as Set up does |
-| `ORBITALS_LAUNCHER_SHORTCUT` | `runtime/ui/launcher/launcher.cpp:972` | (test) as the button does |
-| `ORBITALS_LAUNCHER_SHOT` | `runtime/ui/launcher/launcher.cpp:137` | ORBITALS_LAUNCHER_SHOT=<frame>[:<page>[:<tab>[:<scroll 0..1>]]] saves that frame as ORBITALS_LAUNCHER_SHOT_OUT (default launcher.png) and quits; page main, settings (tab 0..5), files or players. The user's input is ignor |
-| `ORBITALS_LAUNCHER_SHOT_OUT` | `runtime/ui/launcher/launcher.cpp:923` | ORBITALS_LAUNCHER_SHOT_OUT (default launcher.png) and quits; page main, settings (tab 0..5), files or players. The user's input is ignored while it runs. ORBITALS_LAUNCHER_SETUP=<folder>[:link] starts the setup from that |
-| `ORBITALS_LAUNCHER_UPDATE` | `runtime/ui/launcher/launcher.cpp:269` | ORBITALS_LAUNCHER_UPDATE=1 takes the update offered at once, as its button does. The last run's notice (launcher_lastrun.h) is read during a shot only with ORBITALS_LAUNCHER_LASTRUN=1. |
+| `ORBITALS_LAUNCHER_EXIT_AFTER_SETUP` | `runtime/ui/launcher/launcher.cpp:1157` | ORBITALS_LAUNCHER_EXIT_AFTER_SETUP=1 quits when that setup ends, after saving the page as <shot out>-end.png (its result is in the log); ORBITALS_LAUNCHER_SHOT then takes its shot without quitting. During a shot the upda |
+| `ORBITALS_LAUNCHER_LASTRUN` | `runtime/ui/launcher/launcher.cpp:1084` | ORBITALS_LAUNCHER_LASTRUN=1. |
+| `ORBITALS_LAUNCHER_PLAY` | `runtime/ui/launcher/launcher.cpp:424` | (test) once, as the button does |
+| `ORBITALS_LAUNCHER_PLAYER_NEW` | `runtime/ui/launcher/launcher_players.cpp:137` | ORBITALS_LAUNCHER_PLAYER_NEW=<name> makes that player once, as the New profile button does; ORBITALS_LAUNCHER_PLAYER_PICK=<id> picks it once, as its Play as button does. |
+| `ORBITALS_LAUNCHER_PLAYER_PICK` | `runtime/ui/launcher/launcher_players.cpp:141` | ORBITALS_LAUNCHER_PLAYER_PICK=<id> picks it once, as its Play as button does. |
+| `ORBITALS_LAUNCHER_SETUP` | `runtime/ui/launcher/launcher.cpp:1086` | (test) the setup started from that folder, as Set up does |
+| `ORBITALS_LAUNCHER_SHORTCUT` | `runtime/ui/launcher/launcher.cpp:1085` | (test) as the button does |
+| `ORBITALS_LAUNCHER_SHOT` | `runtime/ui/launcher/launcher.cpp:139` | ORBITALS_LAUNCHER_SHOT=<frame>[:<page>[:<tab>[:<scroll 0..1>]]] saves that frame as ORBITALS_LAUNCHER_SHOT_OUT (default launcher.png) and quits; page main, settings (tab 0..5), files or players. The user's input is ignor |
+| `ORBITALS_LAUNCHER_SHOT_OUT` | `runtime/ui/launcher/launcher.cpp:1036` | ORBITALS_LAUNCHER_SHOT_OUT (default launcher.png) and quits; page main, settings (tab 0..5), files or players. The user's input is ignored while it runs. ORBITALS_LAUNCHER_SETUP=<folder>[:link] starts the setup from that |
+| `ORBITALS_LAUNCHER_UPDATE` | `runtime/ui/launcher/launcher.cpp:272` | ORBITALS_LAUNCHER_UPDATE=1 takes the update offered at once, as its button does. The last run's notice (launcher_lastrun.h) is read during a shot only with ORBITALS_LAUNCHER_LASTRUN=1. |
 | `ORBITALS_LAZY_BASE` | `runtime/gfx/vk/mem/vk_mem_lazy.c:61` | ORBITALS_LAZY_BASE) A merge base (vk_mem_merge.c) copied the shadow's bytes of each range a part may write when it was submitted: ~9 MiB a frame of 1-4 MiB ranges neither the CPU nor the GPU changes (wbc2), ~1 ms a frame |
 | `ORBITALS_LAZY_BASE_CHECK` | `runtime/gfx/vk/mem/vk_mem_lazy.c:62` | ORBITALS_LAZY_BASE_CHECK=1 (diagnosis) also copies every lazy base as before, keeps it with base_follow and merge_in, and counts the bytes where the two differ at the write-back: the trap must give the same base (sombra- |
 | `ORBITALS_LAZY_COMMIT` | `runtime/core/memory/memory.c:564` | ORBITALS_LAZY_COMMIT=0 commits as before. |
@@ -176,6 +179,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_MIRROR_REUP` | `runtime/gfx/vk/mem/vk_mem_mirror.c:945` | ORBITALS_MIRROR_REUP=1 (diagnosis, replay only): the GPU writes of the last submission, to count the pages the next sync uploads again although only the GPU wrote them since (NX2navi 6c971b7 saved 57 of 60 MiB a frame th |
 | `ORBITALS_MOTION` | `runtime/input/input.c:769` | ORBITALS_MOTION=0, live), nothing is fed and the six-axis sensor reads at rest. |
 | `ORBITALS_MOUSE_SENS` | `runtime/input/input.c:64` |  |
+| `ORBITALS_NATIVE_PROMPTS` | `runtime/ui/glyphs/native_prompts.c:146` |  |
 | `ORBITALS_NO_LAUNCHER` | `runtime/core/boot/main.c:630` | ORBITALS_NO_LAUNCHER=1 or any other mode skip it; Play runs the process again with ORBITALS_LAUNCHED=1, so the game claims its address space in a fresh process (and on Windows the window's libraries are gone). Steam laun |
 | `ORBITALS_NO_SUCH_SETTING` | `runtime/probes/cfg_probe.c:52` |  |
 | `ORBITALS_OCCLUSION` | `runtime/gfx/vk/exec/vk_exec_xfer.c:270` | ORBITALS_OCCLUSION=visible (diagnosis, default off): every samples-passed report adds 1024 samples to the running count, so whatever a query tested counts as visible, by a reset (the count) or by two reports (their diffe |
@@ -199,7 +203,7 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_PIPE_TRACE` | `runtime/gfx/vk/pipe/vk_pipe_gpl.c:23` | ORBITALS_PIPE_TRACE=1 (diagnosis): the shader a library is compiled from, logged before vkCreateGraphicsPipelines. The driver's compiler crashes in there now and then (libnvidia-gpucomp, SIGSEGV, twice in the pause menu, |
 | `ORBITALS_PIPE_WAIT` | `runtime/gfx/vk/pipe/vk_pipe_keys.c:291` | ORBITALS_PIPE_WAIT=draw). |
 | `ORBITALS_PIPE_WORKERS` | `runtime/gfx/vk/pipe/vk_pipe_keys.c:251` | ORBITALS_PIPE_WORKERS=<n> sets it. Caller holds P.lock. |
-| `ORBITALS_PLAYER` | `runtime/ui/launcher/launcher_players.cpp:35` | ORBITALS_PLAYER without a folder means the first one. |
+| `ORBITALS_PLAYER` | `runtime/ui/launcher/launcher_players.cpp:36` | ORBITALS_PLAYER without a folder means the first one. |
 | `ORBITALS_PROBE_NVN_CHILD` | `runtime/probes/nvn_probe.c:25` | ORBITALS_PROBE_NVN_CHILD). The 40 layout goldens themselves are run by --probe-nvn-tex against nvn_tex.c; here four of them go through the procs. Ported in part from MacNativeGames games/totk/tests/texture_auto_layout/pr |
 | `ORBITALS_PROBE_SERVICES_CHILD` | `runtime/probes/ov_probe.c:30` | ORBITALS_PROBE_SERVICES_CHILD=<case>). The Switch 2 SDK overrides totk-pc-recomp's game does not import (ov_sdk2_list.h) are rows of the same table, called by ov_sdk2_probe.c through the helpers of ov_probe.h. |
 | `ORBITALS_PROFILE` | `runtime/core/diag/perf.c:19` | ORBITALS_PROFILE) is the OS's (prof_win.c); without one the weak prof_sampler_* below do nothing. |
@@ -353,9 +357,9 @@ Every `ORBITALS_*` name the runtime reads, where, and the comment next to it. Ge
 | `ORBITALS_UBO_SNAPSHOT` | `runtime/gfx/vk/mem/vk_usnap.c:259` | stored +1: 0 is "not read yet" |
 | `ORBITALS_UBO_WATCH` | `runtime/gfx/vk/diag/vk_ubo_watch.c:24` | ORBITALS_UBO_WATCH=<hex address>[,...] (diagnosis): each dispatch or draw that binds a uniform block at one of those addresses logs, once per frame and address, the block's first 0x80 bytes as the replay binds them (the  |
 | `ORBITALS_ULTRAWIDE` | `runtime/core/boot/ultrawide.c:43` | ORBITALS_ULTRAWIDE): the four calls of FParse::Resolution (main+0x35d2360) come here. Unreal parses "WxH" strings there: the r.SetRes console command (main+0x34cadb0, main+0x34cae14), the game engine's resolution setting |
-| `ORBITALS_UPDATE_AS` | `runtime/ui/launcher/launcher.cpp:968` | ORBITALS_UPDATE_AS (tools/prepare/update.py: compare as that version). ORBITALS_LAUNCHER_UPDATE=1 takes the update offered at once, as its button does. The last run's notice (launcher_lastrun.h) is read during a shot onl |
+| `ORBITALS_UPDATE_AS` | `runtime/ui/launcher/launcher.cpp:1081` | ORBITALS_UPDATE_AS (tools/prepare/update.py: compare as that version). ORBITALS_LAUNCHER_UPDATE=1 takes the update offered at once, as its button does. The last run's notice (launcher_lastrun.h) is read during a shot onl |
 | `ORBITALS_UPDATE_CHECK` | `runtime/ui/menu/settings_tabs.cpp:472` | ui/launcher/launcher_update.cpp; not offered under RecompLauncher, which updates the game itself |
-| `ORBITALS_UPDATE_REPO` | `runtime/ui/launcher/launcher.cpp:294` | Problems are reported where the updates come from, Orbitals-Together (update.py): development moved there and pmocer-latibro, where reports went until 27/11/2026, is retired (14/12/2026). ORBITALS_UPDATE_REPO, set for a  |
+| `ORBITALS_UPDATE_REPO` | `runtime/ui/launcher/launcher.cpp:299` | Problems are reported where the updates come from, Orbitals-Together (update.py): development moved there and pmocer-latibro, where reports went until 27/11/2026, is retired (14/12/2026). ORBITALS_UPDATE_REPO, set for a  |
 | `ORBITALS_UPDATE_TEST` | `runtime/ui/launcher/launcher_update.cpp:135` | ORBITALS_UPDATE_TEST): a GitHub token that reads the private repository of the test builds (update.py TEST_REPO). Kept in test-builds.key next to the program, encrypted for this Windows account with DPAPI (crypt32, loade |
 | `ORBITALS_UPLOAD_TIME` | `runtime/gfx/vk/mem/vk_mem_uptime.c:28` | ORBITALS_UPLOAD_TIME=1 (diagnosis): the GPU time of each upload batch (vk_mem_upload.c), from a timestamp at its start to one at its end, logged with what it held when it took over 50 ms, and the longest so far. Why: the |
 | `ORBITALS_UPSCALER` | `runtime/gfx/vk/device/vk_fsr.c:161` | ORBITALS_UPSCALER=fsr\|bilinear picks it, ORBITALS_SHARPNESS (0..100, 0 = no RCAS pass) sets RCAS; both apply at the next frame.  Per frame: EASU reads the source through a view of its own format (the same colour conversi |

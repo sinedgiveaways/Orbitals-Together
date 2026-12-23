@@ -1,0 +1,226 @@
+// Independent native Unreal icon selection for Orbitals update 1.0.5. Public ABI facts: Liftoff
+// docs/BUTTON_LAYOUT.md, runtime/orbitals_buttons.c (a67f963). The codegen guards check the build and
+// instruction signatures. No game textures or game code are packaged. Experimental, disabled by default.
+#include "cpu.h"
+#include "host.h"
+#include "cfg.h"
+#include "input.h"
+#include "input_map.h"
+#include "glyphs.h"
+#include "platform/platform.h"
+#include "dispatch.h"
+#include <string.h>
+#include <stdlib.h>
+
+enum { MAX_KEYS = 512, MAX_PLATFORMS = 32 };
+#define BASE 0x7000000000ull
+#define FNAME (BASE + 0x2547e0ull)
+#define EKEY_BOTTOM (BASE + 0x953c028ull)
+#define EKEY_RIGHT (BASE + 0x953c040ull)
+typedef struct { uint64_t key, icon[4]; } Entry;
+typedef struct { Entry e[MAX_KEYS]; unsigned count; } Icons;
+typedef struct { int pad, action; const char *name; } PadKey;
+// The original Switch key is positional. Map the action through the user's current bindings
+// to the actual physical button, then pick that key's native platform texture.
+static const PadKey keys[] = {
+    {PAD_SOUTH,B_B,"Gamepad_FaceButton_Bottom"}, {PAD_EAST,B_A,"Gamepad_FaceButton_Right"},
+    {PAD_WEST,B_Y,"Gamepad_FaceButton_Left"}, {PAD_NORTH,B_X,"Gamepad_FaceButton_Top"},
+    {PAD_L,B_L,"Gamepad_LeftShoulder"}, {PAD_R,B_R,"Gamepad_RightShoulder"},
+    {PAD_ZL,B_ZL,"Gamepad_LeftTrigger"}, {PAD_ZR,B_ZR,"Gamepad_RightTrigger"},
+    {PAD_LSTICK,B_STICK_L,"Gamepad_LeftThumbstick"}, {PAD_RSTICK,B_STICK_R,"Gamepad_RightThumbstick"},
+    {PAD_START,B_PLUS,"Gamepad_Special_Right"}, {PAD_BACK,B_MINUS,"Gamepad_Special_Left"},
+    {PAD_DPAD_UP,B_UP,"Gamepad_DPad_Up"}, {PAD_DPAD_DOWN,B_DOWN,"Gamepad_DPad_Down"},
+    {PAD_DPAD_LEFT,B_LEFT,"Gamepad_DPad_Left"}, {PAD_DPAD_RIGHT,B_RIGHT,"Gamepad_DPad_Right"},
+};
+#define NKEYS (sizeof keys / sizeof keys[0])
+static uint64_t names[NKEYS];
+static int name_state;
+static unsigned reports[4];
+static int guest_span(uint64_t a,size_t n) {
+    return a && a < (1ull << 39) && n <= (1ull << 39) - a;
+}
+static int readmem(uint64_t a, void *p, size_t n) {
+    return guest_span(a,n) && plat_mem_read(a,p,n);
+}
+static uint32_t u32(const unsigned char *p) { uint32_t x; memcpy(&x,p,4); return x; }
+static uint64_t u64(const unsigned char *p) { uint64_t x; memcpy(&x,p,8); return x; }
+static int writable(uint64_t a, size_t n) {
+    RtMemoryInfo m;
+    return a && !(a & 7) && n <= (1ull << 39) && a < (1ull << 39) - n &&
+           !mem_query(a, &m) && (m.perm & 3) == 3 && a >= m.base && a-m.base <= m.size &&
+           n <= m.size-(a-m.base) && plat_mem_readable(a,n);
+}
+static void report(unsigned i, const char *s, int platform) {
+    if (__atomic_fetch_add(&reports[i],1,__ATOMIC_RELAXED)<12)
+        rt_log("native prompts: %s platform=%d",s,platform);
+}
+// Copy the live-bit words before using a sparse array. Never treat its freed slots as objects.
+static int flags(unsigned char *header, unsigned inline_at, unsigned heap_at, unsigned bits_at,
+                 unsigned cap_at, unsigned num, unsigned capacity, unsigned free_count, unsigned limit, uint32_t *out) {
+    unsigned bits=u32(header+bits_at), cap=u32(header+cap_at);
+    if(num>capacity || capacity>limit || free_count>num || bits!=num || cap<bits) return 0;
+    uint64_t heap=u64(header+heap_at);
+    size_t bytes=((size_t)bits+31)/32 * 4;
+    if(heap) { if((heap&3) || !readmem(heap,out,bytes)) return 0; }
+    else { if(cap>128) return 0; memcpy(out,header+inline_at,bytes); }
+    unsigned live=0;
+    for(unsigned i=0;i<bits;i++) live+=(out[i/32]>>(i%32))&1;
+    return live==num-free_count;
+}
+static int live(const uint32_t *bits,unsigned i) { return (bits[i/32]>>(i%32))&1; }
+static int scan_icons(uint64_t asset, Icons *out) {
+    unsigned char head[0x68];
+    uint32_t allocated[MAX_KEYS/32]={0};
+    out->count=0;
+    if((asset&7)||!readmem(asset,head,sizeof head)) return 0;
+    unsigned n=u32(head+0x38), cap=u32(head+0x3c), free_count=u32(head+0x64);
+    uint64_t data=u64(head+0x30);
+    if(!flags(head,0x40,0x50,0x58,0x5c,n,cap,free_count,MAX_KEYS,allocated)) return 0;
+    if(n && ((data&7) || !guest_span(data,n*0x70ull) || !plat_mem_readable(data,n*0x70ull))) return 0;
+    for(unsigned i=0;i<n;i++) if(live(allocated,i)) {
+        unsigned char elt[0x70];
+        if(!readmem(data+i*0x70ull,elt,sizeof elt)) return 0;
+        Entry e={.key=u64(elt)};
+        if(!e.key) return 0;
+        for(unsigned j=0;j<out->count;j++) if(out->e[j].key==e.key) return 0;
+        uint32_t inner[1]={0};
+        unsigned ni=u32(elt+0x20), ci=u32(elt+0x24), fi=u32(elt+0x4c), seen=0;
+        uint64_t di=u64(elt+0x18);
+        if(!flags(elt,0x28,0x38,0x40,0x44,ni,ci,fi,MAX_PLATFORMS,inner)) return 0;
+        if(ni&&((di&7)||!guest_span(di,ni*0x18ull)||!plat_mem_readable(di,ni*0x18ull))) return 0;
+        for(unsigned j=0;j<ni;j++) if(live(inner,j)) {
+            unsigned char v[0x18];
+            if(!readmem(di+j*0x18ull,v,sizeof v)) return 0;
+            unsigned p=v[0];
+            if(p>3) continue;
+            if(seen&(1u<<p)) return 0;
+            seen|=1u<<p;
+            uint64_t texture=u64(v+8);
+            if(texture && ((texture&7)||!guest_span(texture,8)||!plat_mem_readable(texture,8))) return 0;
+            e.icon[p]=texture;
+        }
+        out->e[out->count++]=e;
+    }
+    return 1;
+}
+static const Entry *find(const Icons *a,uint64_t key) {
+    if(!key)return NULL;
+    for(unsigned i=0;i<a->count;i++) if(a->e[i].key==key)return &a->e[i];
+    return NULL;
+}
+// FName is looked up, never inserted. Verify the two independently known EKeys globals before
+// publishing any results. The only guest scratch is below SP, as in the existing checkpoint hook.
+static int init_names(Cpu *c) {
+    int state=__atomic_load_n(&name_state,__ATOMIC_ACQUIRE);
+    if(state==2)return 1;
+    if(state!=0||!rt_dispatch_lookup(FNAME))return 0;
+    uint64_t bottom,right;
+    if(!readmem(EKEY_BOTTOM,&bottom,8)||!readmem(EKEY_RIGHT,&right,8)||!bottom||!right||bottom==right)return 0;
+    uint64_t at=(c->sp-0x200)&~15ull, found[NKEYS]={0};
+    if(c->sp<0x200||!writable(at,0x100))return 0;
+    int expected=0;
+    if(!__atomic_compare_exchange_n(&name_state,&expected,1,0,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))return 0;
+    Cpu saved=*c;
+    for(unsigned i=0;i<NKEYS;i++) {
+        uint16_t text[64]={0}; size_t n=strlen(keys[i].name);
+        for(size_t j=0;j<n;j++)text[j]=(uint8_t)keys[i].name[j];
+        ST64(at,0); memcpy((void*)(uintptr_t)(at+16),text,sizeof text);
+        c->sp=at;
+        rt_call(c,FNAME,3,at,at+16,(uint64_t)0);
+        found[i]=LD64(at); *c=saved;
+    }
+    int ok=found[0]==bottom&&found[1]==right&&found[2]&&found[3];
+    for(unsigned i=0;i<NKEYS;i++) for(unsigned j=0;j<i;j++)
+        if(found[i]&&found[i]==found[j])ok=0;
+    if(ok)memcpy(names,found,sizeof names);
+    __atomic_store_n(&name_state,ok?2:-1,__ATOMIC_RELEASE);
+    report(0,ok?"native face keys verified":"native key identity mismatch; stock retained",0);
+    return ok;
+}
+// Off by default: one atomic load per call while the setting has not changed (these run on the game thread).
+static int enabled(void) {
+    static unsigned seen = ~0u;
+    static int on;
+    unsigned v = cfg_version();
+    if (__atomic_load_n(&seen, __ATOMIC_ACQUIRE) != v) {
+        const char *opt = cfg_get("ORBITALS_NATIVE_PROMPTS");
+        __atomic_store_n(&on, opt && !strcmp(opt, "1"), __ATOMIC_RELAXED);
+        __atomic_store_n(&seen, v, __ATOMIC_RELEASE);
+    }
+    return __atomic_load_n(&on, __ATOMIC_RELAXED);
+}
+static int target_platform(void) {
+    if(!enabled())return -1;
+    switch(glyphs_kind()) {
+    case GLYPHS_XBOX: return 2;
+    case GLYPHS_PLAYSTATION: return 1;
+    // A Nintendo pad played with the Xbox (positional) layout shows Xbox prompts here only; the PicFont
+    // path (glyphs.c) is unchanged.
+    case GLYPHS_NINTENDO: return input_pad_layout()==PAD_LAYOUT_XBOX ? 2 : 3;
+    default: return -1; // game's separate keyboard output remains unchanged
+    }
+}
+static uint64_t replacement(const Icons *a, const Entry *source,int platform,const InputMap *m,int layout) {
+    if(!source||layout<0||layout>=PAD_LAYOUT_COUNT)return 0;
+    int k=-1;
+    for(unsigned i=0;i<NKEYS;i++)if(names[i]&&names[i]==source->key){k=(int)i;break;}
+    if(k<0)return 0; // unfamiliar FKey: preserve the game's choice
+    int pad=-1;
+    int n=m->npads[layout];
+    if(n<0||n>INPUT_PAD_BINDING_MAX)return 0;
+    for(int i=0;i<n;i++)if(m->pads[layout][i].action==keys[k].action){
+        int next=m->pads[layout][i].pad;
+        if(pad!=-1&&pad!=next)return 0; // more than one physical binding, leave alone
+        pad=next;
+    }
+    if(pad<0)return 0;
+    for(unsigned i=0;i<NKEYS;i++)if(keys[i].pad==pad){
+        const Entry *dst=find(a,names[i]);
+        return dst?dst->icon[platform]:0;
+    }
+    return 0;
+}
+static uint64_t match_switch(const Icons *a,uint64_t texture,int platform,const InputMap *m,int layout) {
+    uint64_t rep=0; int seen=0;
+    if(!texture)return 0;
+    for(unsigned i=0;i<a->count;i++)if(a->e[i].icon[3]==texture){
+        uint64_t n=replacement(a,&a->e[i],platform,m,layout);
+        if(!n||(seen&&n!=rep))return 0;
+        rep=n;seen=1;
+    }
+    return rep;
+}
+void rt_native_prompt_lookup(Cpu *c, GuestFn original) {
+    int platform=target_platform();
+    if(platform<0){original(c);return;}
+    uint64_t asset=c->x[0], keyptr=c->x[1], slot=c->x[3], key=0, old=0, rep=0;
+    int requested=(int)(uint8_t)c->x[2], layout=input_pad_layout();
+    if((requested==3||requested==2)&&layout>=0&&writable(slot,8)&&
+       readmem(slot,&old,8)&&readmem(keyptr,&key,8)&&init_names(c)){
+        Icons a; InputMap m; input_map_snapshot(&m);
+        if(scan_icons(asset,&a))rep=replacement(&a,find(&a,key),platform,&m,layout);
+        else report(1,"key map rejected",platform);
+    }
+    original(c);
+    // Keep the original result, return value and registers. Only override a non-null icon it actually wrote.
+    uint64_t got=0;
+    if(rep&&(c->x[0]&1)&&writable(slot,8)&&readmem(slot,&got,8)&&got&&got!=old&&got!=rep){
+        ST64(slot,rep); report(2,"key icon replaced",platform);
+    }
+}
+void rt_native_prompt_action(Cpu *c, GuestFn original) {
+    int platform=target_platform();
+    if(platform<0){original(c);return;}
+    uint64_t asset=c->x[1], slot=c->x[2], old=0, got=0;
+    int layout=input_pad_layout(),ok=0;
+    Icons a; InputMap m;
+    if(c->x[0]&&layout>=0&&writable(slot,8)&&readmem(slot,&old,8)&&init_names(c)){
+        input_map_snapshot(&m); ok=scan_icons(asset,&a);
+        if(!ok)report(1,"action map rejected",platform);
+    }
+    original(c);
+    if(ok&&writable(slot,8)&&readmem(slot,&got,8)&&got&&got!=old){
+        uint64_t rep=match_switch(&a,got,platform,&m,layout);
+        if(rep&&rep!=got){ST64(slot,rep);report(3,"action icon replaced",platform);}
+    }
+}

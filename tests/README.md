@@ -30,3 +30,6 @@ end's regression test runs over captures instead (`tools/test/`).
 | `test_discover.py` | Function discovery (`recomp/gen.py` `discover`) on made-up words: an ADR followed by a tail call names the function after the padding (`main+0x452f240`, 29/11/2026), a jump-table ADR is still no start |
 
 Usage: `uv run pytest tests`
+
+`test_native_prompts.py`: build/signature guards and generated native prompt wrappers.
+`c/native_prompts_test.c`: synthetic Unreal asset fixtures exercising actual native prompt code and the real glyph renderer.
