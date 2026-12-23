@@ -95,18 +95,20 @@ int main(int argc,char**argv){
     unsigned count=0;
     for(int family=1;family<=3;family++){kindmode=family;for(int l=0;l<2;l++){layoutmode=l;int want=(family==3&&l==1)?2:family;for(unsigned a=0;a<NKEYS;a++){
         int dest=-1;for(unsigned b=0;b<NKEYS;b++)if(map.pads[l][b].action==keys[a].action){dest=b;break;}
+        if(keys[a].action<0)dest=a;
         assert(dest>=0);for(int mode=0;mode<2;mode++){uint64_t t=test(a,mode,textures[dest][want]);count++;if(mode==1&&a<8&&((family==3&&l==0)||(family!=3&&l==1)))draw_result(f,t);}
     }}}
-    // Player 2 on an Xbox pad while player 1 holds a PlayStation one: the owning player's ControllerId picks its pad.
+    // Player 2 on an Xbox pad while player 1 holds a PlayStation one: the owning local player's ControllerId picks its pad.
     {
-        unsigned char *pc=take(0x400),*lp=take(0x200);p64(pc+0x348,ptr(lp));p32(lp+0x100,1);
+        unsigned char *lp=take(0x200);p32(lp+0x100,1);
         kindmode=1;layoutmode=PAD_LAYOUT_XBOX;p2family=PAD_FAMILY_XBOX;
         for(unsigned a=0;a<NKEYS;a++){
             int dest=-1;for(unsigned b=0;b<NKEYS;b++)if(map.pads[PAD_LAYOUT_XBOX][b].action==keys[a].action){dest=b;break;}
-            Cpu c=setup(a,1);c.x[6]=ptr(pc);rt_native_prompt_action(&c,original_action);assert(*slot==textures[dest][2]);count++;
+            if(keys[a].action<0)dest=a;
+            Cpu c=setup(a,1);c.x[6]=ptr(lp);rt_native_prompt_action(&c,original_action);assert(*slot==textures[dest][2]);count++;
             c=setup(a,1);rt_native_prompt_action(&c,original_action);assert(*slot==textures[dest][1]);count++;   // no player: player 1's
         }
-        p32(lp+0x100,0);{Cpu c=setup(0,1);c.x[6]=ptr(pc);rt_native_prompt_action(&c,original_action);}
+        p32(lp+0x100,0);{Cpu c=setup(0,1);c.x[6]=ptr(lp);rt_native_prompt_action(&c,original_action);}
         assert(*slot!=textures[0][2]);count++;   // ControllerId 0: player 1's PlayStation icons
         p2family=PAD_FAMILY_NONE;
     }
