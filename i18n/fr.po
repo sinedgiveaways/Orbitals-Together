@@ -2481,8 +2481,8 @@ msgid "The connection stopped:"
 msgstr "La connexion s'est arrêtée :"
 
 msgctxt "UI_SAVES_TITLE"
-msgid "Saves of this profile"
-msgstr "Sauvegardes de ce profil"
+msgid "Saves of %s"
+msgstr "Sauvegardes de %s"
 
 msgctxt "UI_SAVES_NOTE"
 msgid ""

@@ -2353,7 +2353,7 @@ msgid "The connection stopped:"
 msgstr ""
 
 msgctxt "UI_SAVES_TITLE"
-msgid "Saves of this profile"
+msgid "Saves of %s"
 msgstr ""
 
 msgctxt "UI_SAVES_NOTE"
