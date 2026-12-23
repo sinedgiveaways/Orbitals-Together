@@ -4752,3 +4752,2833 @@ index 0000000..3ac51b8
 ```
 
 </details>
+
+
+## 23/12/2026 — FSR 3.1 intégré expérimentalement, premier essai Windows unique (teupu)
+
+**État : build compilé et livré en privé, PAS validé en jeu/GPU.** Base exacte `5d77a1d1bfe98ca5756b35185b89e709176cef49` (0.7.3), RT_GAME_ID `6403bfc6dcab72c4`, EXE SHA256 `8392593da93b6e4def7158bfaa467ab378e5b41ddfc4c14029029d22be77089d`. ZIP `Orbitals-FSR31-test-Windows-x64.zip` SHA256 `c697eee547511b0cc449b413cd87369a87ec6a393ad8c76e945ee9308801996a`. Le code source n'a pas été poussé sur main ; appliquer le diff complet ci-dessous uniquement sur la base indiquée, pas en plus de la trace précédente.
+
+- `ORBITALS_TEMPORAL_FSR=1` (désactivé par défaut), deux contextes officiels FSR 3.1 via DLL AMD intégrales vérifiées et séparées, deux historiques. Pas de DLSS ni de génération d'images. Les shaders du jeu ne sont pas redistribués. SDK officiel `7539ae8`, licence redist jointe au ZIP. Jitter et reconstruction des vecteurs de déplacement **caméra uniquement**, pas de vélocités des objets. Correspondance exacte passée par les IDs de la census 1.0.5, pas encore observée sur vraie capture Orbitals. Copie privée RGBA16F, matching stage 1→2, dispatch, remplacement de la moitié de l'image avant HUD uniquement si tous les guards passent. En cas de refus, l'image stock n'est pas écrasée ; le jitter géométrique peut toutefois rester dans l'image de la frame. Mode test sérialisé par prudence, aucun gain FPS affirmé.
+- Tests hors jeu : 23 936 pixels depth/motion Vulkan logiciel ; **1 179 648 pixels** sur les fonctions exactes d'adaptateur (copie/crop/blit) avec fournisseur GPU **simulé** : 8 cas, 7 remplacements, 9 appels, erreurs/lien périmé/scissor/caméra/fence refusés et stock préservé. 20 005 appels API mock testés sur le wrapper runtime exact, 4 contextes. Clang Windows x64 lié sans erreur ; pas d'exécution Windows (Wine indisponible), pas de dispatch AMD réel / RTX2080/4080, pas de test gameplay. Patch reverse-check réussi ; seuls espaces de fin dans les en-têtes MIT upstream non changés.
+- Sined a demandé un seul test : extraire ZIP à côté du jeu préparé 0.7.3 (EXE normal intact), lancer `Test-FSR31.cmd` (50% interne, SDR, FG off, replay async off), 30 s de gameplay à deux vues, puis nouveau `logs/orbitals.log`. Chercher `temporal: FSR3.1 view 0` et `view 1` pour confirmer activation ; sinon stock / motif de rejet, ne pas annoncer un succès. Aucun Prepare. Ne pas demander une série de tests intermédiaires. Le ZIP privé contient également le correctif intégral et le harnais Vulkan logiciel C.
+
+<details><summary>Patch exact du build FSR 3.1 — base 5d77a1d</summary>
+
+```diff
+diff --git a/runtime/gfx/vk/device/vk_device.c b/runtime/gfx/vk/device/vk_device.c
+index b913bbd..ee12828 100644
+--- a/runtime/gfx/vk/device/vk_device.c
++++ b/runtime/gfx/vk/device/vk_device.c
+@@ -12,6 +12,7 @@
+ #include "cfg.h"
+ #include "host.h"
+ #include "vk.h"
++#include "vk_temporal.h"
+ #include "vk_defaults.h"
+ #include "platform/platform.h"
+ 
+@@ -518,7 +519,7 @@ static long g_errors_total;     // outlives the device so the probe can print it
+ static void destroy_all(void) {
+     gfx_window_release_vk();
+     if (g_vk.device) vkDeviceWaitIdle(g_vk.device);
+-    if (g_vk.device) vk_astc_release(), vk_crumbs_release();
++    if (g_vk.device) vk_temporal_release(&g_vk), vk_astc_release(), vk_crumbs_release();
+     if (g_vk.timeline) vkDestroySemaphore(g_vk.device, g_vk.timeline, NULL);
+     vk_headroom_stop();
+     if (g_vk.vma) vk_tex_pool_stop();   // its thread joined and its pool gone (vk_shutdown without vk_mem_shutdown)
+diff --git a/runtime/gfx/vk/exec/README.md b/runtime/gfx/vk/exec/README.md
+index 195ee63..e0e2b13 100644
+--- a/runtime/gfx/vk/exec/README.md
++++ b/runtime/gfx/vk/exec/README.md
+@@ -22,3 +22,9 @@ and dispatches, descriptors, and their parallel recording.
+ | `vk_exec_par.c` | `ORBITALS_REPLAY_PAR`: a submit recorded in chunks on several threads after a light walk that tracks the state (`ORBITALS_REPLAY_WALK` measures it) |
+ | `vk_mesh_cs.c` | Task/mesh as compute without mesh shaders: VRAM buffers per submit, compaction pipeline and whether a draw takes that path (`ORBITALS_MESH_COMPUTE`) |
+ | `vk_ind_read.c` | Diagnostics `ORBITALS_IND_READ` (indirect arguments the GPU used, copied at the end of each pass; with a VS list, `indw:` lines name the dispatches, draws, copies and clears that wrote absurd arguments) and `ORBITALS_IND_BARRIER` (their barriers without copies) |
++
++`vk_temporal_probe.c`, `vk_temporal_probe.h`, `vk_temporal_refid.c`, `vk_temporal_refid.h`: opt-in trace of known 1.0.5 upscale pass candidates, without replacing draws.
++
++`vk_temporal_win.c`, `vk_temporal.h`, `vk_temporal_math.c`, `vk_temporal_math.h`,
++`vk_temporal_bridge_win.c`, `vk_temporal_bridge.h`, `vk_temporal_motion_spv.h`, `ffx_vendor/`:
++experimental Windows FSR 3.1 integration, off by default, using separate histories per split-screen view.
+diff --git a/runtime/gfx/vk/exec/ffx_vendor/LICENSE b/runtime/gfx/vk/exec/ffx_vendor/LICENSE
+new file mode 100644
+index 0000000..fd6310b
+--- /dev/null
++++ b/runtime/gfx/vk/exec/ffx_vendor/LICENSE
+@@ -0,0 +1,22 @@
++// This file is part of the FidelityFX SDK.
++//
++// Copyright (C) 2026 Advanced Micro Devices, Inc.
++// 
++// Permission is hereby granted, free of charge, to any person obtaining a copy
++// of this software and associated documentation files(the "Software"), to deal
++// in the Software without restriction, including without limitation the rights
++// to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
++// copies of the Software, and to permit persons to whom the Software is
++// furnished to do so, subject to the following conditions :
++//
++// The above copyright notice and this permission notice shall be included in
++// all copies or substantial portions of the Software.
++//
++// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
++// THE SOFTWARE.
++
+diff --git a/runtime/gfx/vk/exec/ffx_vendor/api/include/ffx_api.h b/runtime/gfx/vk/exec/ffx_vendor/api/include/ffx_api.h
+new file mode 100644
+index 0000000..d351c16
+--- /dev/null
++++ b/runtime/gfx/vk/exec/ffx_vendor/api/include/ffx_api.h
+@@ -0,0 +1,213 @@
++// This file is part of the FidelityFX SDK.
++//
++// Copyright (C) 2026 Advanced Micro Devices, Inc.
++// 
++// Permission is hereby granted, free of charge, to any person obtaining a copy
++// of this software and associated documentation files(the "Software"), to deal
++// in the Software without restriction, including without limitation the rights
++// to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
++// copies of the Software, and to permit persons to whom the Software is
++// furnished to do so, subject to the following conditions :
++//
++// The above copyright notice and this permission notice shall be included in
++// all copies or substantial portions of the Software.
++//
++// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
++// THE SOFTWARE.
++
++#pragma once
++
++#if defined(__cplusplus)
++extern "C" {
++#endif  // #if defined(__cplusplus)
++
++#define FFX_API_ENTRY __declspec(dllexport)
++
++#include <stdint.h>
++
++enum FfxApiReturnCodes
++{
++    FFX_API_RETURN_OK                     = 0, ///< The oparation was successful.
++    FFX_API_RETURN_ERROR                  = 1, ///< An error occurred that is not further specified.
++    FFX_API_RETURN_ERROR_UNKNOWN_DESCTYPE = 2, ///< The structure type given was not recognized for the function or context with which it was used. This is likely a programming error.
++    FFX_API_RETURN_ERROR_RUNTIME_ERROR    = 3, ///< The underlying runtime (e.g. D3D12, Vulkan) or effect returned an error code.
++    FFX_API_RETURN_NO_PROVIDER            = 4, ///< No provider was found for the given structure type. This is likely a programming error.
++    FFX_API_RETURN_ERROR_MEMORY           = 5, ///< A memory allocation failed.
++    FFX_API_RETURN_ERROR_PARAMETER        = 6, ///< A parameter was invalid, e.g. a null pointer, empty resource or out-of-bounds enum value.
++    FFX_API_RETURN_PROVIDER_NO_SUPPORT_NEW_DESCTYPE = 7, ///< The structure type given is new and not supported in the old provider. This is likely fixed with driver upgrade or effect DLL upgrade.
++};
++
++typedef void* ffxContext;
++typedef uint32_t ffxReturnCode_t;
++
++#define FFX_API_EFFECT_MASK         0x00ff0000u
++#define FFX_API_BACKEND_MASK        0xff000000u
++#define FFX_API_EFFECT_ID_GENERAL   0x00000000u
++
++// Base Descriptor types
++typedef uint64_t ffxStructType_t;
++typedef struct ffxApiHeader
++{
++    ffxStructType_t      type;  ///< The structure type. Must always be set to the corresponding value for any structure (found nearby with a similar name).
++    struct ffxApiHeader* pNext; ///< Pointer to next structure, used for optional parameters and extensions. Can be null.
++} ffxApiHeader;
++
++typedef ffxApiHeader ffxCreateContextDescHeader;
++typedef ffxApiHeader ffxConfigureDescHeader;
++typedef ffxApiHeader ffxQueryDescHeader;
++typedef ffxApiHeader ffxDispatchDescHeader;
++
++// Extensions for global debug
++#define FFX_API_CONFIGURE_GLOBALDEBUG_LEVEL_SILENCE  0x0000000u
++#define FFX_API_CONFIGURE_GLOBALDEBUG_LEVEL_ERRORS   0x0000001u
++#define FFX_API_CONFIGURE_GLOBALDEBUG_LEVEL_WARNINGS 0x0000002u
++#define FFX_API_CONFIGURE_GLOBALDEBUG_LEVEL_VERBOSE  0xfffffffu
++
++enum FfxApiMsgType
++{
++    FFX_API_MESSAGE_TYPE_ERROR   = 0,
++    FFX_API_MESSAGE_TYPE_WARNING = 1,
++    FFX_API_MESSAGE_TYPE_COUNT
++};
++
++typedef void (*ffxApiMessage)(uint32_t type, const wchar_t* message);
++
++#define FFX_API_CONFIGURE_DESC_TYPE_GLOBALDEBUG 7u
++struct ffxConfigureDescGlobalDebug
++{
++    ffxConfigureDescHeader header;
++    uint64_t               effectId;
++    ffxApiMessage          fpMessage;  ///< A pointer to a function that can receive messages from the runtime. May be null.
++    uint32_t               debugLevel;
++};
++
++#define FFX_API_QUERY_DESC_TYPE_GET_VERSIONS 4u
++struct ffxQueryDescGetVersions
++{
++    ffxQueryDescHeader header;
++    uint64_t createDescType;    ///< Create description for the effect whose versions should be enumerated.
++    void* device;               ///< For DX12: pointer to ID3D12Device. For VK, pointer to VkDeviceContext.
++    uint64_t *outputCount;      ///< Input capacity of id and name arrays. Output number of returned versions. If initially zero, output is number of available versions.
++    uint64_t *versionIds;       ///< Output array of version ids to be used as version overrides. If null, only names and count are returned.
++    const char** versionNames;  ///< Output array of version names for display. If null, only ids and count are returned. If both this and versionIds are null, only count is returned.
++};
++
++#define FFX_API_DESC_TYPE_OVERRIDE_VERSION 5u
++struct ffxOverrideVersion
++{
++    ffxApiHeader header;
++    uint64_t versionId;  ///< Id of version to use. Must be a value returned from a query in ffxQueryDescGetVersions.versionIds array.
++};
++
++#define FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION 6u
++struct ffxQueryGetProviderVersion
++{
++    ffxQueryDescHeader header;
++    uint64_t versionId;      ///< Id of provider being used for queried context. 0 if invalid.
++    const char* versionName; ///< Version name for display. If nullptr, the query was invalid.
++};
++
++// Memory allocation function. Must return a valid pointer to at least size bytes of memory aligned to hold any type.
++// May return null to indicate failure. Standard library malloc fulfills this requirement.
++typedef void* (*ffxAlloc)(void* pUserData, uint64_t size);
++
++// Memory deallocation function. May be called with null pointer as second argument.
++typedef void (*ffxDealloc)(void* pUserData, void* pMem);
++
++typedef struct ffxAllocationCallbacks
++{
++    void* pUserData;
++    ffxAlloc alloc;
++    ffxDealloc dealloc;
++} ffxAllocationCallbacks;
++
++// Creates a FFX object context.
++// Depending on the desc structures provided to this function, the context will be created with the desired version and attributes.
++// Non-zero return indicates error code.
++// Pointers passed in desc must remain live until ffxDestroyContext is called on the context.
++// MemCb may be null; the system allocator (malloc/free) will be used in this case.
++FFX_API_ENTRY ffxReturnCode_t ffxCreateContext(ffxContext* context, ffxCreateContextDescHeader* desc, const ffxAllocationCallbacks* memCb);
++typedef ffxReturnCode_t (*PfnFfxCreateContext)(ffxContext* context, ffxCreateContextDescHeader* desc, const ffxAllocationCallbacks* memCb);
++
++// Destroys an FFX object context.
++// Non-zero return indicates error code.
++// MemCb must be compatible with the callbacks passed into ffxCreateContext.
++FFX_API_ENTRY ffxReturnCode_t ffxDestroyContext(ffxContext* context, const ffxAllocationCallbacks* memCb);
++typedef ffxReturnCode_t (*PfnFfxDestroyContext)(ffxContext* context, const ffxAllocationCallbacks* memCb);
++
++// Configures the provided FFX object context.
++// If context is null, configure operates on any global state.
++// Non-zero return indicates error code.
++FFX_API_ENTRY ffxReturnCode_t ffxConfigure(ffxContext* context, const ffxConfigureDescHeader* desc);
++typedef ffxReturnCode_t (*PfnFfxConfigure)(ffxContext* context, const ffxConfigureDescHeader* desc);
++
++// Queries the provided FFX object context.
++// If context is null, query operates on any global state.
++// Non-zero return indicates error code.
++FFX_API_ENTRY ffxReturnCode_t ffxQuery(ffxContext* context, ffxQueryDescHeader* desc);
++typedef ffxReturnCode_t (*PfnFfxQuery)(ffxContext* context, ffxQueryDescHeader* desc);
++
++// Dispatches work on the given FFX object context defined by the dispatch descriptor.
++// Non-zero return indicates error code.
++FFX_API_ENTRY ffxReturnCode_t ffxDispatch(ffxContext* context, const ffxDispatchDescHeader* desc);
++typedef ffxReturnCode_t (*PfnFfxDispatch)(ffxContext* context, const ffxDispatchDescHeader* desc);
++
++// FFX_API_EFFECT_IDs
++#define FFX_API_EFFECT_ID_UPSCALE                       	0x00010000u
++#define FFX_API_EFFECT_ID_FRAMEGENERATION               	0x00020000u
++#define FFX_API_EFFECT_ID_FRAMEGENERATIONSWAPCHAIN      	0x00030000u
++// Need to keep this ID around for the deprecated VK frame gen swapchain 
++#define FFX_API_EFFECT_ID_FRAMEGENERATIONSWAPCHAIN_VK       0x00040000u
++#define FFX_API_EFFECT_ID_DENOISER                      	0x00050000u
++#define FFX_API_EFFECT_ID_RADIANCECACHE                   	0x00060000u
++#define FFX_API_EFFECT_COUNT                                6u
++
++#define FFX_API_MAKE_EFFECT_SUB_ID(effectId, subversion) ((effectId & FFX_API_EFFECT_MASK) | (subversion & ~FFX_API_EFFECT_MASK))
++
++// FFX_APID_BACKEND_IDs
++#define FFX_API_BACKEND_ID_DX12               0x00000000u
++#define FFX_API_BACKEND_ID_VK                 0x01000000u  // For new effects going forward, please use this backend ID for vulkan specifics
++#define FFX_API_BACKEND_ID_XBOX               0x02000000u  
++
++#define FFX_API_MAKE_BACKEND_SUB_ID(backendId, subversion) ((backendId & FFX_API_BACKEND_MASK) | (subversion & ~FFX_API_BACKEND_MASK))
++
++// Combiner for BACKEND-specific EFFECT sub-Ids
++#define FFX_API_MAKE_BACKEND_EFFECT_SUB_ID(backendId, effectId, subversion) ((subversion & ~FFX_API_EFFECT_MASK) | (effectId & FFX_API_EFFECT_MASK) | (backendId & FFX_API_BACKEND_MASK) | (subversion & ~(FFX_API_BACKEND_MASK | FFX_API_EFFECT_MASK)))
++
++// Pragma macros for controlling warnings so that deprecations take affect externally but can be suppressed internally.
++// This is so we can maintain the API/ABI until we are ready to make the breaking change.
++// These are sadly compiler specific.
++#if defined(_MSC_VER) && !defined(__clang__) && !defined(__GNUC__) && !defined(__INTEL_COMPILER)
++#define FFX_PRAGMA_WARNING_PUSH warning( push )
++#define FFX_PRAGMA_WARNING_POP warning( pop )
++#define FFX_PRAGMA_WARNING_DISABLE_DEPRECATIONS warning( disable: 4996 )
++#define FFX_PRAGMA_WARNING_WARN_DEPRECATIONS warning( default: 4996 )
++#elif defined(__clang__) || defined(__GNUC__)
++#define FFX_PRAGMA_WARNING_PUSH GCC diagnostic push
++#define FFX_PRAGMA_WARNING_POP GCC diagnostic pop
++#define FFX_PRAGMA_WARNING_DISABLE_DEPRECATIONS GCC diagnostic ignored "-Wdeprecated"
++#define FFX_PRAGMA_WARNING_WARN_DEPRECATIONS GCC diagnostic warning "-Wdeprecated"
++#else
++#define FFX_PRAGMA_WARNING_PUSH 
++#define FFX_PRAGMA_WARNING_POP 
++#define FFX_PRAGMA_WARNING_DISABLE_DEPRECATIONS 
++#endif
++
++#define FFX_DEPRECATION(message) [[deprecated(message)]]
++
++#define FFX_API_CONFIGURE_DESC_TYPE_GLOBALDEBUG1 0x0000001u
++struct FFX_DEPRECATION("Use ffxConfigureDescGlobalDebug instead of ffxConfigureDescGlobalDebug1.") ffxConfigureDescGlobalDebug1
++{
++    ffxConfigureDescHeader header;
++    ffxApiMessage          fpMessage;
++    uint32_t               debugLevel;
++};
++
++#if defined(__cplusplus)
++}
++#endif  // #if defined(__cplusplus)
+diff --git a/runtime/gfx/vk/exec/ffx_vendor/api/include/ffx_api_types.h b/runtime/gfx/vk/exec/ffx_vendor/api/include/ffx_api_types.h
+new file mode 100644
+index 0000000..380c4c0
+--- /dev/null
++++ b/runtime/gfx/vk/exec/ffx_vendor/api/include/ffx_api_types.h
+@@ -0,0 +1,257 @@
++// This file is part of the FidelityFX SDK.
++//
++// Copyright (C) 2026 Advanced Micro Devices, Inc.
++// 
++// Permission is hereby granted, free of charge, to any person obtaining a copy
++// of this software and associated documentation files(the "Software"), to deal
++// in the Software without restriction, including without limitation the rights
++// to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
++// copies of the Software, and to permit persons to whom the Software is
++// furnished to do so, subject to the following conditions :
++//
++// The above copyright notice and this permission notice shall be included in
++// all copies or substantial portions of the Software.
++//
++// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
++// THE SOFTWARE.
++
++#pragma once
++
++#include <stdint.h>
++#include <stdbool.h>
++
++/// An enumeration of surface formats. Needs to match enum FfxApiSurfaceFormat
++enum FfxApiSurfaceFormat
++{
++    FFX_API_SURFACE_FORMAT_UNKNOWN,                     ///< Unknown format
++    FFX_API_SURFACE_FORMAT_R32G32B32A32_TYPELESS,       ///< 32 bit per channel, 4 channel typeless format
++    FFX_API_SURFACE_FORMAT_R32G32B32A32_UINT,           ///< 32 bit per channel, 4 channel uint format
++    FFX_API_SURFACE_FORMAT_R32G32B32A32_FLOAT,          ///< 32 bit per channel, 4 channel float format
++    FFX_API_SURFACE_FORMAT_R16G16B16A16_FLOAT,          ///< 16 bit per channel, 4 channel float format
++    FFX_API_SURFACE_FORMAT_R32G32B32_FLOAT,             ///< 32 bit per channel, 3 channel float format
++    FFX_API_SURFACE_FORMAT_R32G32_FLOAT,                ///< 32 bit per channel, 2 channel float format
++    FFX_API_SURFACE_FORMAT_R8_UINT,                     ///< 8 bit per channel, 1 channel float format
++    FFX_API_SURFACE_FORMAT_R32_UINT,                    ///< 32 bit per channel, 1 channel float format
++    FFX_API_SURFACE_FORMAT_R8G8B8A8_TYPELESS,           ///<  8 bit per channel, 4 channel typeless format
++    FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM,              ///<  8 bit per channel, 4 channel unsigned normalized format
++    FFX_API_SURFACE_FORMAT_R8G8B8A8_SNORM,              ///<  8 bit per channel, 4 channel signed normalized format
++    FFX_API_SURFACE_FORMAT_R8G8B8A8_SRGB,               ///<  8 bit per channel, 4 channel srgb normalized
++    FFX_API_SURFACE_FORMAT_B8G8R8A8_TYPELESS,           ///<  8 bit per channel, 4 channel typeless format
++    FFX_API_SURFACE_FORMAT_B8G8R8A8_UNORM,              ///<  8 bit per channel, 4 channel unsigned normalized format
++    FFX_API_SURFACE_FORMAT_B8G8R8A8_SRGB,               ///<  8 bit per channel, 4 channel srgb normalized
++    FFX_API_SURFACE_FORMAT_R11G11B10_FLOAT,             ///< 32 bit 3 channel float format
++    FFX_API_SURFACE_FORMAT_R10G10B10A2_UNORM,           ///< 10 bit per 3 channel, 2 bit for 1 channel normalized format
++    FFX_API_SURFACE_FORMAT_R16G16_FLOAT,                ///< 16 bit per channel, 2 channel float format
++    FFX_API_SURFACE_FORMAT_R16G16_UINT,                 ///< 16 bit per channel, 2 channel unsigned int format
++    FFX_API_SURFACE_FORMAT_R16G16_SINT,                 ///< 16 bit per channel, 2 channel signed int format
++    FFX_API_SURFACE_FORMAT_R16_FLOAT,                   ///< 16 bit per channel, 1 channel float format
++    FFX_API_SURFACE_FORMAT_R16_UINT,                    ///< 16 bit per channel, 1 channel unsigned int format
++    FFX_API_SURFACE_FORMAT_R16_UNORM,                   ///< 16 bit per channel, 1 channel unsigned normalized format
++    FFX_API_SURFACE_FORMAT_R16_SNORM,                   ///< 16 bit per channel, 1 channel signed normalized format
++    FFX_API_SURFACE_FORMAT_R8_UNORM,                    ///<  8 bit per channel, 1 channel unsigned normalized format
++    FFX_API_SURFACE_FORMAT_R8G8_UNORM,                  ///<  8 bit per channel, 2 channel unsigned normalized format
++    FFX_API_SURFACE_FORMAT_R8G8_UINT,                   ///<  8 bit per channel, 2 channel unsigned integer format
++    FFX_API_SURFACE_FORMAT_R32_FLOAT,                   ///< 32 bit per channel, 1 channel float format
++    FFX_API_SURFACE_FORMAT_R9G9B9E5_SHAREDEXP,          ///<  9 bit per channel, 5 bit exponent format
++
++    FFX_API_SURFACE_FORMAT_R16G16B16A16_TYPELESS,       ///< 16 bit per channel, 4 channel typeless format
++    FFX_API_SURFACE_FORMAT_R32G32_TYPELESS,             ///< 32 bit per channel, 2 channel typeless format
++    FFX_API_SURFACE_FORMAT_R10G10B10A2_TYPELESS,        ///< 10 bit per 3 channel, 2 bit for 1 channel typeless format
++    FFX_API_SURFACE_FORMAT_R16G16_TYPELESS,             ///< 16 bit per channel, 2 channel typless format
++    FFX_API_SURFACE_FORMAT_R16_TYPELESS,                ///< 16 bit per channel, 1 channel typeless format
++    FFX_API_SURFACE_FORMAT_R8_TYPELESS,                 ///<  8 bit per channel, 1 channel typeless format
++    FFX_API_SURFACE_FORMAT_R8G8_TYPELESS,               ///<  8 bit per channel, 2 channel typeless format
++    FFX_API_SURFACE_FORMAT_R32_TYPELESS,                ///< 32 bit per channel, 1 channel typeless format
++    FFX_API_SURFACE_FORMAT_R32G32_UINT,                 ///< 32 bit per channel, 2 channel uint format
++    
++    FFX_API_SURFACE_FORMAT_R8_SNORM,                    ///<  8 bit per channel, 1 channel signed normalized format
++};
++
++/// An enumeration of resource usage.
++enum FfxApiResourceUsage
++{
++    FFX_API_RESOURCE_USAGE_READ_ONLY = 0,                   ///< No usage flags indicate a resource is read only.
++    FFX_API_RESOURCE_USAGE_RENDERTARGET = (1<<0),           ///< Indicates a resource will be used as render target.
++    FFX_API_RESOURCE_USAGE_UAV = (1<<1),                    ///< Indicates a resource will be used as UAV.
++    FFX_API_RESOURCE_USAGE_DEPTHTARGET = (1<<2),            ///< Indicates a resource will be used as depth target.
++    FFX_API_RESOURCE_USAGE_INDIRECT = (1<<3),               ///< Indicates a resource will be used as indirect argument buffer
++    FFX_API_RESOURCE_USAGE_ARRAYVIEW = (1<<4),              ///< Indicates a resource that will generate array views. Works on 2D and cubemap textures
++    FFX_API_RESOURCE_USAGE_STENCILTARGET = (1<<5),          ///< Indicates a resource will be used as stencil target.
++
++    FFX_API_RESOURCE_USAGE_DCC_RENDERTARGET = (1<<15),      ///< Indicates a resource that should specify optimal render target memory access flags (for console use)
++};
++
++
++/// An enumeration of resource states.
++enum FfxApiResourceState
++{
++    FFX_API_RESOURCE_STATE_COMMON               = (1 << 0),
++    FFX_API_RESOURCE_STATE_UNORDERED_ACCESS     = (1 << 1), ///< Indicates a resource is in the state to be used as UAV.
++    FFX_API_RESOURCE_STATE_COMPUTE_READ         = (1 << 2), ///< Indicates a resource is in the state to be read by compute shaders.
++    FFX_API_RESOURCE_STATE_PIXEL_READ           = (1 << 3), ///< Indicates a resource is in the state to be read by pixel shaders.
++    FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ   = (FFX_API_RESOURCE_STATE_PIXEL_READ | FFX_API_RESOURCE_STATE_COMPUTE_READ), ///< Indicates a resource is in the state to be read by pixel or compute shaders.
++    FFX_API_RESOURCE_STATE_COPY_SRC             = (1 << 4), ///< Indicates a resource is in the state to be used as source in a copy command.
++    FFX_API_RESOURCE_STATE_COPY_DEST            = (1 << 5), ///< Indicates a resource is in the state to be used as destination in a copy command.
++    FFX_API_RESOURCE_STATE_GENERIC_READ         = (FFX_API_RESOURCE_STATE_COPY_SRC | FFX_API_RESOURCE_STATE_COMPUTE_READ),  ///< Indicates a resource is in generic (slow) read state.
++    FFX_API_RESOURCE_STATE_INDIRECT_ARGUMENT    = (1 << 6), ///< Indicates a resource is in the state to be used as an indirect command argument
++    FFX_API_RESOURCE_STATE_PRESENT              = (1 << 7), ///< Indicates a resource is in the state to be used to present to the swap chain
++    FFX_API_RESOURCE_STATE_RENDER_TARGET        = (1 << 8), ///< Indicates a resource is in the state to be used as render target
++    FFX_API_RESOURCE_STATE_DEPTH_ATTACHMENT     = (1 << 9), ///< Indicates a resource is in the state to be used as depth attachment
++};
++
++/// An enumeration of surface dimensions.
++enum FfxApiResourceDimension
++{
++    FFX_API_RESOURCE_DIMENSION_TEXTURE_1D,              ///< A resource with a single dimension.
++    FFX_API_RESOURCE_DIMENSION_TEXTURE_2D,              ///< A resource with two dimensions.
++};
++
++/// An enumeration of resource flags.
++enum FfxApiResourceFlags
++{
++    FFX_API_RESOURCE_FLAGS_NONE             = 0,            ///< No flags.
++    FFX_API_RESOURCE_FLAGS_ALIASABLE        = (1 << 0),     ///< A bit indicating a resource does not need to persist across frames.
++    FFX_API_RESOURCE_FLAGS_UNDEFINED        = (1 << 1),     ///< Special case flag used internally when importing resources that require additional setup
++};
++
++// An enumeration for different resource types
++enum FfxApiResourceType
++{
++    FFX_API_RESOURCE_TYPE_BUFFER,                       ///< The resource is a buffer.
++    FFX_API_RESOURCE_TYPE_TEXTURE1D,                    ///< The resource is a 1-dimensional texture.
++    FFX_API_RESOURCE_TYPE_TEXTURE2D,                    ///< The resource is a 2-dimensional texture.
++    FFX_API_RESOURCE_TYPE_TEXTURE_CUBE,                 ///< The resource is a cube map.
++    FFX_API_RESOURCE_TYPE_TEXTURE3D,                    ///< The resource is a 3-dimensional texture.
++};
++
++enum FfxApiBackbufferTransferFunction
++{
++    FFX_API_BACKBUFFER_TRANSFER_FUNCTION_SRGB,
++    FFX_API_BACKBUFFER_TRANSFER_FUNCTION_PQ,
++    FFX_API_BACKBUFFER_TRANSFER_FUNCTION_SCRGB
++};
++
++/// A structure encapsulating a 2-dimensional point, using 32bit unsigned integers.
++struct FfxApiDimensions2D
++{
++    uint32_t width;  ///< The width of a 2-dimensional range.
++    uint32_t height; ///< The height of a 2-dimensional range.
++};
++
++/// A structure encapsulating a 2-dimensional set of floating point coordinates.
++struct FfxApiFloatCoords2D
++{
++    float x; ///< The x coordinate of a 2-dimensional point.
++    float y; ///< The y coordinate of a 2-dimensional point.
++};
++
++/// A structure encapsulating a 3-dimensional set of floating point coordinates.
++struct FfxApiFloatCoords3D
++{
++    float x;  ///< The x coordinate of a 3-dimensional point.
++    float y;  ///< The y coordinate of a 3-dimensional point.
++    float z;  ///< The z coordinate of a 3-dimensional point.
++};
++
++/// A structure encapsulating a 2-dimensional rect.
++struct FfxApiRect2D
++{
++    int32_t left;
++    int32_t top;
++    int32_t width;
++    int32_t height;
++};
++
++/// A structure describing a resource.
++///
++/// @ingroup SDKTypes
++struct FfxApiResourceDescription
++{
++    uint32_t     type;      ///< The type of the resource.
++    uint32_t     format;    ///< The surface format.
++    union {
++        uint32_t width;     ///< The width of the texture resource.
++        uint32_t size;      ///< The size of the buffer resource.
++    };
++
++    union {
++        uint32_t height;    ///< The height of the texture resource.
++        uint32_t stride;    ///< The stride of the buffer resource.
++    };
++
++    union {
++        uint32_t depth;     ///< The depth of the texture resource.
++        uint32_t alignment; ///< The alignment of the buffer resource.
++    };
++
++    uint32_t     mipCount;  ///< Number of mips (or 0 for full mipchain).
++    uint32_t     flags;     ///< A set of resource flags.
++    uint32_t     usage;     ///< Resource usage flags.
++};
++
++#define FFX_RESOURCE_NAME_SIZE 64
++
++struct FfxApiResource
++{
++    void* resource;
++    struct FfxApiResourceDescription description;
++    uint32_t state;
++};
++
++//struct definition matches FfxApiEffectMemoryUsage
++typedef struct FfxApiEffectMemoryUsage
++{
++    uint64_t totalUsageInBytes;
++    uint64_t aliasableUsageInBytes;
++} FfxApiEffectMemoryUsage;
++
++/// A structure describing a constant buffer allocation.
++///
++/// @ingroup SDKTypes
++typedef struct FfxApiConstantBufferAllocation
++{
++    struct FfxApiResource resource;  ///< The resource representing the constant buffer resource.
++    uint64_t       handle;    ///< The binding handle for the constant buffer
++
++} FfxApiConstantBufferAllocation;
++
++/// A function definition for a constant buffer allocation callback
++/// Used to provide a constant buffer allocator to the calling backend
++///
++/// @param [in] data                       The constant buffer data.
++/// @param [in] dataSize                   The size of the constant buffer data.
++///
++/// @ingroup SDKTypes
++typedef FfxApiConstantBufferAllocation(*FfxApiConstantBufferAllocator)(void* data, const uint64_t dataSize);
++
++/// A 4-component floating point vector
++typedef struct FfxApiFloat4
++{
++    float x;
++    float y;
++    float z;
++    float w;
++} FfxApiFloat4;
++
++/// A 4x4 matrix in row-major layout with row-vector convention.
++/// This is the canonical format expected by FFX APIs.
++/// 
++/// Memory layout: rows[row_index][column_index]
++/// Mathematical convention: v * M (row vector multiplied by matrix)
++typedef struct FfxApiMatrix4x4
++{
++    FfxApiFloat4 rows[4];  ///< Four rows of the matrix. Access as rows[row].x, rows[row].y etc.
++} FfxApiMatrix4x4;
++
++/// An inclusive floating-point interval [min, max].
++/// Valid instances must satisfy min <= max.
++typedef struct FfxApiFloatBounds
++{
++    float min; ///< Lower bound of the interval.
++    float max; ///< Upper bound of the interval.
++} FfxApiFloatBounds;
+diff --git a/runtime/gfx/vk/exec/ffx_vendor/api/include/vk/ffx_api_vk.h b/runtime/gfx/vk/exec/ffx_vendor/api/include/vk/ffx_api_vk.h
+new file mode 100644
+index 0000000..1bbe1d9
+--- /dev/null
++++ b/runtime/gfx/vk/exec/ffx_vendor/api/include/vk/ffx_api_vk.h
+@@ -0,0 +1,308 @@
++// This file is part of the FidelityFX SDK.
++//
++// Copyright (C) 2026 Advanced Micro Devices, Inc.
++// 
++// Permission is hereby granted, free of charge, to any person obtaining a copy
++// of this software and associated documentation files(the "Software"), to deal
++// in the Software without restriction, including without limitation the rights
++// to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
++// copies of the Software, and to permit persons to whom the Software is
++// furnished to do so, subject to the following conditions :
++//
++// The above copyright notice and this permission notice shall be included in
++// all copies or substantial portions of the Software.
++//
++// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
++// THE SOFTWARE.
++
++#pragma once
++#include "../ffx_api.h"
++#include "../ffx_api_types.h"
++#include <vulkan/vulkan.h>
++
++/// FFX specific callback type when submitting a command buffer to a queue.
++typedef VkResult(*PFN_vkQueueSubmitFFXAPI)(uint32_t submitCount, const VkSubmitInfo* pSubmits, VkFence fence);
++
++/// Helper stucture
++struct VkQueueInfoFFXAPI
++{
++    VkQueue                 queue;        ///< the vulkan queue
++    uint32_t                familyIndex;  ///< the queue family index, that will be used to perform queue family ownership transfer
++    PFN_vkQueueSubmitFFXAPI submitFunc;   ///< an optional submit function in case there might be some concurrent submissions
++};
++
++// We need to keep this one alive because of VK verison of FSR3.1.4
++// Deprecated version of the VK backend create context descriptor, please use the non-deprecated version below.
++#define FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_VK_DEPRECATED 0x0000003u
++struct ffxCreateBackendVKDesc_DEPRECATED
++{
++    ffxCreateContextDescHeader header;
++    VkDevice                   vkDevice;          ///< the logical device used by the program.
++    VkPhysicalDevice           vkPhysicalDevice;  ///< the physical device used by the program.
++    PFN_vkGetDeviceProcAddr    vkDeviceProcAddr;  ///< function pointer to get device procedure addresses
++};
++
++/// Convenience structure to hold all VK-related device information.
++typedef struct VkDeviceContext {
++    VkDevice                vkDevice;           ///< The Vulkan device
++    VkPhysicalDevice        vkPhysicalDevice;   ///< The Vulkan physical device
++    PFN_vkGetDeviceProcAddr vkDeviceProcAddr;   ///< The device's function address table
++} VkDeviceContext;
++
++#define FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_VK FFX_API_MAKE_BACKEND_SUB_ID(FFX_API_BACKEND_ID_VK, 0x03)
++struct ffxCreateBackendVKDesc
++{
++    ffxCreateContextDescHeader header;
++    VkDeviceContext            deviceContext;     ///< the VK device information used by the program.
++};
++
++/// Resource allocation callback function. (TODO)
++typedef ffxReturnCode_t(*PfnFfxResourceAllocatorFunc)(uint32_t effectId/*,
++    D3D12_RESOURCE_STATES            initialState,
++    const D3D12_HEAP_PROPERTIES* pHeapProps,
++    const D3D12_RESOURCE_DESC* pD3DDesc,
++    const FfxApiResourceDescription* pFfxDesc,
++    const D3D12_CLEAR_VALUE* pOptimizedClear,
++    ID3D12Resource** ppD3DResource*/);
++
++/// Resource destruction callback function. (TODO)
++typedef ffxReturnCode_t(*PfnFfxResourceDeallocatorFunc)(uint32_t effectId/*, ID3D12Resource* pResource*/);
++
++#define FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_VK_ALLOCATION_CALLBACKS FFX_API_MAKE_BACKEND_SUB_ID(FFX_API_BACKEND_ID_VK, 0x04)
++struct ffxCreateBackendVKAllocationCallbacksDesc
++{
++	ffxCreateContextDescHeader    header;
++    PfnFfxResourceAllocatorFunc   pfnFfxResourceAllocator;        ///< Resource allocation function (can be null)      <------- NOT IMPL YET, SEE DX12/XBOX IMPL
++    PfnFfxResourceDeallocatorFunc pfnFfxResourceDeallocator;      ///< Resource deallocation function (can be null)     <------- NOT IMPL YET, SEE DX12/XBOX IMPL
++    FfxApiConstantBufferAllocator pfnFfxConstantBufferAllocator;  ///< Constant buffer allocation function (can be null)
++};
++
++#if defined(__cplusplus)
++
++static inline uint32_t ffxApiGetSurfaceFormatVK(VkFormat fmt)
++{
++    switch (fmt)
++    {
++    case VK_FORMAT_R32G32B32A32_SFLOAT:
++        return FFX_API_SURFACE_FORMAT_R32G32B32A32_FLOAT;
++    case VK_FORMAT_R32G32B32_SFLOAT:
++        return FFX_API_SURFACE_FORMAT_R32G32B32_FLOAT;
++    case VK_FORMAT_R32G32B32A32_UINT:
++        return FFX_API_SURFACE_FORMAT_R32G32B32A32_UINT;
++    case VK_FORMAT_R16G16B16A16_SFLOAT:
++        return FFX_API_SURFACE_FORMAT_R16G16B16A16_FLOAT;
++    case VK_FORMAT_R32G32_SFLOAT:
++        return FFX_API_SURFACE_FORMAT_R32G32_FLOAT;
++    case VK_FORMAT_R32_UINT:
++    case VK_FORMAT_D24_UNORM_S8_UINT:
++    case VK_FORMAT_X8_D24_UNORM_PACK32:
++        return FFX_API_SURFACE_FORMAT_R32_UINT;
++    case VK_FORMAT_R8G8B8A8_UNORM:
++        return FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM;
++    case VK_FORMAT_R8G8B8A8_SNORM:
++        return FFX_API_SURFACE_FORMAT_R8G8B8A8_SNORM;
++    case VK_FORMAT_R8G8B8A8_SRGB:
++        return FFX_API_SURFACE_FORMAT_R8G8B8A8_SRGB;
++    case VK_FORMAT_B8G8R8A8_UNORM:
++        return FFX_API_SURFACE_FORMAT_B8G8R8A8_UNORM;
++    case VK_FORMAT_B8G8R8A8_SRGB:
++        return FFX_API_SURFACE_FORMAT_B8G8R8A8_SRGB;
++    case VK_FORMAT_B10G11R11_UFLOAT_PACK32:
++        return FFX_API_SURFACE_FORMAT_R11G11B10_FLOAT;
++    case VK_FORMAT_A2B10G10R10_UNORM_PACK32:
++        return FFX_API_SURFACE_FORMAT_R10G10B10A2_UNORM;
++    case VK_FORMAT_R16G16_SFLOAT:
++        return FFX_API_SURFACE_FORMAT_R16G16_FLOAT;
++    case VK_FORMAT_R16G16_UINT:
++        return FFX_API_SURFACE_FORMAT_R16G16_UINT;
++    case VK_FORMAT_R16G16_SINT:
++        return FFX_API_SURFACE_FORMAT_R16G16_SINT;
++    case VK_FORMAT_R16_SFLOAT:
++        return FFX_API_SURFACE_FORMAT_R16_FLOAT;
++    case VK_FORMAT_R16_UINT:
++        return FFX_API_SURFACE_FORMAT_R16_UINT;
++    case VK_FORMAT_R16_UNORM:
++    case VK_FORMAT_D16_UNORM:
++    case VK_FORMAT_D16_UNORM_S8_UINT:
++        return FFX_API_SURFACE_FORMAT_R16_UNORM;
++    case VK_FORMAT_R16_SNORM:
++        return FFX_API_SURFACE_FORMAT_R16_SNORM;
++    case VK_FORMAT_R8_UNORM:
++        return FFX_API_SURFACE_FORMAT_R8_UNORM;
++    case VK_FORMAT_R8_SNORM:
++        return FFX_API_SURFACE_FORMAT_R8_SNORM;
++    case VK_FORMAT_R8_UINT:
++    case VK_FORMAT_S8_UINT:
++        return FFX_API_SURFACE_FORMAT_R8_UINT;
++    case VK_FORMAT_R8G8_UNORM:
++        return FFX_API_SURFACE_FORMAT_R8G8_UNORM;
++    case VK_FORMAT_R8G8_UINT:
++        return FFX_API_SURFACE_FORMAT_R8G8_UINT;
++    case VK_FORMAT_R32_SFLOAT:
++    case VK_FORMAT_D32_SFLOAT:
++    case VK_FORMAT_D32_SFLOAT_S8_UINT:
++        return FFX_API_SURFACE_FORMAT_R32_FLOAT;
++    case VK_FORMAT_E5B9G9R9_UFLOAT_PACK32:
++        return FFX_API_SURFACE_FORMAT_R9G9B9E5_SHAREDEXP;
++    case VK_FORMAT_UNDEFINED:
++        return FFX_API_SURFACE_FORMAT_UNKNOWN;
++
++    default:
++        // NOTE: we do not support typeless formats here
++        //FFX_ASSERT_MESSAGE(false, "Format not yet supported");
++        return FFX_API_SURFACE_FORMAT_UNKNOWN;
++    }
++}
++
++static inline uint32_t ffxApiGetSurfaceFormatToGamma(uint32_t fmt)
++{
++    switch (fmt)
++    {
++    case (FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM):
++        return FFX_API_SURFACE_FORMAT_R8G8B8A8_SRGB;
++    case (FFX_API_SURFACE_FORMAT_B8G8R8A8_UNORM):
++        return FFX_API_SURFACE_FORMAT_B8G8R8A8_SRGB;
++    default:
++        return fmt;
++    }
++}
++
++static inline bool ffxApiIsDepthFormat(VkFormat fmt)
++{
++    switch (fmt)
++    {
++    case VK_FORMAT_D16_UNORM:
++    case VK_FORMAT_X8_D24_UNORM_PACK32:
++    case VK_FORMAT_D32_SFLOAT:
++    case VK_FORMAT_D16_UNORM_S8_UINT:
++    case VK_FORMAT_D24_UNORM_S8_UINT:
++    case VK_FORMAT_D32_SFLOAT_S8_UINT:
++        return true;
++
++    default:
++        return false;
++    }
++}
++
++static inline bool ffxApiIsStencilFormat(VkFormat fmt)
++{
++    switch (fmt)
++    {
++    case VK_FORMAT_S8_UINT:
++    case VK_FORMAT_D16_UNORM_S8_UINT:
++    case VK_FORMAT_D24_UNORM_S8_UINT:
++    case VK_FORMAT_D32_SFLOAT_S8_UINT:
++        return true;
++
++    default:
++        return false;
++    }
++}
++
++static inline FfxApiResourceDescription ffxApiGetBufferResourceDescriptionVK(const VkBuffer           buffer,
++    const VkBufferCreateInfo createInfo,
++    uint32_t                 additionalUsages)
++{
++    FfxApiResourceDescription resourceDescription = {};
++
++    // This is valid
++    if (buffer == VK_NULL_HANDLE)
++        return resourceDescription;
++
++    resourceDescription.flags = FFX_API_RESOURCE_FLAGS_NONE;
++    resourceDescription.usage = additionalUsages;
++    resourceDescription.size = (uint32_t)createInfo.size;
++    resourceDescription.stride = 0;
++    resourceDescription.format = FFX_API_SURFACE_FORMAT_UNKNOWN;
++
++    if ((createInfo.usage & VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) != 0)
++        resourceDescription.usage |= FFX_API_RESOURCE_USAGE_UAV;
++    if ((createInfo.usage & VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT) != 0)
++        resourceDescription.usage |= FFX_API_RESOURCE_USAGE_INDIRECT;
++
++    // What should we initialize this to?? No case for this yet
++    resourceDescription.depth = 0;
++    resourceDescription.mipCount = 0;
++
++    // Set the type
++    resourceDescription.type = FFX_API_RESOURCE_TYPE_BUFFER;
++
++    return resourceDescription;
++}
++
++static inline FfxApiResourceDescription ffxApiGetImageResourceDescriptionVK(const VkImage image, const VkImageCreateInfo createInfo, uint32_t additionalUsages)
++{
++    FfxApiResourceDescription resourceDescription = {};
++
++    // This is valid
++    if (image == VK_NULL_HANDLE)
++        return resourceDescription;
++
++    // Set flags properly for resource registration
++    resourceDescription.flags = FFX_API_RESOURCE_FLAGS_NONE;
++    resourceDescription.usage = FFX_API_RESOURCE_USAGE_READ_ONLY;
++
++    // Check for depth stencil use
++    if (ffxApiIsDepthFormat(createInfo.format))
++        resourceDescription.usage |= FFX_API_RESOURCE_USAGE_DEPTHTARGET;
++    if (ffxApiIsStencilFormat(createInfo.format))
++        resourceDescription.usage |= FFX_API_RESOURCE_USAGE_STENCILTARGET;
++
++    // Unordered access use
++    if ((createInfo.usage & VK_IMAGE_USAGE_STORAGE_BIT) != 0)
++        resourceDescription.usage |= FFX_API_RESOURCE_USAGE_UAV;
++
++    // Resource-specific supplemental use flags
++    resourceDescription.usage |= additionalUsages;
++
++    resourceDescription.width = createInfo.extent.width;
++    resourceDescription.height = createInfo.extent.height;
++    resourceDescription.mipCount = createInfo.mipLevels;
++    resourceDescription.format = ffxApiGetSurfaceFormatVK(createInfo.format);
++
++    // if the mutable flag is present, assume that the real format is sRGB
++    if ((createInfo.flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) != 0)
++        resourceDescription.format = ffxApiGetSurfaceFormatToGamma(resourceDescription.format);
++
++    switch (createInfo.imageType)
++    {
++    case VK_IMAGE_TYPE_1D:
++        resourceDescription.type = FFX_API_RESOURCE_TYPE_TEXTURE1D;
++        break;
++    case VK_IMAGE_TYPE_2D:
++        resourceDescription.depth = createInfo.arrayLayers;
++        if ((additionalUsages & FFX_API_RESOURCE_USAGE_ARRAYVIEW) != 0)
++            resourceDescription.type = FFX_API_RESOURCE_TYPE_TEXTURE2D;
++        else if ((createInfo.flags & VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT) != 0)
++            resourceDescription.type = FFX_API_RESOURCE_TYPE_TEXTURE_CUBE;
++        else
++            resourceDescription.type = FFX_API_RESOURCE_TYPE_TEXTURE2D;
++        break;
++    case VK_IMAGE_TYPE_3D:
++        resourceDescription.depth = createInfo.extent.depth;
++        resourceDescription.type = FFX_API_RESOURCE_TYPE_TEXTURE3D;
++        break;
++    default:
++        //FFX_ASSERT_MESSAGE(false, "FFXInterface: VK: Unsupported texture dimension requested. Please implement.");
++        break;
++    }
++
++    return resourceDescription;
++}
++
++static inline FfxApiResource ffxApiGetResourceVK(void* vkResource, FfxApiResourceDescription ffxResDescription, uint32_t state)
++{
++    FfxApiResource resource = {};
++    resource.resource = vkResource;
++    resource.state = state;
++    resource.description = ffxResDescription;
++
++    return resource;
++}
++
++#endif
+diff --git a/runtime/gfx/vk/exec/ffx_vendor/upscalers/include/ffx_upscale.h b/runtime/gfx/vk/exec/ffx_vendor/upscalers/include/ffx_upscale.h
+new file mode 100644
+index 0000000..9d4a3e5
+--- /dev/null
++++ b/runtime/gfx/vk/exec/ffx_vendor/upscalers/include/ffx_upscale.h
+@@ -0,0 +1,230 @@
++// This file is part of the FidelityFX SDK.
++//
++// Copyright (C) 2026 Advanced Micro Devices, Inc.
++//
++// Permission is hereby granted, free of charge, to any person obtaining a copy
++// of this software and associated documentation files(the "Software"), to deal
++// in the Software without restriction, including without limitation the rights
++// to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
++// copies of the Software, and to permit persons to whom the Software is
++// furnished to do so, subject to the following conditions :
++//
++// The above copyright notice and this permission notice shall be included in
++// all copies or substantial portions of the Software.
++//
++// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
++// THE SOFTWARE.
++
++#pragma once
++#include "../../api/include/ffx_api.h"
++#include "../../api/include/ffx_api_types.h"
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++#define FFX_UPSCALER_VERSION_MAJOR 4
++#define FFX_UPSCALER_VERSION_MINOR 1
++#define FFX_UPSCALER_VERSION_PATCH 2
++
++#define FFX_UPSCALER_MAKE_VERSION(major, minor, patch) (((major) << 22) | ((minor) << 12) | (patch))
++#define FFX_UPSCALER_VERSION                           FFX_UPSCALER_MAKE_VERSION(FFX_UPSCALER_VERSION_MAJOR, FFX_UPSCALER_VERSION_MINOR, FFX_UPSCALER_VERSION_PATCH)
++
++enum FfxApiUpscaleQualityMode
++{
++    FFX_UPSCALE_QUALITY_MODE_NATIVEAA          = 0,  ///< Perform upscaling with a per-dimension upscaling ratio of 1.0x.
++    FFX_UPSCALE_QUALITY_MODE_QUALITY           = 1,  ///< Perform upscaling with a per-dimension upscaling ratio of 1.5x.
++    FFX_UPSCALE_QUALITY_MODE_BALANCED          = 2,  ///< Perform upscaling with a per-dimension upscaling ratio of 1.7x.
++    FFX_UPSCALE_QUALITY_MODE_PERFORMANCE       = 3,  ///< Perform upscaling with a per-dimension upscaling ratio of 2.0x.
++    FFX_UPSCALE_QUALITY_MODE_ULTRA_PERFORMANCE = 4   ///< Perform upscaling with a per-dimension upscaling ratio of 3.0x.
++};
++
++enum FfxApiCreateContextUpscaleFlags
++{
++    FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE                 = (1 << 0),  ///< A bit indicating if the input color data provided is using a high-dynamic range.
++    FFX_UPSCALE_ENABLE_DISPLAY_RESOLUTION_MOTION_VECTORS  = (1 << 1),  ///< A bit indicating if the motion vectors are rendered at display resolution.
++    FFX_UPSCALE_ENABLE_MOTION_VECTORS_JITTER_CANCELLATION = (1 << 2),  ///< A bit indicating that the motion vectors have the jittering pattern applied to them.
++    FFX_UPSCALE_ENABLE_DEPTH_INVERTED                     = (1 << 3),  ///< A bit indicating that the input depth buffer data provided is inverted [1..0].
++    FFX_UPSCALE_ENABLE_DEPTH_INFINITE                     = (1 << 4),  ///< A bit indicating that the input depth buffer data provided is using an infinite far plane.
++    FFX_UPSCALE_ENABLE_AUTO_EXPOSURE                      = (1 << 5),  ///< A bit indicating if automatic exposure should be applied to input color data.
++    FFX_UPSCALE_ENABLE_DYNAMIC_RESOLUTION                 = (1 << 6),  ///< A bit indicating that the application uses dynamic resolution scaling.
++    FFX_UPSCALE_ENABLE_DEBUG_CHECKING                     = (1 << 7),  ///< A bit indicating that the runtime should check some API values and report issues.
++    FFX_UPSCALE_ENABLE_NON_LINEAR_COLORSPACE              = (1 << 8),  ///< A bit indicating that the color resource contains perceptual (gamma corrected) colors
++    FFX_UPSCALE_ENABLE_DEBUG_VISUALIZATION                = (1 << 9),  ///< A bit indicating if debug visualization is allowed. (memory consumption could increase)
++};
++
++enum FfxApiDispatchFsrUpscaleFlags
++{
++    FFX_UPSCALE_FLAG_DRAW_DEBUG_VIEW       = (1 << 0),  ///< A bit indicating that the output resource will contain debug views with relevant information.
++    FFX_UPSCALE_FLAG_NON_LINEAR_COLOR_SRGB = (1 << 1),  ///< A bit indicating that the input color resource contains perceptual sRGB colors
++    FFX_UPSCALE_FLAG_NON_LINEAR_COLOR_PQ   = (1 << 2),  ///< A bit indicating that the input color resource contains perceptual PQ colors
++};
++
++enum FfxApiDispatchUpscaleAutoreactiveFlags
++{
++    FFX_UPSCALE_AUTOREACTIVEFLAGS_APPLY_TONEMAP        = (1 << 0),  ///< Apply tonemapping function prior to calculating reactivity.
++    FFX_UPSCALE_AUTOREACTIVEFLAGS_APPLY_INVERSETONEMAP = (1 << 1),  ///< Apply inverse tonemapping function prior to calculating reactivity.
++    FFX_UPSCALE_AUTOREACTIVEFLAGS_APPLY_THRESHOLD      = (1 << 2),  ///< Compare to a threshold value and only record reactivity above the threshold.
++    FFX_UPSCALE_AUTOREACTIVEFLAGS_USE_COMPONENTS_MAX   = (1 << 3),  ///< When enabled use the max. component value, otherwise use the length to calculate reactivity.
++};
++
++#define FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE FFX_API_MAKE_EFFECT_SUB_ID(FFX_API_EFFECT_ID_UPSCALE, 0x00)
++struct ffxCreateContextDescUpscale
++{
++    ffxCreateContextDescHeader header;          ///< Header descriptor, use type FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE.
++    uint32_t                   flags;           ///< Zero or a combination of values from FfxApiCreateContextUpscaleFlags.
++    struct FfxApiDimensions2D  maxRenderSize;   ///< The maximum size that rendering will be performed at.
++    struct FfxApiDimensions2D  maxUpscaleSize;  ///< The size of the presentation resolution targeted by the upscaling process.
++    ffxApiMessage              fpMessage;       ///< A pointer to a function that can receive messages from the runtime. May be null.
++};
++
++#define FFX_API_DISPATCH_DESC_TYPE_UPSCALE FFX_API_MAKE_EFFECT_SUB_ID(FFX_API_EFFECT_ID_UPSCALE, 0x01)
++struct ffxDispatchDescUpscale
++{
++    ffxDispatchDescHeader      header;                      ///< Header descriptor, use type FFX_API_DISPATCH_DESC_TYPE_UPSCALE.
++    void*                      commandList;                 ///< Command list to record upscaling rendering commands into.
++    struct FfxApiResource      color;                       ///< Color buffer for the current frame (at render resolution).
++    struct FfxApiResource      depth;                       ///< 32bit depth values for the current frame (at render resolution).
++    struct FfxApiResource      motionVectors;               ///< 2-dimensional motion vectors (at render resolution if <c><i>FFX_FSR_ENABLE_DISPLAY_RESOLUTION_MOTION_VECTORS</i></c> is not set).
++    struct FfxApiResource      exposure;                    ///< Optional resource containing a 1x1 exposure value.
++    struct FfxApiResource      reactive;                    ///< Optional resource containing alpha value of reactive objects in the scene.
++    struct FfxApiResource      transparencyAndComposition;  ///< Optional resource containing alpha value of special objects in the scene.
++    struct FfxApiResource      output;                      ///< Output color buffer for the current frame (at presentation resolution).
++    struct FfxApiFloatCoords2D jitterOffset;                ///< The subpixel jitter offset applied to the camera.
++    struct FfxApiFloatCoords2D motionVectorScale;           ///< The scale factor to convert motion vectors to pixel space. Internally: pixelSpaceMV = motionVector * motionVectorScale. Set to renderSize if motion vectors are in UV space [0,1], or to (1.0, 1.0) if motion vectors are already in pixel space. When using display-resolution motion vectors, set to displaySize.
++    struct FfxApiDimensions2D  renderSize;                  ///< The resolution that was used for rendering the input resources.
++    struct FfxApiDimensions2D  upscaleSize;                 ///< The resolution that the upscaler will upscale to (optional, assumed maxUpscaleSize otherwise).
++    bool                       enableSharpening;            ///< Enable an additional sharpening pass.
++    float                      sharpness;                   ///< The sharpness value between 0 and 1, where 0 is no additional sharpness and 1 is maximum additional sharpness.
++    float                      frameTimeDelta;              ///< The time elapsed since the last frame (expressed in milliseconds).
++    float                      preExposure;                 ///< The pre exposure value (must be > 0.0f)
++    bool                       reset;                       ///< A boolean value which when set to true, indicates the camera has moved discontinuously.
++    float                      cameraNear;                  ///< The distance to the near plane of the camera.
++    float                      cameraFar;                   ///< The distance to the far plane of the camera.
++    float                      cameraFovAngleVertical;      ///< The camera angle field of view in the vertical direction (expressed in radians).
++    float                      viewSpaceToMetersFactor;     ///< The scale factor to convert view space units to meters
++    uint32_t                   flags;                       ///< Zero or a combination of values from FfxApiDispatchFsrUpscaleFlags.
++};
++
++#define FFX_API_QUERY_DESC_TYPE_UPSCALE_GETUPSCALERATIOFROMQUALITYMODE FFX_API_MAKE_EFFECT_SUB_ID(FFX_API_EFFECT_ID_UPSCALE, 0x02)
++struct ffxQueryDescUpscaleGetUpscaleRatioFromQualityMode
++{
++    ffxQueryDescHeader header;            ///< Header descriptor, use type FFX_API_QUERY_DESC_TYPE_UPSCALE_GETUPSCALERATIOFROMQUALITYMODE.
++    uint32_t           qualityMode;       ///< The desired quality mode for FSR upscaling.
++    float*             pOutUpscaleRatio;  ///< A pointer to a <c>float</c> which will hold the upscaling the per-dimension upscaling ratio.
++};
++
++#define FFX_API_QUERY_DESC_TYPE_UPSCALE_GETRENDERRESOLUTIONFROMQUALITYMODE FFX_API_MAKE_EFFECT_SUB_ID(FFX_API_EFFECT_ID_UPSCALE, 0x03)
++struct ffxQueryDescUpscaleGetRenderResolutionFromQualityMode
++{
++    ffxQueryDescHeader header;            ///< Header descriptor, use type FFX_API_QUERY_DESC_TYPE_UPSCALE_GETRENDERRESOLUTIONFROMQUALITYMODE.
++    uint32_t           displayWidth;      ///< The target display resolution width.
++    uint32_t           displayHeight;     ///< The target display resolution height.
++    uint32_t           qualityMode;       ///< The desired quality mode for FSR upscaling.
++    uint32_t*          pOutRenderWidth;   ///< A pointer to a <c>uint32_t</c> which will hold the calculated render resolution width.
++    uint32_t*          pOutRenderHeight;  ///< A pointer to a <c>uint32_t</c> which will hold the calculated render resolution height.
++};
++
++#define FFX_API_QUERY_DESC_TYPE_UPSCALE_GETJITTERPHASECOUNT FFX_API_MAKE_EFFECT_SUB_ID(FFX_API_EFFECT_ID_UPSCALE, 0x04)
++struct ffxQueryDescUpscaleGetJitterPhaseCount
++{
++    ffxQueryDescHeader header;          ///< Header descriptor, use type FFX_API_QUERY_DESC_TYPE_UPSCALE_GETJITTERPHASECOUNT.
++    uint32_t           renderWidth;     ///< The render resolution width.
++    uint32_t           displayWidth;    ///< The output resolution width.
++    int32_t*           pOutPhaseCount;  ///< A pointer to a <c>int32_t</c> which will hold the jitter phase count for the scaling factor between <c><i>renderWidth</i></c> and <c><i>displayWidth</i></c>.
++};
++
++#define FFX_API_QUERY_DESC_TYPE_UPSCALE_GETJITTEROFFSET FFX_API_MAKE_EFFECT_SUB_ID(FFX_API_EFFECT_ID_UPSCALE, 0x05)
++struct ffxQueryDescUpscaleGetJitterOffset
++{
++    ffxQueryDescHeader header;      ///< Header descriptor, use type FFX_API_QUERY_DESC_TYPE_UPSCALE_GETJITTEROFFSET.
++    int32_t            index;       ///< The index within the jitter sequence.
++    int32_t            phaseCount;  ///< The length of jitter phase. See <c><i>ffxQueryDescFsrGetJitterPhaseCount</i></c>.
++    float*             pOutX;       ///< A pointer to a <c>float</c> which will contain the subpixel jitter offset for the x dimension.
++    float*             pOutY;       ///< A pointer to a <c>float</c> which will contain the subpixel jitter offset for the y dimension.
++};
++
++#define FFX_API_DISPATCH_DESC_TYPE_UPSCALE_GENERATEREACTIVEMASK FFX_API_MAKE_EFFECT_SUB_ID(FFX_API_EFFECT_ID_UPSCALE, 0x06)
++struct ffxDispatchDescUpscaleGenerateReactiveMask
++{
++    ffxDispatchDescHeader     header;           ///< Header descriptor, use type FFX_API_DISPATCH_DESC_TYPE_UPSCALE_GENERATEREACTIVEMASK.
++    void*                     commandList;      ///< The <c><i>FfxCommandList</i></c> to record FSRUPSCALE rendering commands into.
++    struct FfxApiResource     colorOpaqueOnly;  ///< A <c><i>FfxApiResource</i></c> containing the opaque only color buffer for the current frame (at render resolution).
++    struct FfxApiResource     colorPreUpscale;  ///< A <c><i>FfxApiResource</i></c> containing the opaque+translucent color buffer for the current frame (at render resolution).
++    struct FfxApiResource     outReactive;      ///< A <c><i>FfxApiResource</i></c> containing the surface to generate the reactive mask into.
++    struct FfxApiDimensions2D renderSize;       ///< The resolution that was used for rendering the input resources.
++    float                     scale;            ///< A value to scale the output
++    float                     cutoffThreshold;  ///< A threshold value to generate a binary reactive mask
++    float                     binaryValue;      ///< A value to set for the binary reactive mask
++    uint32_t                  flags;            ///< Flags to determine how to generate the reactive mask
++};
++
++#define FFX_API_CONFIGURE_DESC_TYPE_UPSCALE_KEYVALUE FFX_API_MAKE_EFFECT_SUB_ID(FFX_API_EFFECT_ID_UPSCALE, 0x07)
++struct ffxConfigureDescUpscaleKeyValue
++{
++    ffxConfigureDescHeader header;  ///< Header descriptor, use type FFX_API_CONFIGURE_DESC_TYPE_UPSCALE_KEYVALUE.
++    uint64_t               key;     ///< Configuration key, member of the FfxApiConfigureUpscaleKey enumeration.
++    uint64_t               u64;     ///< Integer value or enum value to set.
++    void*                  ptr;     ///< Pointer to set or pointer to value to set.
++};
++
++enum FfxApiConfigureUpscaleKey
++{
++    FFX_API_CONFIGURE_UPSCALE_KEY_FVELOCITYFACTOR              = 0,  ///< Override constant buffer fVelocityFactor. The float value is casted from void * ptr. Value of 0.0f can improve temporal stability of bright pixels. Default value is 1.0f. Value is clamped to [0.0f, 1.0f].
++    FFX_API_CONFIGURE_UPSCALE_KEY_FREACTIVENESSSCALE           = 1,  ///< Override constant buffer fReactivenessScale. The float value is casted from void * ptr. Meant for development purpose to test if writing a larger value to reactive mask, reduces ghosting. Default value is 1.0f. Value is clamped to [0.0f, +infinity].
++    FFX_API_CONFIGURE_UPSCALE_KEY_FSHADINGCHANGESCALE          = 2,  ///< Override fShadingChangeScale. Increasing this scales fsr3.1 computed shading change value at read to have higher reactiveness. Default value is 1.0f. Value is clamped to [0.0f, +infinity].
++    FFX_API_CONFIGURE_UPSCALE_KEY_FACCUMULATIONADDEDPERFRAME   = 3,  ///< Override constant buffer fAccumulationAddedPerFrame. Corresponds to amount of accumulation added per frame at pixel coordinate where disocclusion occured or when reactive mask value is > 0.0f. Decreasing this and drawing the ghosting object (IE no mv) to reactive mask with value close to 1.0f can decrease temporal ghosting. Decreasing this value could result in more thin feature pixels flickering. Default value is 0.333. Value is clamped to [0.0f, 1.0f].
++    FFX_API_CONFIGURE_UPSCALE_KEY_FMINDISOCCLUSIONACCUMULATION = 4,  ///< Override constant buffer fMinDisocclusionAccumulation. Increasing this value may reduce white pixel temporal flickering around swaying thin objects that are disoccluding one another often. Too high value may increase ghosting. A sufficiently negative value means for pixel coordinate at frame N that is disoccluded, add fAccumulationAddedPerFrame starting at frame N+2. Default value is -0.333. Value is clamped to [-1.0f, 1.0f].
++};
++
++#define FFX_API_QUERY_DESC_TYPE_UPSCALE_GPU_MEMORY_USAGE FFX_API_MAKE_EFFECT_SUB_ID(FFX_API_EFFECT_ID_UPSCALE, 0x08)
++struct ffxQueryDescUpscaleGetGPUMemoryUsage
++{
++    ffxQueryDescHeader              header;                 ///< Header descriptor, use type FFX_API_QUERY_DESC_TYPE_UPSCALE_GPU_MEMORY_USAGE.
++    struct FfxApiEffectMemoryUsage* gpuMemoryUsageUpscaler; ///< Output values by Query() call.
++};
++
++#define FFX_API_QUERY_DESC_TYPE_UPSCALE_GPU_MEMORY_USAGE_V2 FFX_API_MAKE_EFFECT_SUB_ID(FFX_API_EFFECT_ID_UPSCALE, 0x09)
++struct ffxQueryDescUpscaleGetGPUMemoryUsageV2
++{
++    ffxQueryDescHeader              header;                  ///< Header descriptor, use type FFX_API_QUERY_DESC_TYPE_UPSCALE_GPU_MEMORY_USAGE_V2.
++    void*                           device;                  ///< For DX12: pointer to ID3D12Device. For VK, pointer to VkDeviceContext. App needs to fill out before Query() call.
++    struct FfxApiDimensions2D       maxRenderSize;           ///< App needs to fill out before Query() call.
++    struct FfxApiDimensions2D       maxUpscaleSize;          ///< App needs to fill out before Query() call.
++    uint32_t                        flags;                   ///< Zero or a combination of values from FfxApiCreateContextUpscaleFlags. App needs to fill out before Query() call.
++    struct FfxApiEffectMemoryUsage* gpuMemoryUsageUpscaler;  ///< Output values by Query() call.
++};
++
++enum FfxApiQueryResourceIdentifiers
++{
++    FFX_API_QUERY_RESOURCE_INPUT_COLOR                   = (1 << 0),  ///< Color buffer for the current frame (at render resolution).
++    FFX_API_QUERY_RESOURCE_INPUT_DEPTH                   = (1 << 1),  ///< 32bit depth values for the current frame (at render resolution).
++    FFX_API_QUERY_RESOURCE_INPUT_MV                      = (1 << 2),  ///< 2-dimensional motion vectors (at render resolution if FFX_FSR_ENABLE_DISPLAY_RESOLUTION_MOTION_VECTORS is not set).
++    FFX_API_QUERY_RESOURCE_INPUT_EXPOSURE                = (1 << 3),  ///< A 1x1 texture containing exposure value or the FFX_UPSCALE_ENABLE_AUTO_EXPOSURE set at context creation.
++    FFX_API_QUERY_RESOURCE_INPUT_REACTIVEMASK            = (1 << 4),  ///< An R8 UNORM texture at render resolution that controls the influence of pixel history on upscaling result.
++    FFX_API_QUERY_RESOURCE_INPUT_TRANSPARENCYCOMPOSITION = (1 << 5),  ///< An R8 UNORM texture at render resolution that controls the blending of color in the upscaling result.
++};
++
++#define FFX_API_QUERY_DESC_TYPE_UPSCALE_GET_RESOURCE_REQUIREMENTS FFX_API_MAKE_EFFECT_SUB_ID(FFX_API_EFFECT_ID_UPSCALE, 0x0a)
++struct ffxQueryDescUpscaleGetResourceRequirements
++{
++    ffxQueryDescHeader header;              ///< Header descriptor, use type FFX_API_QUERY_DESC_TYPE_UPSCALE_GET_RESOURCE_REQUIREMENTS.
++    uint64_t           required_resources;  ///< resources 64b bitfield, that given current context state, are required for effect correctness.
++    uint64_t           optional_resources;  ///< resources 64b bitfield, that given current context state, will be consumed if provided, but are optional.
++};
++
++#define FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE_VERSION FFX_API_MAKE_EFFECT_SUB_ID(FFX_API_EFFECT_ID_UPSCALE, 0x0b)
++struct ffxCreateContextDescUpscaleVersion
++{
++    ffxCreateContextDescHeader header;   ///< Header descriptor, use type FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE_VERSION.
++    uint32_t                   version;  ///< The version of the API the application was built against. This must be set to FFX_UPSCALER_VERSION.
++};
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/runtime/gfx/vk/exec/vk_exec.c b/runtime/gfx/vk/exec/vk_exec.c
+index 69161df..c0e8949 100644
+--- a/runtime/gfx/vk/exec/vk_exec.c
++++ b/runtime/gfx/vk/exec/vk_exec.c
+@@ -29,6 +29,7 @@
+ #include "platform/platform.h"
+ 
+ #include "vk_exec_internal.h"
++#include "vk_temporal.h"
+ #include "vk_rec_diff.h"
+ #include "vk_reuse.h"
+ // Task/mesh draws (VK_EXT_mesh_shader): drawn by default since mesh1 (01/11/2026: 40 s of race without a hang; with
+@@ -278,6 +279,7 @@ void vk_exec_pass_end(VkExec *ex) {
+     if (ex->depth.image) vk_texture_gpu_written(ex->depth.tex), tfr_note(&ex->depth, stamp);
+     if (DC.pending && ex->depth.image == DC.img)   // the pass wrote those layers: not cleared ahead any more
+         DC.pending &= ~(((ex->depth.layers >= 32 ? 0u : 1u << ex->depth.layers) - 1u) << ex->depth.base_layer);
++    if (vk_temporal_active()) vk_temporal_depth_end(ex);
+ }
+ 
+ VkCommandBuffer vk_exec_inline_begin(int *reopen) {
+@@ -755,6 +757,7 @@ int vk_exec_record(VkCommandBuffer cb, const uint64_t *handles, int n, uint64_t
+     nqs = 0, qs_cur = 0;   // queue states live within one submission (queue_switch)
+     uint64_t b0 = op_timing > 0 ? plat_cycles() : 0;
+     if (n && rec_diff_on > 0) rec_diff_begin();
++    if (n) vk_temporal_begin();
+     if (n) ru_submission(ex);
+     if (n) vk_mem_mirror_begin(), vk_usnap_begin(handles, n, fence);
+     if (pt_on < 0) pt_on = vk_pt_on();
+@@ -762,7 +765,7 @@ int vk_exec_record(VkCommandBuffer cb, const uint64_t *handles, int n, uint64_t
+     if (op_timing > 0) op_tsc[OPX_BEGIN] += plat_cycles() - b0, op_cnt[OPX_BEGIN]++;
+     for (int i = 0; i < n; i++)
+         if (!handles[i]) rt_fatal("vk: command handle %d of a submission is null", i);
+-    if (n && vk_exec_par(ex, handles, n, op_timing > 0 || pt_on > 0)) part_start = ex->recorded;   // chunks submitted
++    if (n && !vk_temporal_active() && vk_exec_par(ex, handles, n, op_timing > 0 || pt_on > 0)) part_start = ex->recorded;   // chunks submitted
+     else {
+         uint64_t sk0 = n && (rt_trace & RT_TRACE_PERF) ? kern_now_ns() : 0, skd = vk_exec_frame.draws_seen;
+         sk_flags = 0;
+diff --git a/runtime/gfx/vk/exec/vk_exec_cb.c b/runtime/gfx/vk/exec/vk_exec_cb.c
+index 32c7307..b749ea5 100644
+--- a/runtime/gfx/vk/exec/vk_exec_cb.c
++++ b/runtime/gfx/vk/exec/vk_exec_cb.c
+@@ -16,6 +16,7 @@
+ #include "tex.h"
+ #include "vk.h"
+ #include "vk_draw_internal.h"
++#include "vk_temporal.h"
+ #include "vk_exec.h"
+ #include "platform/platform.h"
+ 
+@@ -258,6 +259,7 @@ void record_fixed(VkExec *ex) {
+         if (w < 1) w = 1;
+         if (h < 1) h = 1;
+         VkViewport v = {x, y + h, w, -h, ex->depth_range[0], ex->depth_range[1]};   // the y flip: negative height
++        if (vk_temporal_active()) vk_temporal_viewport(&v);
+         vkCmdSetViewportWithCount(cb, 1, &v);
+         ex->recorded++;
+     }
+diff --git a/runtime/gfx/vk/exec/vk_exec_draw.c b/runtime/gfx/vk/exec/vk_exec_draw.c
+index 7db6516..3e92324 100644
+--- a/runtime/gfx/vk/exec/vk_exec_draw.c
++++ b/runtime/gfx/vk/exec/vk_exec_draw.c
+@@ -26,6 +26,8 @@
+ #include "tex.h"
+ #include "vk.h"
+ #include "vk_draw_internal.h"
++#include "vk_temporal_probe.h"
++#include "vk_temporal.h"
+ #include "vk_exec.h"
+ #include "vk_reuse.h"
+ #include "platform/platform.h"
+@@ -749,10 +751,13 @@ static int prepare_draw_in(VkExec *ex, int prim, int32_t count, int restart, int
+         ex->recorded++;
+         B.st = s, B.st_valid = 1;
+     }
++    if (vk_temporal_active()) vk_temporal_before_draw(ex, vs, fs, mesh);
+     record_fixed(ex);
+     repeat_stats(ex, info);
+     PD_MARK(PD_STATE);
+     bind_resources(ex, info);
++    if (vk_temporal_active()) vk_temporal_capture_binding(ex, fs);
++    if (!mesh && vk_temporal_probe_enabled()) vk_temporal_probe_draw(ex, vs, fs);
+     PD_MARK(PD_RES);
+     if (fbl & ex->fb_dirty) feedback_barrier(ex);
+     feedback_written(ex, &s);
+diff --git a/runtime/gfx/vk/exec/vk_exec_ops.c b/runtime/gfx/vk/exec/vk_exec_ops.c
+index d8fad98..69ec659 100644
+--- a/runtime/gfx/vk/exec/vk_exec_ops.c
++++ b/runtime/gfx/vk/exec/vk_exec_ops.c
+@@ -14,6 +14,7 @@
+ #include "tex.h"
+ #include "vk.h"
+ #include "vk_draw_internal.h"
++#include "vk_temporal.h"
+ #include "vk_exec.h"
+ #include "vk_reuse.h"
+ #include "platform/platform.h"
+@@ -58,6 +59,7 @@ static void op_draw(VkExec *ex, const p_draw *d) {
+     }
+     ex->recorded++;
+     if (vk_dump_armed) vk_dump_draw_args("draw", n, inst, first, 0, 0, 0, 0), vk_dump_draw_after(ex);
++    if (vk_temporal_active()) vk_temporal_after_draw(ex);
+ }
+ 
+ // DrawMeshTasks(first, count): count task (or mesh) workgroups. NVN's first has no Vulkan counterpart; the game's
+@@ -130,6 +132,7 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
+     ex->recorded++;
+     if (vk_dump_armed)
+         vk_dump_draw_args("idx", d->count, d->instances, d->base_vertex, d->ibuf, isize[d->itype], 0, 0), vk_dump_draw_after(ex);
++    if (vk_temporal_active()) vk_temporal_after_draw(ex);
+ }
+ 
+ static int lost_on_draw(void) {   // ORBITALS_SHADOW_LOST read once
+diff --git a/runtime/gfx/vk/exec/vk_exec_reuse.c b/runtime/gfx/vk/exec/vk_exec_reuse.c
+index c7c539c..f8b4eaf 100644
+--- a/runtime/gfx/vk/exec/vk_exec_reuse.c
++++ b/runtime/gfx/vk/exec/vk_exec_reuse.c
+@@ -30,6 +30,7 @@
+ #include "platform/platform.h"
+ #include "vk.h"
+ #include "vk_draw_internal.h"
++#include "vk_temporal.h"
+ #include "vk_rec_reuse.h"
+ #include "vk_reuse.h"
+ 
+@@ -119,6 +120,7 @@ static uint64_t hbytes(uint64_t h, const void *v, size_t n) {
+ static void ru_store_end(VkExec *ex, RuCap *c, int ok);
+ 
+ static int mode_read(void) {
++    if (vk_temporal_active()) return ru_on = 0;
+     if (ru_on >= 0) return ru_on;
+     const char *v = cfg_get("ORBITALS_REUSE");
+     ru_on = !v ? 0 : !strcmp(v, "check") ? 2 : !strcmp(v, "ab") ? 3 : !strcmp(v, "store") ? 4 : atoi(v) ? 1 : 0;
+diff --git a/runtime/gfx/vk/exec/vk_temporal.h b/runtime/gfx/vk/exec/vk_temporal.h
+new file mode 100644
+index 0000000..0caabf5
+--- /dev/null
++++ b/runtime/gfx/vk/exec/vk_temporal.h
+@@ -0,0 +1,29 @@
++#pragma once
++#include "vk_exec.h"
++#ifdef _WIN32
++int vk_temporal_active(void);
++void vk_temporal_begin(void);
++void vk_temporal_before_draw(VkExec *ex, const GfxShader *vs, const GfxShader *fs, int mesh);
++void vk_temporal_viewport(VkViewport *vp);
++void vk_temporal_capture_binding(VkExec *ex, const GfxShader *fs);
++void vk_temporal_after_draw(VkExec *ex);
++void vk_temporal_depth_end(VkExec *ex);
++void vk_temporal_release(VkCtx *c);
++#else
++static inline int vk_temporal_active(void) { return 0; }
++static inline void vk_temporal_begin(void) {}
++static inline void vk_temporal_before_draw(VkExec *e, const GfxShader *v, const GfxShader *f, int m) {
++    (void)e;
++    (void)v;
++    (void)f;
++    (void)m;
++}
++static inline void vk_temporal_viewport(VkViewport *v) { (void)v; }
++static inline void vk_temporal_capture_binding(VkExec *e, const GfxShader *f) {
++    (void)e;
++    (void)f;
++}
++static inline void vk_temporal_after_draw(VkExec *e) { (void)e; }
++static inline void vk_temporal_depth_end(VkExec *e) { (void)e; }
++static inline void vk_temporal_release(VkCtx *c) { (void)c; }
++#endif
+diff --git a/runtime/gfx/vk/exec/vk_temporal_bridge.h b/runtime/gfx/vk/exec/vk_temporal_bridge.h
+new file mode 100644
+index 0000000..7fda71e
+--- /dev/null
++++ b/runtime/gfx/vk/exec/vk_temporal_bridge.h
+@@ -0,0 +1,47 @@
++#pragma once
++#include <stdbool.h>
++#include <stddef.h>
++#include <wchar.h>
++#include <vulkan/vulkan.h>
++#include "ffx_vendor/api/include/ffx_api.h"
++#include "ffx_vendor/upscalers/include/ffx_upscale.h"
++#include "ffx_vendor/api/include/vk/ffx_api_vk.h"
++// Experimental independent wrapper around AMD's official FFX API. No swapchain proxy or vendor frame generation.
++typedef struct {
++    PfnFfxQuery query;
++    PfnFfxCreateContext create;
++    PfnFfxDispatch dispatch;
++    PfnFfxDestroyContext destroy;
++} FsrApi;
++typedef struct {
++    uint32_t width, height;
++    VkImage image;
++    VkFormat format;
++    VkImageLayout layout;
++} FsrImage;
++typedef struct {
++    ffxContext ctx;
++    uint32_t sw, sh, dw, dh;
++    uint64_t last_frame, last_fence;
++    bool have_history, disabled, infinite_depth;
++} FsrEye;
++typedef struct {
++    FsrApi api;
++    VkDeviceContext vk;
++    uint64_t provider;
++    FsrEye eye[2];
++} FsrBridge;
++typedef struct {
++    VkCommandBuffer cb;
++    FsrImage color, depth, motion, output;
++    uint64_t frame, fence, completed;
++    float jitter[2], dt_ms, near_plane, far_plane, fov_y, unit_meters;
++    bool reset, infinite_depth;
++} FsrInputs;
++enum { FSR_FALLBACK = 0, FSR_RECORDED = 1, FSR_WAIT = 2 };
++int fsr_bridge_init(FsrBridge *s, FsrApi api, VkDeviceContext vk);
++int fsr_bridge_record(FsrBridge *s, unsigned eye, const FsrInputs *in);
++int fsr_bridge_destroy(FsrBridge *s, uint64_t completed);
++#ifdef _WIN32
++int fsr_bridge_load_windows(const wchar_t *absolute_dll, FsrApi *api, void **module);
++#endif
+diff --git a/runtime/gfx/vk/exec/vk_temporal_bridge_win.c b/runtime/gfx/vk/exec/vk_temporal_bridge_win.c
+new file mode 100644
+index 0000000..8668c78
+--- /dev/null
++++ b/runtime/gfx/vk/exec/vk_temporal_bridge_win.c
+@@ -0,0 +1,211 @@
++#include "vk_temporal_bridge.h"
++#include <math.h>
++#include <stdint.h>
++#include <string.h>
++#ifdef _WIN32
++#include <windows.h>
++#endif
++static int fsr31(const char *n) {
++    if (!n)
++        return 0;
++    if (!strncmp(n, "FSR ", 4))
++        n += 4;
++    return !strncmp(n, "3.1.", 4) && n[4] >= '0' && n[4] <= '9';
++}
++int fsr_bridge_init(FsrBridge *s, FsrApi api, VkDeviceContext vk) {
++    if (!s || !api.query || !api.create || !api.dispatch || !api.destroy || !vk.vkDevice || !vk.vkPhysicalDevice ||
++        !vk.vkDeviceProcAddr)
++        return 0;
++    memset(s, 0, sizeof *s);
++    uint64_t n = 0, ids[64];
++    const char *names[64];
++    struct ffxQueryDescGetVersions q = {0};
++    q.header.type = FFX_API_QUERY_DESC_TYPE_GET_VERSIONS;
++    q.createDescType = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
++    q.device = &vk;
++    q.outputCount = &n;
++    if (api.query(NULL, &q.header) != FFX_API_RETURN_OK || !n || n > 64)
++        return 0;
++    uint64_t cap = n;
++    q.versionIds = ids;
++    q.versionNames = names;
++    if (api.query(NULL, &q.header) != FFX_API_RETURN_OK || !n || n > cap)
++        return 0;
++    for (uint64_t j = 0; j < n; j++)
++        if (ids[j] && fsr31(names[j])) {
++            s->provider = ids[j];
++            break;
++        }
++    if (!s->provider)
++        return 0;
++    s->api = api;
++    s->vk = vk;
++    return 1;
++}
++static int create(FsrBridge *s, FsrEye *e, const FsrInputs *in) {
++    struct ffxCreateBackendVKDesc backend = {0};
++    backend.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_VK;
++    backend.deviceContext = s->vk;
++    struct ffxCreateContextDescUpscaleVersion api = {0};
++    api.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE_VERSION;
++    api.header.pNext = &backend.header;
++    api.version = FFX_UPSCALER_VERSION;
++    struct ffxOverrideVersion provider = {0};
++    provider.header.type = FFX_API_DESC_TYPE_OVERRIDE_VERSION;
++    provider.header.pNext = &api.header;
++    provider.versionId = s->provider;
++    struct ffxCreateContextDescUpscale desc = {0};
++    desc.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
++    desc.header.pNext = &provider.header;
++    desc.flags = FFX_UPSCALE_ENABLE_DEPTH_INVERTED | FFX_UPSCALE_ENABLE_AUTO_EXPOSURE;
++    if (in->infinite_depth)
++        desc.flags |= FFX_UPSCALE_ENABLE_DEPTH_INFINITE;
++    desc.maxRenderSize = (struct FfxApiDimensions2D){in->color.width, in->color.height};
++    desc.maxUpscaleSize = (struct FfxApiDimensions2D){in->output.width, in->output.height};
++    if (s->api.create(&e->ctx, &desc.header, NULL) != FFX_API_RETURN_OK || !e->ctx)
++        return 0;
++    struct ffxQueryGetProviderVersion version = {0};
++    version.header.type = FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;
++    if (s->api.query(&e->ctx, &version.header) != FFX_API_RETURN_OK || version.versionId != s->provider ||
++        !fsr31(version.versionName)) {
++        s->api.destroy(&e->ctx, NULL);
++        e->ctx = NULL;
++        return 0;
++    }
++    e->sw = in->color.width;
++    e->sh = in->color.height;
++    e->dw = in->output.width;
++    e->dh = in->output.height;
++    e->have_history = false;
++    e->infinite_depth = in->infinite_depth;
++    return 1;
++}
++static int valid_image(FsrImage v, uint32_t w, uint32_t h, VkFormat format, VkImageLayout layout) {
++    return v.image && w && h && w <= 8192 && h <= 8192 && v.width == w && v.height == h && v.format == format &&
++           v.layout == layout;
++}
++static int valid(const FsrInputs *in) {
++    if (!in || !in->cb || !in->frame || !in->fence || in->completed >= in->fence)
++        return 0;
++    uint32_t w = in->color.width, h = in->color.height, dw = in->output.width, dh = in->output.height;
++    if (dw < w || dh < h ||
++        !valid_image(in->color, w, h, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) ||
++        !valid_image(in->depth, w, h, VK_FORMAT_R32_SFLOAT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) ||
++        !valid_image(in->motion, w, h, VK_FORMAT_R16G16_SFLOAT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) ||
++        !valid_image(in->output, dw, dh, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_LAYOUT_GENERAL))
++        return 0;
++    VkImage a[4] = {in->color.image, in->depth.image, in->motion.image, in->output.image};
++    for (int i = 0; i < 4; i++)
++        for (int j = 0; j < i; j++)
++            if (a[i] == a[j])
++                return 0;
++    return isfinite(in->jitter[0]) && isfinite(in->jitter[1]) && fabsf(in->jitter[0]) <= 0.5f &&
++           fabsf(in->jitter[1]) <= 0.5f && isfinite(in->dt_ms) && in->dt_ms > 0 && in->dt_ms <= 200 &&
++           isfinite(in->near_plane) && in->near_plane > 0 && isfinite(in->far_plane) &&
++           in->far_plane > in->near_plane && isfinite(in->fov_y) && in->fov_y > 0 && in->fov_y < 3.141593f &&
++           isfinite(in->unit_meters) && in->unit_meters > 0;
++}
++static struct FfxApiResource resource(FsrImage im, uint32_t format, bool output) {
++    struct FfxApiResource r = {0};
++    r.resource = (void *)(uintptr_t)im.image;
++    r.description.type = FFX_API_RESOURCE_TYPE_TEXTURE2D;
++    r.description.format = format;
++    r.description.width = im.width;
++    r.description.height = im.height;
++    r.description.depth = 1;
++    r.description.mipCount = 1;
++    r.description.flags = FFX_API_RESOURCE_FLAGS_NONE;
++    r.description.usage = output ? FFX_API_RESOURCE_USAGE_UAV : FFX_API_RESOURCE_USAGE_READ_ONLY;
++    r.state = output ? FFX_API_RESOURCE_STATE_UNORDERED_ACCESS : FFX_API_RESOURCE_STATE_COMPUTE_READ;
++    return r;
++}
++int fsr_bridge_record(FsrBridge *s, unsigned eye, const FsrInputs *in) {
++    if (!s || eye > 1 || !s->provider || !valid(in))
++        return FSR_FALLBACK;
++    FsrEye *e = &s->eye[eye];
++    if (e->disabled || (e->last_frame && in->frame <= e->last_frame) || (e->last_fence && in->fence <= e->last_fence))
++        return FSR_FALLBACK;
++    bool different = e->sw != in->color.width || e->sh != in->color.height || e->dw != in->output.width ||
++                     e->dh != in->output.height || e->infinite_depth != in->infinite_depth;
++    if (e->ctx && different) {
++        if (in->completed < e->last_fence)
++            return FSR_WAIT;
++        if (s->api.destroy(&e->ctx, NULL) != FFX_API_RETURN_OK) {
++            e->disabled = true;
++            return FSR_FALLBACK;
++        }
++        e->ctx = NULL;
++        e->have_history = false;
++    }
++    if (!e->ctx && !create(s, e, in)) {
++        e->disabled = true;
++        return FSR_FALLBACK;
++    }
++    struct ffxDispatchDescUpscale d = {0};
++    d.header.type = FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
++    d.commandList = (void *)in->cb;
++    d.color = resource(in->color, FFX_API_SURFACE_FORMAT_R16G16B16A16_FLOAT, false);
++    d.depth = resource(in->depth, FFX_API_SURFACE_FORMAT_R32_FLOAT, false);
++    d.motionVectors = resource(in->motion, FFX_API_SURFACE_FORMAT_R16G16_FLOAT, false);
++    d.output = resource(in->output, FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM, true);
++    d.jitterOffset = (struct FfxApiFloatCoords2D){in->jitter[0], in->jitter[1]};
++    d.motionVectorScale = (struct FfxApiFloatCoords2D){1, 1};
++    d.renderSize = (struct FfxApiDimensions2D){in->color.width, in->color.height};
++    d.upscaleSize = (struct FfxApiDimensions2D){in->output.width, in->output.height};
++    d.frameTimeDelta = in->dt_ms;
++    d.preExposure = 1;
++    d.cameraNear = in->near_plane;
++    d.cameraFar = in->far_plane;
++    d.cameraFovAngleVertical = in->fov_y;
++    d.viewSpaceToMetersFactor = in->unit_meters;
++    d.reset = in->reset || !e->have_history || in->frame - e->last_frame != 1;
++    // The provider may record commands even on error: retain context until this fence is complete; never use its output
++    // on failure.
++    e->last_fence = in->fence;
++    e->last_frame = in->frame;
++    if (s->api.dispatch(&e->ctx, &d.header) != FFX_API_RETURN_OK) {
++        e->disabled = true;
++        e->have_history = false;
++        return FSR_FALLBACK;
++    }
++    e->have_history = true;
++    return FSR_RECORDED;
++}
++int fsr_bridge_destroy(FsrBridge *s, uint64_t completed) {
++    if (!s)
++        return 0;
++    for (unsigned i = 0; i < 2; i++)
++        if (s->eye[i].ctx && completed < s->eye[i].last_fence)
++            return 0;
++    for (unsigned i = 0; i < 2; i++)
++        if (s->eye[i].ctx) {
++            if (s->api.destroy(&s->eye[i].ctx, NULL) != FFX_API_RETURN_OK)
++                return 0;
++            s->eye[i].ctx = NULL;
++        }
++    memset(s, 0, sizeof *s);
++    return 1;
++}
++#ifdef _WIN32
++int fsr_bridge_load_windows(const wchar_t *absolute_dll, FsrApi *api, void **module) {
++    if (!absolute_dll || !api || !module ||
++        !(absolute_dll[0] && absolute_dll[1] == L':' && (absolute_dll[2] == L'\\' || absolute_dll[2] == L'/')))
++        return 0;
++    *module = NULL;
++    memset(api, 0, sizeof *api);
++    HMODULE h = LoadLibraryExW(absolute_dll, NULL, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
++    if (!h)
++        return 0;
++    api->query = (PfnFfxQuery)GetProcAddress(h, "ffxQuery");
++    api->create = (PfnFfxCreateContext)GetProcAddress(h, "ffxCreateContext");
++    api->dispatch = (PfnFfxDispatch)GetProcAddress(h, "ffxDispatch");
++    api->destroy = (PfnFfxDestroyContext)GetProcAddress(h, "ffxDestroyContext");
++    if (!api->query || !api->create || !api->dispatch || !api->destroy) {
++        FreeLibrary(h);
++        memset(api, 0, sizeof *api);
++        return 0;
++    }
++    *module = h;
++    return 1;
++}
++#endif
+diff --git a/runtime/gfx/vk/exec/vk_temporal_math.c b/runtime/gfx/vk/exec/vk_temporal_math.c
+new file mode 100644
+index 0000000..5cd3a94
+--- /dev/null
++++ b/runtime/gfx/vk/exec/vk_temporal_math.c
+@@ -0,0 +1,132 @@
++#include "vk_temporal_math.h"
++#include <math.h>
++#include <string.h>
++#include <float.h>
++static void identity(float m[16]) {
++    memset(m, 0, 16 * sizeof(float));
++    for (int i = 0; i < 4; i++)
++        m[i * 5] = 1;
++}
++static int finite_camera(const TemporalCamera *c) {
++    if (!c || !c->frame || !isfinite(c->projection_y) || c->projection_y <= 0)
++        return 0;
++    for (int i = 0; i < 16; i++)
++        if (!isfinite(c->matrix[i]))
++            return 0;
++    for (int i = 0; i < 3; i++)
++        if (!isfinite(c->origin[i]))
++            return 0;
++    return 1;
++}
++static int invert(const float m[16], double out[16]) {
++    // Scaled partial pivoting: detect singular/ill-conditioned matrices instead of injecting NaNs into GPU history.
++    double a[4][8], scale[4];
++    for (int i = 0; i < 4; i++) {
++        scale[i] = 0;
++        for (int j = 0; j < 4; j++) {
++            a[i][j] = m[4 * i + j];
++            scale[i] = fmax(scale[i], fabs(a[i][j]));
++            a[i][j + 4] = (i == j);
++        }
++        if (scale[i] == 0)
++            return 0;
++    }
++    for (int col = 0; col < 4; col++) {
++        int pivot = col;
++        double best = 0;
++        for (int r = col; r < 4; r++) {
++            double k = fabs(a[r][col]) / scale[r];
++            if (k > best) {
++                best = k;
++                pivot = r;
++            }
++        }
++        if (!isfinite(best) || best < 1e-10)
++            return 0;
++        if (pivot != col) {
++            for (int j = 0; j < 8; j++) {
++                double x = a[col][j];
++                a[col][j] = a[pivot][j];
++                a[pivot][j] = x;
++            }
++            double z = scale[col];
++            scale[col] = scale[pivot];
++            scale[pivot] = z;
++        }
++        double div = a[col][col];
++        for (int j = 0; j < 8; j++)
++            a[col][j] /= div;
++        for (int r = 0; r < 4; r++)
++            if (r != col) {
++                double q = a[r][col];
++                for (int j = 0; j < 8; j++)
++                    a[r][j] -= q * a[col][j];
++            }
++    }
++    for (int i = 0; i < 4; i++)
++        for (int j = 0; j < 4; j++) {
++            out[i * 4 + j] = a[i][j + 4];
++            if (!isfinite(out[i * 4 + j]))
++                return 0;
++        }
++    return 1;
++}
++int temporal_reproject(const TemporalCamera *cur, const TemporalCamera *prev, float out[16]) {
++    if (!out)
++        return 0;
++    identity(out);
++    if (!finite_camera(cur) || !finite_camera(prev) || cur->frame <= prev->frame || cur->frame - prev->frame != 1)
++        return 0;
++    double move[3], dist2 = 0;
++    for (int i = 0; i < 3; i++) {
++        move[i] = (double)cur->origin[i] - prev->origin[i];
++        dist2 += move[i] * move[i];
++    }
++    if (!isfinite(dist2) || dist2 > 1000.0 * 1000.0)
++        return 0;
++    double dot = 0, aa = 0, bb = 0;
++    for (int i = 0; i < 3; i++) {
++        double a = cur->matrix[4 * i + 3], b = prev->matrix[4 * i + 3];
++        dot += a * b;
++        aa += a * a;
++        bb += b * b;
++    }
++    if (aa > 1e-12 && bb > 1e-12 && dot / sqrt(aa * bb) < 0.9)
++        return 0;
++    double inv[16], translated[16];
++    if (!invert(cur->matrix, inv))
++        return 0;
++    // In row-vector convention, translation adds last-column weights into the first three columns.
++    for (int i = 0; i < 4; i++) {
++        for (int j = 0; j < 3; j++)
++            translated[4 * i + j] = inv[4 * i + j] + inv[4 * i + 3] * move[j];
++        translated[4 * i + 3] = inv[4 * i + 3];
++    }
++    float tmp[16];
++    for (int i = 0; i < 4; i++)
++        for (int j = 0; j < 4; j++) {
++            double x = 0;
++            for (int k = 0; k < 4; k++)
++                x += translated[4 * i + k] * prev->matrix[4 * k + j];
++            if (!isfinite(x) || fabs(x) > FLT_MAX)
++                return 0;
++            tmp[4 * i + j] = (float)x;
++        }
++    memcpy(out, tmp, sizeof tmp);
++    return 1;
++}
++static uint32_t round_ratio(uint32_t a, uint32_t b, uint32_t d) { return (uint32_t)(((uint64_t)a * b + d / 2) / d); }
++int temporal_source_rect(uint32_t dw, uint32_t dh, TemporalRect v, uint32_t sw, uint32_t sh, TemporalRect *s) {
++    if (!s)
++        return 0;
++    *s = (TemporalRect){0};
++    if (!dw || !dh || !sw || !sh || dw > 8192 || dh > 8192 || sw > dw || sh > dh || !v.w || !v.h || v.x > dw ||
++        v.y > dh || v.w > dw - v.x || v.h > dh - v.y)
++        return 0;
++    uint32_t x0 = round_ratio(v.x, sw, dw), x1 = round_ratio(v.x + v.w, sw, dw), y0 = round_ratio(v.y, sh, dh),
++             y1 = round_ratio(v.y + v.h, sh, dh);
++    if (x1 <= x0 || y1 <= y0 || x1 > sw || y1 > sh)
++        return 0;
++    *s = (TemporalRect){x0, y0, x1 - x0, y1 - y0};
++    return 1;
++}
+diff --git a/runtime/gfx/vk/exec/vk_temporal_math.h b/runtime/gfx/vk/exec/vk_temporal_math.h
+new file mode 100644
+index 0000000..543f16e
+--- /dev/null
++++ b/runtime/gfx/vk/exec/vk_temporal_math.h
+@@ -0,0 +1,18 @@
++#pragma once
++#include <stdint.h>
++#include <stdbool.h>
++typedef struct {
++    float matrix[16];
++    float origin[3];
++    float projection_y;
++    uint64_t frame;
++} TemporalCamera;
++// Unreal row-vector view matrices, translated world coordinates. Memory order is the GPU shader's transposed column
++// matrix.
++int temporal_reproject(const TemporalCamera *current, const TemporalCamera *previous, float out[16]);
++// One pixel rectangle in an atlas. No resource identities or addresses are stored here.
++typedef struct {
++    uint32_t x, y, w, h;
++} TemporalRect;
++int temporal_source_rect(uint32_t output_w, uint32_t output_h, TemporalRect view, uint32_t source_w, uint32_t source_h,
++                         TemporalRect *source);
+diff --git a/runtime/gfx/vk/exec/vk_temporal_motion_spv.h b/runtime/gfx/vk/exec/vk_temporal_motion_spv.h
+new file mode 100644
+index 0000000..2ef6e29
+--- /dev/null
++++ b/runtime/gfx/vk/exec/vk_temporal_motion_spv.h
+@@ -0,0 +1,151 @@
++// Generated from runtime/shaders/temporal_motion.comp, Vulkan 1.3.
++#pragma once
++#include <stdint.h>
++static const uint32_t temporal_motion_spv[] = {
++    0x07230203u, 0x00010600u, 0x0008000bu, 0x000000c7u, 0x00000000u, 0x00020011u, 0x00000001u, 0x00020011u,
++    0x00000031u, 0x0006000bu, 0x00000001u, 0x4c534c47u, 0x6474732eu, 0x3035342eu, 0x00000000u, 0x0003000eu,
++    0x00000000u, 0x00000001u, 0x000a000fu, 0x00000005u, 0x00000004u, 0x6e69616du, 0x00000000u, 0x00000023u,
++    0x0000002du, 0x0000003bu, 0x000000b5u, 0x000000beu, 0x00060010u, 0x00000004u, 0x00000011u, 0x00000008u,
++    0x00000008u, 0x00000001u, 0x00030003u, 0x00000002u, 0x000001c2u, 0x000b0004u, 0x455f4c47u, 0x735f5458u,
++    0x6c706d61u, 0x656c7265u, 0x745f7373u, 0x75747865u, 0x665f6572u, 0x74636e75u, 0x736e6f69u, 0x00000000u,
++    0x00040005u, 0x00000004u, 0x6e69616du, 0x00000000u, 0x00060005u, 0x0000000cu, 0x696e6966u, 0x28326574u,
++    0x3b326676u, 0x00000000u, 0x00030005u, 0x0000000bu, 0x00000076u, 0x00030005u, 0x0000001fu, 0x00000071u,
++    0x00080005u, 0x00000023u, 0x475f6c67u, 0x61626f6cu, 0x766e496cu, 0x7461636fu, 0x496e6f69u, 0x00000044u,
++    0x00040005u, 0x0000002bu, 0x61726150u, 0x0000736du, 0x00070006u, 0x0000002bu, 0x00000000u, 0x72706572u,
++    0x63656a6fu, 0x6e6f6974u, 0x00000000u, 0x00050006u, 0x0000002bu, 0x00000001u, 0x6769726fu, 0x00006e69u,
++    0x00050006u, 0x0000002bu, 0x00000002u, 0x657a6973u, 0x00000000u, 0x00050006u, 0x0000002bu, 0x00000003u,
++    0x7474696au, 0x00007265u, 0x00030005u, 0x0000002du, 0x00000075u, 0x00030005u, 0x00000038u, 0x0000007au,
++    0x00040005u, 0x0000003bu, 0x616c7461u, 0x00000073u, 0x00040005u, 0x00000047u, 0x696c6176u, 0x00000064u,
++    0x00040005u, 0x0000004fu, 0x746c6564u, 0x00000061u, 0x00060005u, 0x00000054u, 0x706d6173u, 0x635f656cu,
++    0x65746e65u, 0x00000072u, 0x00050005u, 0x0000005fu, 0x6d726f6eu, 0x7a696c61u, 0x00006465u, 0x00030005u,
++    0x00000066u, 0x00646c6fu, 0x00050005u, 0x0000008cu, 0x6a6f7270u, 0x65746365u, 0x00000064u, 0x00030005u,
++    0x000000a0u, 0x00000064u, 0x00040005u, 0x000000a4u, 0x61726170u, 0x0000006du, 0x00050005u, 0x000000b5u,
++    0x74706564u, 0x69765f68u, 0x00007765u, 0x00050005u, 0x000000beu, 0x69746f6du, 0x765f6e6fu, 0x00776569u,
++    0x00040047u, 0x00000023u, 0x0000000bu, 0x0000001cu, 0x00030047u, 0x0000002bu, 0x00000002u, 0x00040048u,
++    0x0000002bu, 0x00000000u, 0x00000005u, 0x00050048u, 0x0000002bu, 0x00000000u, 0x00000007u, 0x00000010u,
++    0x00050048u, 0x0000002bu, 0x00000000u, 0x00000023u, 0x00000000u, 0x00050048u, 0x0000002bu, 0x00000001u,
++    0x00000023u, 0x00000040u, 0x00050048u, 0x0000002bu, 0x00000002u, 0x00000023u, 0x00000048u, 0x00050048u,
++    0x0000002bu, 0x00000003u, 0x00000023u, 0x00000050u, 0x00040047u, 0x0000003bu, 0x00000021u, 0x00000000u,
++    0x00040047u, 0x0000003bu, 0x00000022u, 0x00000000u, 0x00030047u, 0x000000b5u, 0x00000019u, 0x00040047u,
++    0x000000b5u, 0x00000021u, 0x00000001u, 0x00040047u, 0x000000b5u, 0x00000022u, 0x00000000u, 0x00030047u,
++    0x000000beu, 0x00000019u, 0x00040047u, 0x000000beu, 0x00000021u, 0x00000002u, 0x00040047u, 0x000000beu,
++    0x00000022u, 0x00000000u, 0x00020013u, 0x00000002u, 0x00030021u, 0x00000003u, 0x00000002u, 0x00030016u,
++    0x00000006u, 0x00000020u, 0x00040017u, 0x00000007u, 0x00000006u, 0x00000002u, 0x00040020u, 0x00000008u,
++    0x00000007u, 0x00000007u, 0x00020014u, 0x00000009u, 0x00040021u, 0x0000000au, 0x00000009u, 0x00000008u,
++    0x00040017u, 0x0000000fu, 0x00000009u, 0x00000002u, 0x00040015u, 0x0000001cu, 0x00000020u, 0x00000001u,
++    0x00040017u, 0x0000001du, 0x0000001cu, 0x00000002u, 0x00040020u, 0x0000001eu, 0x00000007u, 0x0000001du,
++    0x00040015u, 0x00000020u, 0x00000020u, 0x00000000u, 0x00040017u, 0x00000021u, 0x00000020u, 0x00000003u,
++    0x00040020u, 0x00000022u, 0x00000001u, 0x00000021u, 0x0004003bu, 0x00000022u, 0x00000023u, 0x00000001u,
++    0x00040017u, 0x00000024u, 0x00000020u, 0x00000002u, 0x00040017u, 0x00000029u, 0x00000006u, 0x00000004u,
++    0x00040018u, 0x0000002au, 0x00000029u, 0x00000004u, 0x0006001eu, 0x0000002bu, 0x0000002au, 0x0000001du,
++    0x0000001du, 0x00000007u, 0x00040020u, 0x0000002cu, 0x00000009u, 0x0000002bu, 0x0004003bu, 0x0000002cu,
++    0x0000002du, 0x00000009u, 0x0004002bu, 0x0000001cu, 0x0000002eu, 0x00000002u, 0x00040020u, 0x0000002fu,
++    0x00000009u, 0x0000001du, 0x00040020u, 0x00000037u, 0x00000007u, 0x00000006u, 0x00090019u, 0x00000039u,
++    0x00000006u, 0x00000001u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000001u, 0x00000000u, 0x00040020u,
++    0x0000003au, 0x00000000u, 0x00000039u, 0x0004003bu, 0x0000003au, 0x0000003bu, 0x00000000u, 0x0004002bu,
++    0x0000001cu, 0x0000003du, 0x00000001u, 0x0004002bu, 0x0000001cu, 0x00000042u, 0x00000000u, 0x0004002bu,
++    0x00000020u, 0x00000044u, 0x00000000u, 0x00040020u, 0x00000046u, 0x00000007u, 0x00000009u, 0x0004002bu,
++    0x00000006u, 0x00000049u, 0x00000000u, 0x0004002bu, 0x00000006u, 0x0000004cu, 0x3f800000u, 0x0005002cu,
++    0x00000007u, 0x00000050u, 0x00000049u, 0x00000049u, 0x0004002bu, 0x00000006u, 0x00000057u, 0x3f000000u,
++    0x0005002cu, 0x00000007u, 0x00000058u, 0x00000057u, 0x00000057u, 0x0004002bu, 0x0000001cu, 0x0000005au,
++    0x00000003u, 0x00040020u, 0x0000005bu, 0x00000009u, 0x00000007u, 0x00040020u, 0x00000065u, 0x00000007u,
++    0x00000029u, 0x00040020u, 0x00000067u, 0x00000009u, 0x0000002au, 0x0004002bu, 0x00000006u, 0x0000006cu,
++    0x40000000u, 0x0004002bu, 0x00000020u, 0x0000006fu, 0x00000001u, 0x0004002bu, 0x00000020u, 0x00000077u,
++    0x00000003u, 0x0004002bu, 0x00000006u, 0x0000007au, 0x358637bdu, 0x0004002bu, 0x00000006u, 0x000000abu,
++    0x47000000u, 0x0005002cu, 0x00000007u, 0x000000acu, 0x000000abu, 0x000000abu, 0x00090019u, 0x000000b3u,
++    0x00000006u, 0x00000001u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000002u, 0x00000003u, 0x00040020u,
++    0x000000b4u, 0x00000000u, 0x000000b3u, 0x0004003bu, 0x000000b4u, 0x000000b5u, 0x00000000u, 0x00090019u,
++    0x000000bcu, 0x00000006u, 0x00000001u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000002u, 0x00000007u,
++    0x00040020u, 0x000000bdu, 0x00000000u, 0x000000bcu, 0x0004003bu, 0x000000bdu, 0x000000beu, 0x00000000u,
++    0x0004002bu, 0x00000020u, 0x000000c5u, 0x00000008u, 0x0006002cu, 0x00000021u, 0x000000c6u, 0x000000c5u,
++    0x000000c5u, 0x0000006fu, 0x00050036u, 0x00000002u, 0x00000004u, 0x00000000u, 0x00000003u, 0x000200f8u,
++    0x00000005u, 0x0004003bu, 0x0000001eu, 0x0000001fu, 0x00000007u, 0x0004003bu, 0x00000037u, 0x00000038u,
++    0x00000007u, 0x0004003bu, 0x00000046u, 0x00000047u, 0x00000007u, 0x0004003bu, 0x00000008u, 0x0000004fu,
++    0x00000007u, 0x0004003bu, 0x00000008u, 0x00000054u, 0x00000007u, 0x0004003bu, 0x00000008u, 0x0000005fu,
++    0x00000007u, 0x0004003bu, 0x00000065u, 0x00000066u, 0x00000007u, 0x0004003bu, 0x00000008u, 0x0000008cu,
++    0x00000007u, 0x0004003bu, 0x00000008u, 0x000000a0u, 0x00000007u, 0x0004003bu, 0x00000008u, 0x000000a4u,
++    0x00000007u, 0x0004003du, 0x00000021u, 0x00000025u, 0x00000023u, 0x0007004fu, 0x00000024u, 0x00000026u,
++    0x00000025u, 0x00000025u, 0x00000000u, 0x00000001u, 0x0004007cu, 0x0000001du, 0x00000027u, 0x00000026u,
++    0x0003003eu, 0x0000001fu, 0x00000027u, 0x0004003du, 0x0000001du, 0x00000028u, 0x0000001fu, 0x00050041u,
++    0x0000002fu, 0x00000030u, 0x0000002du, 0x0000002eu, 0x0004003du, 0x0000001du, 0x00000031u, 0x00000030u,
++    0x000500afu, 0x0000000fu, 0x00000032u, 0x00000028u, 0x00000031u, 0x0004009au, 0x00000009u, 0x00000033u,
++    0x00000032u, 0x000300f7u, 0x00000035u, 0x00000000u, 0x000400fau, 0x00000033u, 0x00000034u, 0x00000035u,
++    0x000200f8u, 0x00000034u, 0x000100fdu, 0x000200f8u, 0x00000035u, 0x0004003du, 0x00000039u, 0x0000003cu,
++    0x0000003bu, 0x00050041u, 0x0000002fu, 0x0000003eu, 0x0000002du, 0x0000003du, 0x0004003du, 0x0000001du,
++    0x0000003fu, 0x0000003eu, 0x0004003du, 0x0000001du, 0x00000040u, 0x0000001fu, 0x00050080u, 0x0000001du,
++    0x00000041u, 0x0000003fu, 0x00000040u, 0x0007005fu, 0x00000029u, 0x00000043u, 0x0000003cu, 0x00000041u,
++    0x00000002u, 0x00000042u, 0x00050051u, 0x00000006u, 0x00000045u, 0x00000043u, 0x00000000u, 0x0003003eu,
++    0x00000038u, 0x00000045u, 0x0004003du, 0x00000006u, 0x00000048u, 0x00000038u, 0x000500bau, 0x00000009u,
++    0x0000004au, 0x00000048u, 0x00000049u, 0x0004003du, 0x00000006u, 0x0000004bu, 0x00000038u, 0x000500bcu,
++    0x00000009u, 0x0000004du, 0x0000004bu, 0x0000004cu, 0x000500a7u, 0x00000009u, 0x0000004eu, 0x0000004au,
++    0x0000004du, 0x0003003eu, 0x00000047u, 0x0000004eu, 0x0003003eu, 0x0000004fu, 0x00000050u, 0x0004003du,
++    0x00000009u, 0x00000051u, 0x00000047u, 0x000300f7u, 0x00000053u, 0x00000000u, 0x000400fau, 0x00000051u,
++    0x00000052u, 0x00000053u, 0x000200f8u, 0x00000052u, 0x0004003du, 0x0000001du, 0x00000055u, 0x0000001fu,
++    0x0004006fu, 0x00000007u, 0x00000056u, 0x00000055u, 0x00050081u, 0x00000007u, 0x00000059u, 0x00000056u,
++    0x00000058u, 0x00050041u, 0x0000005bu, 0x0000005cu, 0x0000002du, 0x0000005au, 0x0004003du, 0x00000007u,
++    0x0000005du, 0x0000005cu, 0x00050083u, 0x00000007u, 0x0000005eu, 0x00000059u, 0x0000005du, 0x0003003eu,
++    0x00000054u, 0x0000005eu, 0x0004003du, 0x00000007u, 0x00000060u, 0x00000054u, 0x00050041u, 0x0000002fu,
++    0x00000061u, 0x0000002du, 0x0000002eu, 0x0004003du, 0x0000001du, 0x00000062u, 0x00000061u, 0x0004006fu,
++    0x00000007u, 0x00000063u, 0x00000062u, 0x00050088u, 0x00000007u, 0x00000064u, 0x00000060u, 0x00000063u,
++    0x0003003eu, 0x0000005fu, 0x00000064u, 0x00050041u, 0x00000067u, 0x00000068u, 0x0000002du, 0x00000042u,
++    0x0004003du, 0x0000002au, 0x00000069u, 0x00000068u, 0x00050041u, 0x00000037u, 0x0000006au, 0x0000005fu,
++    0x00000044u, 0x0004003du, 0x00000006u, 0x0000006bu, 0x0000006au, 0x00050085u, 0x00000006u, 0x0000006du,
++    0x0000006bu, 0x0000006cu, 0x00050083u, 0x00000006u, 0x0000006eu, 0x0000006du, 0x0000004cu, 0x00050041u,
++    0x00000037u, 0x00000070u, 0x0000005fu, 0x0000006fu, 0x0004003du, 0x00000006u, 0x00000071u, 0x00000070u,
++    0x00050085u, 0x00000006u, 0x00000072u, 0x00000071u, 0x0000006cu, 0x00050083u, 0x00000006u, 0x00000073u,
++    0x0000004cu, 0x00000072u, 0x0004003du, 0x00000006u, 0x00000074u, 0x00000038u, 0x00070050u, 0x00000029u,
++    0x00000075u, 0x0000006eu, 0x00000073u, 0x00000074u, 0x0000004cu, 0x00050091u, 0x00000029u, 0x00000076u,
++    0x00000069u, 0x00000075u, 0x0003003eu, 0x00000066u, 0x00000076u, 0x00050041u, 0x00000037u, 0x00000078u,
++    0x00000066u, 0x00000077u, 0x0004003du, 0x00000006u, 0x00000079u, 0x00000078u, 0x000500bau, 0x00000009u,
++    0x0000007bu, 0x00000079u, 0x0000007au, 0x000300f7u, 0x0000007du, 0x00000000u, 0x000400fau, 0x0000007bu,
++    0x0000007cu, 0x0000007du, 0x000200f8u, 0x0000007cu, 0x00050041u, 0x00000037u, 0x0000007eu, 0x00000066u,
++    0x00000077u, 0x0004003du, 0x00000006u, 0x0000007fu, 0x0000007eu, 0x0004009cu, 0x00000009u, 0x00000080u,
++    0x0000007fu, 0x000400a8u, 0x00000009u, 0x00000081u, 0x00000080u, 0x000200f9u, 0x0000007du, 0x000200f8u,
++    0x0000007du, 0x000700f5u, 0x00000009u, 0x00000082u, 0x0000007bu, 0x00000052u, 0x00000081u, 0x0000007cu,
++    0x000300f7u, 0x00000084u, 0x00000000u, 0x000400fau, 0x00000082u, 0x00000083u, 0x00000084u, 0x000200f8u,
++    0x00000083u, 0x00050041u, 0x00000037u, 0x00000085u, 0x00000066u, 0x00000077u, 0x0004003du, 0x00000006u,
++    0x00000086u, 0x00000085u, 0x0004009du, 0x00000009u, 0x00000087u, 0x00000086u, 0x000400a8u, 0x00000009u,
++    0x00000088u, 0x00000087u, 0x000200f9u, 0x00000084u, 0x000200f8u, 0x00000084u, 0x000700f5u, 0x00000009u,
++    0x00000089u, 0x00000082u, 0x0000007du, 0x00000088u, 0x00000083u, 0x000300f7u, 0x0000008bu, 0x00000000u,
++    0x000400fau, 0x00000089u, 0x0000008au, 0x0000008bu, 0x000200f8u, 0x0000008au, 0x00050041u, 0x00000037u,
++    0x0000008du, 0x00000066u, 0x00000044u, 0x0004003du, 0x00000006u, 0x0000008eu, 0x0000008du, 0x00050041u,
++    0x00000037u, 0x0000008fu, 0x00000066u, 0x00000077u, 0x0004003du, 0x00000006u, 0x00000090u, 0x0000008fu,
++    0x00050088u, 0x00000006u, 0x00000091u, 0x0000008eu, 0x00000090u, 0x00050085u, 0x00000006u, 0x00000092u,
++    0x00000091u, 0x00000057u, 0x00050081u, 0x00000006u, 0x00000093u, 0x00000092u, 0x00000057u, 0x00050041u,
++    0x00000037u, 0x00000094u, 0x00000066u, 0x0000006fu, 0x0004003du, 0x00000006u, 0x00000095u, 0x00000094u,
++    0x00050041u, 0x00000037u, 0x00000096u, 0x00000066u, 0x00000077u, 0x0004003du, 0x00000006u, 0x00000097u,
++    0x00000096u, 0x00050088u, 0x00000006u, 0x00000098u, 0x00000095u, 0x00000097u, 0x00050085u, 0x00000006u,
++    0x00000099u, 0x00000098u, 0x00000057u, 0x00050083u, 0x00000006u, 0x0000009au, 0x00000057u, 0x00000099u,
++    0x00050050u, 0x00000007u, 0x0000009bu, 0x00000093u, 0x0000009au, 0x00050041u, 0x0000002fu, 0x0000009cu,
++    0x0000002du, 0x0000002eu, 0x0004003du, 0x0000001du, 0x0000009du, 0x0000009cu, 0x0004006fu, 0x00000007u,
++    0x0000009eu, 0x0000009du, 0x00050085u, 0x00000007u, 0x0000009fu, 0x0000009bu, 0x0000009eu, 0x0003003eu,
++    0x0000008cu, 0x0000009fu, 0x0004003du, 0x00000007u, 0x000000a1u, 0x0000008cu, 0x0004003du, 0x00000007u,
++    0x000000a2u, 0x00000054u, 0x00050083u, 0x00000007u, 0x000000a3u, 0x000000a1u, 0x000000a2u, 0x0003003eu,
++    0x000000a0u, 0x000000a3u, 0x0004003du, 0x00000007u, 0x000000a5u, 0x000000a0u, 0x0003003eu, 0x000000a4u,
++    0x000000a5u, 0x00050039u, 0x00000009u, 0x000000a6u, 0x0000000cu, 0x000000a4u, 0x000300f7u, 0x000000a8u,
++    0x00000000u, 0x000400fau, 0x000000a6u, 0x000000a7u, 0x000000a8u, 0x000200f8u, 0x000000a7u, 0x0004003du,
++    0x00000007u, 0x000000a9u, 0x000000a0u, 0x0006000cu, 0x00000007u, 0x000000aau, 0x00000001u, 0x00000004u,
++    0x000000a9u, 0x000500bcu, 0x0000000fu, 0x000000adu, 0x000000aau, 0x000000acu, 0x0004009bu, 0x00000009u,
++    0x000000aeu, 0x000000adu, 0x000200f9u, 0x000000a8u, 0x000200f8u, 0x000000a8u, 0x000700f5u, 0x00000009u,
++    0x000000afu, 0x000000a6u, 0x0000008au, 0x000000aeu, 0x000000a7u, 0x000300f7u, 0x000000b1u, 0x00000000u,
++    0x000400fau, 0x000000afu, 0x000000b0u, 0x000000b1u, 0x000200f8u, 0x000000b0u, 0x0004003du, 0x00000007u,
++    0x000000b2u, 0x000000a0u, 0x0003003eu, 0x0000004fu, 0x000000b2u, 0x000200f9u, 0x000000b1u, 0x000200f8u,
++    0x000000b1u, 0x000200f9u, 0x0000008bu, 0x000200f8u, 0x0000008bu, 0x000200f9u, 0x00000053u, 0x000200f8u,
++    0x00000053u, 0x0004003du, 0x000000b3u, 0x000000b6u, 0x000000b5u, 0x0004003du, 0x0000001du, 0x000000b7u,
++    0x0000001fu, 0x0004003du, 0x00000009u, 0x000000b8u, 0x00000047u, 0x0004003du, 0x00000006u, 0x000000b9u,
++    0x00000038u, 0x000600a9u, 0x00000006u, 0x000000bau, 0x000000b8u, 0x000000b9u, 0x00000049u, 0x00070050u,
++    0x00000029u, 0x000000bbu, 0x000000bau, 0x000000bau, 0x000000bau, 0x000000bau, 0x00040063u, 0x000000b6u,
++    0x000000b7u, 0x000000bbu, 0x0004003du, 0x000000bcu, 0x000000bfu, 0x000000beu, 0x0004003du, 0x0000001du,
++    0x000000c0u, 0x0000001fu, 0x0004003du, 0x00000007u, 0x000000c1u, 0x0000004fu, 0x00050051u, 0x00000006u,
++    0x000000c2u, 0x000000c1u, 0x00000000u, 0x00050051u, 0x00000006u, 0x000000c3u, 0x000000c1u, 0x00000001u,
++    0x00070050u, 0x00000029u, 0x000000c4u, 0x000000c2u, 0x000000c3u, 0x00000049u, 0x00000049u, 0x00040063u,
++    0x000000bfu, 0x000000c0u, 0x000000c4u, 0x000100fdu, 0x00010038u, 0x00050036u, 0x00000009u, 0x0000000cu,
++    0x00000000u, 0x0000000au, 0x00030037u, 0x00000008u, 0x0000000bu, 0x000200f8u, 0x0000000du, 0x0004003du,
++    0x00000007u, 0x0000000eu, 0x0000000bu, 0x0004009cu, 0x0000000fu, 0x00000010u, 0x0000000eu, 0x0004009au,
++    0x00000009u, 0x00000011u, 0x00000010u, 0x000400a8u, 0x00000009u, 0x00000012u, 0x00000011u, 0x000300f7u,
++    0x00000014u, 0x00000000u, 0x000400fau, 0x00000012u, 0x00000013u, 0x00000014u, 0x000200f8u, 0x00000013u,
++    0x0004003du, 0x00000007u, 0x00000015u, 0x0000000bu, 0x0004009du, 0x0000000fu, 0x00000016u, 0x00000015u,
++    0x0004009au, 0x00000009u, 0x00000017u, 0x00000016u, 0x000400a8u, 0x00000009u, 0x00000018u, 0x00000017u,
++    0x000200f9u, 0x00000014u, 0x000200f8u, 0x00000014u, 0x000700f5u, 0x00000009u, 0x00000019u, 0x00000012u,
++    0x0000000du, 0x00000018u, 0x00000013u, 0x000200feu, 0x00000019u, 0x00010038u,
++};
+diff --git a/runtime/gfx/vk/exec/vk_temporal_probe.c b/runtime/gfx/vk/exec/vk_temporal_probe.c
+new file mode 100644
+index 0000000..03e2405
+--- /dev/null
++++ b/runtime/gfx/vk/exec/vk_temporal_probe.c
+@@ -0,0 +1,94 @@
++// Opt-in identification of the two known Orbitals 1.0.5 enlargement passes. This traces a candidate, not an upscaler.
++#include "vk_temporal_probe.h"
++#include "vk_temporal_refid.h"
++#include "vk_draw_internal.h"
++#include "cfg.h"
++#include "host.h"
++#include "platform/platform.h"
++#include <string.h>
++#include <stdlib.h>
++#define MEMO_N 1024
++static _Thread_local struct {
++    uint64_t serial;
++    int pass;
++} memo[MEMO_N];
++static volatile int32_t log_count;
++int vk_temporal_probe_enabled(void) {
++    static int enabled = -1;
++    int v = __atomic_load_n(&enabled, __ATOMIC_ACQUIRE);
++    if (v < 0) {
++        const char *e = cfg_get("ORBITALS_TEMPORAL_TRACE");
++        v = e && !strcmp(e, "1");
++        __atomic_store_n(&enabled, v, __ATOMIC_RELEASE);
++    }
++    return v;
++}
++static int guarded_read(void *ctx, uintptr_t address, void *dst, size_t bytes) {
++    (void)ctx;
++    return plat_mem_read((uint64_t)address, dst, bytes);
++}
++static uint64_t stage_ref(const prog_t *p, int stage) {
++    const uint8_t *ctl, *code;
++    uint32_t len;
++    uint64_t id = 0;
++    if (!find_stage(p, stage, &ctl, &code, &len))
++        return 0;
++    temporal_reference_id(guarded_read, rt_sha256, NULL, (uintptr_t)ctl, (uintptr_t)code, &id);
++    return id;
++}
++int vk_temporal_pass_id(const prog_t *p) {
++    uint64_t serial = p->serial;
++    unsigned at = (unsigned)((serial * 0x9E3779B97F4A7C15ull) >> (64 - 10));
++    if (serial && memo[at].serial == serial)
++        return memo[at].pass;
++    // Cheap vertex filter: the published pipeline census uses the same fullscreen vertex program for both stages.
++    uint64_t vs = stage_ref(p, NVN_STAGE_VS), fs = vs == UINT64_C(0x1375871dacf06957) ? stage_ref(p, NVN_STAGE_FS) : 0;
++    int pass = temporal_reference_pass(vs, fs);
++    if (serial) {
++        memo[at].serial = serial;
++        memo[at].pass = pass;
++    }
++    return pass;
++}
++void vk_temporal_probe_draw(VkExec *ex, const GfxShader *vs, const GfxShader *fs) {
++    if (!vs || !fs || !ex->prog)
++        return;
++    int pass = vk_temporal_pass_id(ex->prog);
++    if (!pass || plat_inc32(&log_count) > 256)
++        return;
++    const uint8_t *id = gfx_shader_input_id(fs);
++    const GfxShaderRes *res;
++    int count = gfx_shader_resources(fs, GFX_RES_TEX, &res);
++    uint32_t sw = 0, sh = 0, fmt = 0, samples = 0;
++    int slot = -1;
++    if (count == 1 && res[0].count == 1 && !res[0].separate && res[0].type == 3) {
++        uint64_t h = image_res_handle(ex, NVN_STAGE_FS, res, 0, 0);
++        if (h)
++            slot = (int)(h & 0xfffff);
++        if (slot >= 0) {
++            vk_texture_lock();
++            // Observe only a texture already checked by the real descriptor binding, never force a new upload just to
++            // trace.
++            if (vk_texture_checked(slot, vk_texture_epoch())) {
++                const VkTexImage *img = vk_texture_by_id_locked(slot, NULL, NULL);
++                if (img) {
++                    sw = img->width;
++                    sh = img->height;
++                    fmt = (uint32_t)img->format;
++                    samples = img->samples;
++                }
++            }
++            vk_texture_unlock();
++        }
++    }
++    unsigned candidates = 0;
++    for (int u = 0; u < 18; u++)
++        if (ex->ubo[NVN_STAGE_VS][u].size == 6048 && ex->ubo[NVN_STAGE_VS][u].addr)
++            candidates++;
++    rt_log("temporal: stage %d f%llu fence %llu key %02x%02x%02x%02x%02x%02x%02x%02x texture-slot %d tex-count %d "
++           "source %ux%u fmt %u samples %u target %ux%u fmt %u vp %.0f %.0f %.0f %.0f depth %ux%u camera-ubo %u",
++           pass, (unsigned long long)vk_exec_presented, (unsigned long long)ex->fence, id[0], id[1], id[2], id[3],
++           id[4], id[5], id[6], id[7], slot, count, sw, sh, fmt, samples, ex->color[0].width, ex->color[0].height,
++           (unsigned)ex->color[0].format, ex->vp[0][0], ex->vp[0][1], ex->vp[0][2], ex->vp[0][3], ex->depth.width,
++           ex->depth.height, candidates);
++}
+diff --git a/runtime/gfx/vk/exec/vk_temporal_probe.h b/runtime/gfx/vk/exec/vk_temporal_probe.h
+new file mode 100644
+index 0000000..6061101
+--- /dev/null
++++ b/runtime/gfx/vk/exec/vk_temporal_probe.h
+@@ -0,0 +1,6 @@
++#pragma once
++#include "vk_exec.h"
++// Only records metadata; never replaces a draw, invokes the vendor upscaler, or changes the default replay mode.
++int vk_temporal_probe_enabled(void);
++int vk_temporal_pass_id(const prog_t *p);
++void vk_temporal_probe_draw(VkExec *ex, const GfxShader *vs, const GfxShader *fs);
+diff --git a/runtime/gfx/vk/exec/vk_temporal_refid.c b/runtime/gfx/vk/exec/vk_temporal_refid.c
+new file mode 100644
+index 0000000..e78eef5
+--- /dev/null
++++ b/runtime/gfx/vk/exec/vk_temporal_refid.c
+@@ -0,0 +1,49 @@
++#include "vk_temporal_refid.h"
++#include <stdlib.h>
++#include <string.h>
++#define CONTROL_PREFIX 0x48u
++#define CODE_LIMIT (1u << 24)
++static uint32_t le32(const uint8_t *p) {
++    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
++}
++int temporal_reference_id(TemporalRead read, TemporalHash hash, void *ctx, uintptr_t control, uintptr_t code,
++                          uint64_t *id) {
++    if (!id)
++        return 0;
++    *id = 0;
++    if (!read || !hash || !control || !code || control > UINTPTR_MAX - CONTROL_PREFIX)
++        return 0;
++    uint8_t header[CONTROL_PREFIX], digest[32];
++    if (!read(ctx, control, header, sizeof header))
++        return 0;
++    // Orbitals' NVN2 control marker; fail closed for other control layouts.
++    if (le32(header) != 0x98761234u || le32(header + 4) != 0xc9u)
++        return 0;
++    uint32_t bytes = le32(header + 0x44);
++    if (!bytes || bytes >= CODE_LIMIT || code > UINTPTR_MAX - bytes)
++        return 0;
++    // The alternate census key omits allocator/control-length bookkeeping at +0x30 and retains raw code padding.
++    memset(header + 0x30, 0, 4);
++    uint8_t *joined = malloc(sizeof header + bytes);
++    if (!joined)
++        return 0;
++    memcpy(joined, header, sizeof header);
++    if (!read(ctx, code, joined + sizeof header, bytes)) {
++        free(joined);
++        return 0;
++    }
++    hash(joined, sizeof header + bytes, digest);
++    free(joined);
++    for (int i = 0; i < 8; i++)
++        *id = (*id << 8) | digest[i];
++    return 1;
++}
++int temporal_reference_pass(uint64_t vertex, uint64_t fragment) {
++    if (vertex != UINT64_C(0x1375871dacf06957))
++        return 0;
++    if (fragment == UINT64_C(0x2f85c99f9ad2ed4d))
++        return 1;
++    if (fragment == UINT64_C(0x4c0eb1fff8a74f4e))
++        return 2;
++    return 0;
++}
+diff --git a/runtime/gfx/vk/exec/vk_temporal_refid.h b/runtime/gfx/vk/exec/vk_temporal_refid.h
+new file mode 100644
+index 0000000..3ac51b8
+--- /dev/null
++++ b/runtime/gfx/vk/exec/vk_temporal_refid.h
+@@ -0,0 +1,11 @@
++#pragma once
++#include <stddef.h>
++#include <stdint.h>
++// Compatibility identifiers for the published Liftoff 1.0.5 pipeline census.
++// This is an independent identity calculation, not Orbitals Together's prepared shader cache key.
++// A caller must supply complete, safely readable spans and must not infer the raw key from a trimmed key.
++typedef int (*TemporalRead)(void *ctx, uintptr_t address, void *dst, size_t bytes);
++typedef void (*TemporalHash)(const void *bytes, size_t size, uint8_t digest[32]);
++int temporal_reference_id(TemporalRead read, TemporalHash hash, void *ctx, uintptr_t control, uintptr_t code,
++                          uint64_t *id);
++int temporal_reference_pass(uint64_t vertex, uint64_t fragment);
+diff --git a/runtime/gfx/vk/exec/vk_temporal_win.c b/runtime/gfx/vk/exec/vk_temporal_win.c
+new file mode 100644
+index 0000000..23dff2f
+--- /dev/null
++++ b/runtime/gfx/vk/exec/vk_temporal_win.c
+@@ -0,0 +1,723 @@
++// Experimental FSR 3.1 (serial replay only). Original draws always run. Private GPU resources are used for every vendor
++// dispatch; only a successful dispatch is blitted over its verified view before the game's HUD. No default-path change.
++#include "vk_temporal.h"
++#include "vk_temporal_bridge.h"
++#include "vk_temporal_math.h"
++#include "vk_temporal_probe.h"
++#include "vk_temporal_motion_spv.h"
++#include "vk_draw_internal.h"
++#include "cfg.h"
++#include "host.h"
++#include "platform/platform.h"
++#include <windows.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <math.h>
++
++typedef struct {
++    VkImage image;
++    VmaAllocation alloc;
++    VkImageView view;
++    VkImageLayout layout;
++    VkFormat fmt;
++    uint32_t w, h;
++    uint64_t fence;
++} Ti;
++typedef struct {
++    TemporalCamera cur, prev;
++    float near_plane, far_plane, fov, jitter[2];
++    int infinite, valid, bad;
++    uint64_t pass;
++    VkImage depth_image;
++    TemporalRect viewport;
++    int captures;
++    uint64_t captured_frame, depth_fence, last_render_ns;
++    Ti depth, motion, color, out;
++} Eye;
++typedef struct {
++    Ti atlas;
++    VkImage intermediate;
++    uint64_t addr, frame, seq;
++    uint32_t iw, ih;
++    VkFormat ifmt;
++    int valid;
++} First;
++typedef struct {
++    int pass;
++    VkTexImage source;
++    int good;
++    uint64_t epoch, token;
++    int slot;
++} Pending;
++static struct {
++    int state;
++    void *dll;
++    FsrBridge bridge;
++    VkDescriptorSetLayout dsl;
++    VkPipelineLayout layout;
++    VkPipeline compute;
++    PFN_vkCmdPushDescriptorSetKHR push;
++    Eye eye[2];
++    First first[2];
++    Pending pending;
++    uint64_t frame, seq, success[2];
++    float j[2];
++    unsigned log_count;
++} T;
++static void say(const char *s) {
++    if (T.log_count++ < 48)
++        rt_log("temporal: %s", s);
++}
++static int hdr_on(void) {
++    uint16_t peak, white;
++    return gfx_hdr_output(&peak, &white);
++}
++static uint64_t frame_now(void) { return __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) + 1; }
++int vk_temporal_active(void) { return T.state == 1; }
++static int checksummed(const char *path, const char *expected) {
++    uint64_t n;
++    uint8_t *data = plat_file_read(path, &n), digest[32];
++    if (!data || !n || n > 64u * 1024u * 1024u) {
++        free(data);
++        return 0;
++    }
++    rt_sha256(data, n, digest);
++    free(data);
++    static const char hex[] = "0123456789abcdef";
++    char actual[65];
++    for (int i = 0; i < 32; i++)
++        actual[2 * i] = hex[digest[i] >> 4], actual[2 * i + 1] = hex[digest[i] & 15];
++    actual[64] = 0;
++    return !strcmp(actual, expected);
++}
++static int supported(VkCtx *c, VkFormat format, VkFormatFeatureFlags flags) {
++    VkFormatProperties p;
++    vkGetPhysicalDeviceFormatProperties(c->phys, format, &p);
++    return (p.optimalTilingFeatures & flags) == flags;
++}
++static int init_pipeline(VkCtx *c) {
++    T.push = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(c->device, "vkCmdPushDescriptorSetKHR");
++    if (!T.push)
++        return 0;
++    VkDescriptorSetLayoutBinding b[3];
++    for (int i = 0; i < 3; i++)
++        b[i] = (VkDescriptorSetLayoutBinding){(uint32_t)i,
++                                              i ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
++                                              1, VK_SHADER_STAGE_COMPUTE_BIT, NULL};
++    VkDescriptorSetLayoutCreateInfo di = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
++                                          .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
++                                          .bindingCount = 3,
++                                          .pBindings = b};
++    VkPushConstantRange pc = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 88};
++    VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
++                                     .setLayoutCount = 1,
++                                     .pSetLayouts = &T.dsl,
++                                     .pushConstantRangeCount = 1,
++                                     .pPushConstantRanges = &pc};
++    if (vkCreateDescriptorSetLayout(c->device, &di, NULL, &T.dsl) != VK_SUCCESS ||
++        vkCreatePipelineLayout(c->device, &li, NULL, &T.layout) != VK_SUCCESS)
++        return 0;
++    VkShaderModule m;
++    VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
++                                   .codeSize = sizeof temporal_motion_spv,
++                                   .pCode = temporal_motion_spv};
++    if (vkCreateShaderModule(c->device, &mi, NULL, &m) != VK_SUCCESS)
++        return 0;
++    VkComputePipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
++                                      .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
++                                                .stage = VK_SHADER_STAGE_COMPUTE_BIT,
++                                                .module = m,
++                                                .pName = "main"},
++                                      .layout = T.layout};
++    VkResult r = vkCreateComputePipelines(c->device, VK_NULL_HANDLE, 1, &ci, NULL, &T.compute);
++    vkDestroyShaderModule(c->device, m, NULL);
++    return r == VK_SUCCESS;
++}
++void vk_temporal_begin(void) {
++    if (T.state == 0) {
++        const char *v = cfg_get("ORBITALS_TEMPORAL_FSR");
++        T.state = -1;
++        if (!v || strcmp(v, "1"))
++            return;
++        VkCtx *c = vk_ctx();
++        if (!c || hdr_on()) {
++            say("FSR 3.1 needs SDR Vulkan");
++            return;
++        }
++        if (!supported(c, VK_FORMAT_R32_SFLOAT,
++                       VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) ||
++            !supported(c, VK_FORMAT_R16G16_SFLOAT,
++                       VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) ||
++            !supported(c, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) ||
++            !supported(c, VK_FORMAT_R8G8B8A8_UNORM,
++                       VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT)) {
++            say("FSR 3.1 required image formats unavailable");
++            return;
++        }
++        char dir[2048], loader[2300], provider[2300];
++        if (!plat_exe_path(dir, sizeof dir))
++            return;
++        char *slash = plat_last_sep(dir);
++        if (!slash)
++            return;
++        *slash = 0;
++        snprintf(loader, sizeof loader, "%s/fsr3/amd_fidelityfx_loader_vk.dll", dir);
++        snprintf(provider, sizeof provider, "%s/fsr3/amd_fidelityfx_upscaler_vk.dll", dir);
++        if (!checksummed(loader, "38a56a01fb3565c0757d9f5c1e4e69de4b65e5f2e5769b323b200dc1f142bab9") ||
++            !checksummed(provider, "4a7e895af6e0b615d40a84d59eb8c2b1054ad91cdd0c739567940270d51bdab7")) {
++            say("optional signed FSR DLLs absent or checksum mismatch; stock image kept");
++            return;
++        }
++        wchar_t wide[2300];
++        if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, loader, -1, wide, 2300))
++            return;
++        for (wchar_t *p = wide; *p; p++)
++            if (*p == L'/')
++                *p = L'\\';
++        FsrApi api;
++        VkDeviceContext dc = {c->device, c->phys, vkGetDeviceProcAddr};
++        if (!fsr_bridge_load_windows(wide, &api, &T.dll) || !fsr_bridge_init(&T.bridge, api, dc) || !init_pipeline(c)) {
++            say("FSR 3.1 provider or motion pipeline unavailable; stock image kept");
++            return;
++        }
++        T.state = 1;
++        rt_log("temporal: FSR 3.1 experimental; serial recording, no frame-generation changes, provider checked");
++    }
++    if (T.state != 1)
++        return;
++    vk_usnap_host_wanted = 1;
++    uint64_t f = frame_now();
++    if (T.frame != f) {
++        T.frame = f;
++        for (int e = 0; e < 2; e++) {
++            T.eye[e].bad = 0;
++            T.eye[e].captures = 0;
++            T.first[e].valid = 0;
++        }
++        T.pending = (Pending){0};
++    }
++}
++static void jset(VkExec *ex, float x, float y) {
++    if (T.j[0] != x || T.j[1] != y) {
++        T.j[0] = x;
++        T.j[1] = y;
++        ex->dirty |= VK_EXEC_DIRTY_VIEWPORT;
++    }
++}
++void vk_temporal_viewport(VkViewport *v) {
++    if (T.state == 1) {
++        v->x += T.j[0];
++        v->y += T.j[1];
++    }
++}
++static float halton(uint64_t f, unsigned b) {
++    double s = 1.0, r = 0;
++    unsigned i = (unsigned)(f % 32) + 1;
++    while (i) {
++        s /= b;
++        r += (i % b) * s;
++        i /= b;
++    }
++    return (float)(r - .5);
++}
++static int rect_of(VkExec *ex, TemporalRect *r) {
++    if (!ex->has_vp)
++        return 0;
++    for (int i = 0; i < 4; i++) {
++        float v = ex->vp[0][i];
++        if (!isfinite(v) || v < 0 || v > 8192 || fabsf(v - roundf(v)) > .01f)
++            return 0;
++    }
++    *r = (TemporalRect){(uint32_t)roundf(ex->vp[0][0]), (uint32_t)roundf(ex->vp[0][1]), (uint32_t)roundf(ex->vp[0][2]),
++                        (uint32_t)roundf(ex->vp[0][3])};
++    return r->w && r->h;
++}
++static int depth_eye(VkExec *ex, TemporalRect *r) {
++    if (!ex->depth.image || !ex->depth.img || !ex->depth.tex || ex->depth.level || ex->depth.base_layer ||
++        ex->depth.layers != 1 || ex->depth.samples != 1 || ex->depth.is3d ||
++        !(ex->depth.aspect & VK_IMAGE_ASPECT_DEPTH_BIT) || !rect_of(ex, r) || r->y || r->w < 128 || r->h < 128 ||
++        r->w > ex->depth.width / 2 || r->h > ex->depth.height || r->x > ex->depth.width - r->w ||
++        (r->x != 0 && r->x != r->w))
++        return -1;
++    // First version targets the console's ordinary 16:9 horizontal split, excluding shadow maps and split animations.
++    if (abs((int)r->w * 9 - (int)r->h * 8) > 16)
++        return -1;
++    return r->x != 0;
++}
++static int read_camera(VkExec *ex, const GfxShader *vs, TemporalCamera *cam, float *zn, float *zf, float *fov,
++                       int *infinite) {
++    const GfxShaderRes *res;
++    int n = gfx_shader_resources(vs, GFX_RES_UBO, &res);
++    uint64_t align = vk_ctx()->props.limits.minUniformBufferOffsetAlignment;
++    if (!align)
++        align = 1;
++    for (int k = 0; k < n; k++) {
++        int s = res[k].slot - 3;
++        if (s < 0 || s >= 18)
++            continue;
++        const p_bind_buf *b = &ex->ubo[NVN_STAGE_VS][s];
++        if (!b->addr || b->size != 6048 || b->addr > UINT64_MAX - 6048)
++            continue;
++        const uint8_t *data = vk_usnap_peek(b->addr, 6048, align);
++        if (!data)
++            continue;
++        float proj[16];
++        memcpy(cam->matrix, data, 64);
++        memcpy(proj, data + 448, 64);
++        memcpy(cam->origin, data + 944, 12);
++        cam->projection_y = fabsf(proj[5]);
++        cam->frame = T.frame;
++        int ok = isfinite(cam->projection_y) && cam->projection_y > .1f && cam->projection_y < 20 &&
++                 isfinite(proj[10]) && isfinite(proj[14]) && fabsf(proj[11] - 1) < .01f && fabsf(proj[15]) < .01f &&
++                 proj[10] <= 0 && proj[14] > 0;
++        for (int i = 0; i < 16; i++)
++            if (!isfinite(cam->matrix[i]))
++                ok = 0;
++        for (int i = 0; i < 3; i++)
++            if (!isfinite(cam->origin[i]))
++                ok = 0;
++        if (!ok)
++            continue;
++        *zn = proj[14] / (1 - proj[10]);
++        *infinite = fabsf(proj[10]) < 1e-8f;
++        *zf = *infinite ? 1e10f : -proj[14] / proj[10];
++        *fov = 2 * atanf(1 / cam->projection_y);
++        if (!isfinite(*zn) || !isfinite(*zf) || *zn <= 0 || *zf <= *zn)
++            continue;
++        return 1;
++    }
++    return 0;
++}
++void vk_temporal_before_draw(VkExec *ex, const GfxShader *vs, const GfxShader *fs, int mesh) {
++    if (T.state != 1)
++        return;
++    T.seq++;
++    T.pending = (Pending){0};
++    if (mesh || !vs || !fs || hdr_on() || vk_dump_armed) {
++        jset(ex, 0, 0);
++        return;
++    }
++    TemporalRect r;
++    int e = ex->pipe.ds.dt ? depth_eye(ex, &r) : -1;
++    if (e >= 0 && !T.bridge.eye[e].disabled) {
++        Eye *x = &T.eye[e];
++        TemporalCamera c;
++        float zn, zf, fov;
++        int infinite;
++        if (read_camera(ex, vs, &c, &zn, &zf, &fov, &infinite)) {
++            if (x->cur.frame != T.frame) {
++                x->prev = x->cur;
++                x->cur = c;
++                x->valid = 1;
++                x->bad = 0;
++                x->viewport = r;
++                x->depth_image = ex->depth.image;
++                x->near_plane = zn;
++                x->far_plane = zf;
++                x->fov = fov;
++                x->infinite = infinite;
++                x->jitter[0] = halton(T.frame, 2);
++                x->jitter[1] = halton(T.frame, 3);
++            } else if (memcmp(x->cur.matrix, c.matrix, sizeof c.matrix) ||
++                       memcmp(x->cur.origin, c.origin, sizeof c.origin) || memcmp(&x->viewport, &r, sizeof r) ||
++                       x->depth_image != ex->depth.image)
++                x->bad = 1;
++        }
++        if (x->valid && !x->bad && x->cur.frame == T.frame && x->depth_image == ex->depth.image &&
++            !memcmp(&x->viewport, &r, sizeof r)) {
++            x->pass = ex->pass_serial;
++            jset(ex, x->jitter[0], x->jitter[1]);
++            return;
++        }
++    }
++    jset(ex, 0, 0);
++    if ((!ex->depth.image || !ex->pipe.ds.dt) && ex->pass_ncolor == 1 && ex->color[0].image)
++        T.pending.pass = vk_temporal_pass_id(ex->prog);
++}
++static void barrier(VkCommandBuffer cb, VkImage image, VkImageAspectFlags aspect, VkImageLayout old, VkImageLayout new,
++                    VkPipelineStageFlags2 dst, VkAccessFlags2 access) {
++    VkImageMemoryBarrier2 b = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
++                               .srcStageMask = old == VK_IMAGE_LAYOUT_UNDEFINED ? VK_PIPELINE_STAGE_2_NONE
++                                                                                : VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
++                               .srcAccessMask = old == VK_IMAGE_LAYOUT_UNDEFINED
++                                                    ? 0
++                                                    : VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
++                               .dstStageMask = dst,
++                               .dstAccessMask = access,
++                               .oldLayout = old,
++                               .newLayout = new,
++                               .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++                               .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++                               .image = image,
++                               .subresourceRange = {aspect, 0, 1, 0, 1}};
++    VkDependencyInfo di = {
++        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &b};
++    vkCmdPipelineBarrier2(cb, &di);
++}
++static void transition(VkCommandBuffer cb, Ti *i, VkImageLayout next, VkPipelineStageFlags2 stage,
++                       VkAccessFlags2 access) {
++    barrier(cb, i->image, VK_IMAGE_ASPECT_COLOR_BIT, i->layout, next, stage, access);
++    i->layout = next;
++}
++static void destroy_img(VkCtx *c, Ti *i) {
++    if (i->view)
++        vkDestroyImageView(c->device, i->view, NULL);
++    if (i->image)
++        vmaDestroyImage(c->vma, i->image, i->alloc);
++    memset(i, 0, sizeof *i);
++}
++static int ensure(Ti *i, uint32_t w, uint32_t h, VkFormat fmt, VkImageUsageFlags use) {
++    if (!w || !h || w > 4096 || h > 2160)
++        return 0;
++    if (i->image && i->w == w && i->h == h && i->fmt == fmt)
++        return 1;
++    if (i->fence > vk_sync_fence_done())
++        return 0;
++    VkCtx *c = vk_ctx();
++    destroy_img(c, i);
++    VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
++                            .imageType = VK_IMAGE_TYPE_2D,
++                            .format = fmt,
++                            .extent = {w, h, 1},
++                            .mipLevels = 1,
++                            .arrayLayers = 1,
++                            .samples = VK_SAMPLE_COUNT_1_BIT,
++                            .tiling = VK_IMAGE_TILING_OPTIMAL,
++                            .usage = use,
++                            .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
++                            .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
++    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
++    if (vmaCreateImage(c->vma, &ci, &ai, &i->image, &i->alloc, NULL) != VK_SUCCESS) {
++        memset(i, 0, sizeof *i);
++        return 0;
++    }
++    i->w = w;
++    i->h = h;
++    i->fmt = fmt;
++    i->layout = VK_IMAGE_LAYOUT_UNDEFINED;
++    if (use & (VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT)) {
++        VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
++                                    .image = i->image,
++                                    .viewType = VK_IMAGE_VIEW_TYPE_2D,
++                                    .format = fmt,
++                                    .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
++        if (vkCreateImageView(c->device, &vi, NULL, &i->view) != VK_SUCCESS) {
++            destroy_img(c, i);
++            return 0;
++        }
++    }
++    return 1;
++}
++static void free_view(void *arg) {
++    VkImageView v = (VkImageView)(uintptr_t)arg;
++    vkDestroyImageView(vk_ctx()->device, v, NULL);
++}
++void vk_temporal_depth_end(VkExec *ex) {
++    if (T.state != 1 || hdr_on() || vk_dump_armed || !ex->depth.image || !ex->depth.img || (ex->fbl_mask & 0x100))
++        return;
++    for (int e = 0; e < 2; e++) {
++        Eye *x = &T.eye[e];
++        if (T.bridge.eye[e].disabled || !x->valid || x->bad || x->cur.frame != T.frame || x->pass != ex->pass_serial ||
++            x->depth_image != ex->depth.image || x->captures >= 2)
++            continue;
++        if (T.bridge.eye[e].last_fence > vk_sync_fence_done())
++            continue;
++        if (!(ex->depth.img->usage & VK_IMAGE_USAGE_SAMPLED_BIT) ||
++            !supported(vk_ctx(), ex->depth.format, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT))
++            continue;
++        uint32_t w = x->viewport.w, h = x->viewport.h;
++        if (!ensure(&x->depth, w, h, VK_FORMAT_R32_SFLOAT, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT) ||
++            !ensure(&x->motion, w, h, VK_FORMAT_R16G16_SFLOAT, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT))
++            continue;
++        VkImageView v;
++        VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
++                                    .image = ex->depth.image,
++                                    .viewType = VK_IMAGE_VIEW_TYPE_2D,
++                                    .format = ex->depth.format,
++                                    .subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1}};
++        if (vkCreateImageView(vk_ctx()->device, &vi, NULL, &v) != VK_SUCCESS)
++            continue;
++        vk_completion_add(ex->fence, free_view, (void *)(uintptr_t)v);
++        VkCommandBuffer cb = ex->cb;
++        barrier(cb, ex->depth.image, ex->depth.img->aspect, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
++                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
++        transition(cb, &x->depth, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
++                   VK_ACCESS_2_SHADER_WRITE_BIT);
++        transition(cb, &x->motion, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
++                   VK_ACCESS_2_SHADER_WRITE_BIT);
++        VkDescriptorImageInfo ii[3] = {{.imageView = v, .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
++                                       {.imageView = x->depth.view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
++                                       {.imageView = x->motion.view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL}};
++        VkWriteDescriptorSet wr[3];
++        for (int i = 0; i < 3; i++)
++            wr[i] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
++                                           .dstBinding = (uint32_t)i,
++                                           .descriptorCount = 1,
++                                           .descriptorType =
++                                               i ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
++                                           .pImageInfo = &ii[i]};
++        struct {
++            float m[16];
++            int32_t origin[2], extent[2];
++            float jitter[2];
++        } push = {0};
++        temporal_reproject(&x->cur, &x->prev, push.m);
++        push.origin[0] = x->viewport.x;
++        push.origin[1] = x->viewport.y;
++        push.extent[0] = w;
++        push.extent[1] = h;
++        memcpy(push.jitter, x->jitter, 8);
++        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, T.compute);
++        rec_push(T.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, T.layout, 0, 3, wr);
++        vkCmdPushConstants(cb, T.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof push, &push);
++        vkCmdDispatch(cb, (w + 7) / 8, (h + 7) / 8, 1);
++        transition(cb, &x->depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
++                   VK_ACCESS_2_SHADER_READ_BIT);
++        transition(cb, &x->motion, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
++                   VK_ACCESS_2_SHADER_READ_BIT);
++        barrier(cb, ex->depth.image, ex->depth.img->aspect, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
++                VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
++        if (!x->captured_frame)
++            rt_log("temporal: camera snapshot eye %d %ux%u depth fmt %u FOV %.3f", e, w, h, (unsigned)ex->depth.format,
++                   (double)x->fov);
++        x->captures++;
++        x->captured_frame = T.frame;
++        x->depth_fence = x->depth.fence = x->motion.fence = ex->fence;
++        ex->recorded++;
++        vk_exec_draw_forget();
++        ex->dirty |= VK_EXEC_DIRTY_ALL;
++    }
++}
++void vk_temporal_capture_binding(VkExec *ex, const GfxShader *fs) {
++    if (T.state != 1 || !T.pending.pass || !fs)
++        return;
++    const GfxShaderRes *r;
++    int n = gfx_shader_resources(fs, GFX_RES_TEX, &r);
++    if (n != 1 || r[0].count != 1 || r[0].separate || r[0].type != 3)
++        return;
++    uint64_t h = image_res_handle(ex, NVN_STAGE_FS, r, 0, 0);
++    if (!h)
++        return;
++    int slot = (int)(h & 0xfffff);
++    vk_texture_lock();
++    view_t v;
++    int hv = 0;
++    uint64_t token = vk_texture_slot_token(slot);
++    const VkTexImage *im = vk_texture_checked(slot, vk_texture_epoch()) ? vk_texture_by_id_locked(slot, &v, &hv) : NULL;
++    const uint8_t *sw = im ? ((hv && v.set_swizzle) ? v.swz : im->swz) : NULL;
++    if (im && token && !im->alpha_one && !im->chan[0] &&
++        sw[0] == NVN_TEXTURE_SWIZZLE_R && sw[1] == NVN_TEXTURE_SWIZZLE_G &&
++        sw[2] == NVN_TEXTURE_SWIZZLE_B && sw[3] == NVN_TEXTURE_SWIZZLE_A && im->type == VK_IMAGE_TYPE_2D && im->samples == 1 && im->layers == 1 && !im->drop &&
++        (im->aspect == VK_IMAGE_ASPECT_COLOR_BIT) &&
++        (!hv || (!v.base_level && !v.min_layer &&
++                 (!v.set_swizzle || (v.swz[0] == NVN_TEXTURE_SWIZZLE_R && v.swz[1] == NVN_TEXTURE_SWIZZLE_G &&
++                                     v.swz[2] == NVN_TEXTURE_SWIZZLE_B && v.swz[3] == NVN_TEXTURE_SWIZZLE_A)) &&
++                 (!v.set_layers || v.nlayers == 1)))) {
++        T.pending.source = *im;
++        T.pending.slot = slot;
++        T.pending.token = token;
++        T.pending.good = 1;
++    }
++    vk_texture_unlock();
++}
++static void image_copy(VkCommandBuffer cb, VkImage s, VkImage d, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
++    VkImageCopy c = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
++                     .srcOffset = {(int32_t)x, (int32_t)y, 0},
++                     .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
++                     .extent = {w, h, 1}};
++    vkCmdCopyImage(cb, s, VK_IMAGE_LAYOUT_GENERAL, d, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
++}
++static int target_ok(const VkExecTarget *t) {
++    return t->image && t->img && t->tex && t->samples == 1 && t->layers == 1 && !t->level && !t->base_layer &&
++           !t->is3d && !t->blocks && t->aspect == VK_IMAGE_ASPECT_COLOR_BIT;
++}
++static void first_pass(VkExec *ex) {
++    VkTexImage s = T.pending.source;
++    VkExecTarget dst = ex->color[0];
++    if (!target_ok(&dst) || s.image == dst.image || s.format != VK_FORMAT_R16G16B16A16_SFLOAT ||
++        !(s.usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) || s.width < 256 || s.height < 128 || s.width > 4096 ||
++        s.height > 2160 || ex->fbl_mask)
++        return;
++    First *p = NULL;
++    for (int k = 0; k < 2; k++)
++        if (T.first[k].valid && T.first[k].intermediate == dst.image) {
++            say("ambiguous enlargement intermediate, stock kept");
++            T.first[k].valid = 0;
++            return;
++        }
++    for (int k = 0; k < 2; k++)
++        if (!T.first[k].valid) {
++            p = &T.first[k];
++            break;
++        }
++    if (!p || !ensure(&p->atlas, s.width, s.height, s.format,
++                      VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
++        return;
++    uint64_t dst_addr = dst.img->addr;
++    int reopen = 0;
++    VkCommandBuffer cb = vk_exec_inline_begin(&reopen);
++    if (!cb)
++        return;
++    barrier(cb, s.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
++            VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
++    transition(cb, &p->atlas, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
++               VK_ACCESS_2_TRANSFER_WRITE_BIT);
++    image_copy(cb, s.image, p->atlas.image, 0, 0, s.width, s.height);
++    transition(cb, &p->atlas, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
++    p->atlas.fence = ex->fence;
++    p->intermediate = dst.image;
++    p->addr = dst_addr;
++    p->iw = dst.width;
++    p->ih = dst.height;
++    p->ifmt = dst.format;
++    p->frame = T.frame;
++    p->seq = T.seq;
++    p->valid = 1;
++    vk_exec_inline_end(reopen);
++}
++static void second_pass(VkExec *ex) {
++    VkTexImage input = T.pending.source;
++    VkExecTarget dst = ex->color[0];
++    First *p = NULL;
++    for (int k = 0; k < 2; k++) {
++        First *r = &T.first[k];
++        if (r->valid && r->frame == T.frame && r->seq < T.seq && r->intermediate == input.image &&
++            r->addr == input.addr && r->iw == input.width && r->ih == input.height && r->ifmt == input.format) {
++            if (p) {
++                p->valid = r->valid = 0;
++                return;
++            }
++            p = r;
++        }
++    }
++    if (!p) {
++        say("no matching first enlargement; stock kept");
++        return;
++    }
++    p->valid = 0;
++    TemporalRect view, crop;
++    if (!target_ok(&dst) || ex->fbl_mask ||
++        (dst.format != VK_FORMAT_R8G8B8A8_UNORM && dst.format != VK_FORMAT_B8G8R8A8_UNORM) ||
++        dst.img->format != dst.format || !(dst.img->usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
++        !supported(vk_ctx(), dst.format, VK_FORMAT_FEATURE_BLIT_DST_BIT) || !rect_of(ex, &view) || view.y ||
++        view.h != dst.height || view.w * 2 != dst.width || (view.x && view.x != view.w) ||
++        !temporal_source_rect(dst.width, dst.height, view, p->atlas.w, p->atlas.h, &crop)) {
++        say("unsupported output view or format; stock kept");
++        return;
++    }
++    VkRect2D sc = vk_exec_scissor(ex);
++    if (sc.offset.x > (int32_t)view.x || sc.offset.y > (int32_t)view.y ||
++        (int64_t)sc.offset.x + sc.extent.width < (int64_t)view.x + view.w ||
++        (int64_t)sc.offset.y + sc.extent.height < (int64_t)view.y + view.h) {
++        say("partial scissor; stock kept");
++        return;
++    }
++    int e = view.x != 0;
++    Eye *x = &T.eye[e];
++    if (T.bridge.eye[e].disabled || x->bad || x->captured_frame != T.frame || x->cur.frame != T.frame || x->viewport.w != crop.w ||
++        x->viewport.h != crop.h || crop.w < 128 || crop.h < 128 || T.bridge.eye[e].last_fence > vk_sync_fence_done()) {
++        say("no current matching depth/camera or previous FSR fence pending; stock kept");
++        return;
++    }
++    if (!ensure(&x->color, crop.w, crop.h, VK_FORMAT_R16G16B16A16_SFLOAT,
++                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
++        !ensure(&x->out, view.w, view.h, VK_FORMAT_R8G8B8A8_UNORM,
++                VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
++        return;
++    int reopen = 0;
++    VkCommandBuffer cb = vk_exec_inline_begin(&reopen);
++    if (!cb)
++        return;
++    transition(cb, &x->color, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
++               VK_ACCESS_2_TRANSFER_WRITE_BIT);
++    image_copy(cb, p->atlas.image, x->color.image, crop.x, crop.y, crop.w, crop.h);
++    transition(cb, &x->color, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
++               VK_ACCESS_2_SHADER_READ_BIT);
++    transition(cb, &x->out, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
++               VK_ACCESS_2_SHADER_WRITE_BIT);
++    uint64_t now = plat_now_ns();
++    float dt = x->last_render_ns ? (float)((now - x->last_render_ns) / 1e6) : 33.333f;
++    bool reset = dt <= 0 || dt > 200;
++    if (reset)
++        dt = 33.333f;
++    float m[16];
++    if (!temporal_reproject(&x->cur, &x->prev, m))
++        reset = true;
++#define INPUT(i) (FsrImage){(i).w, (i).h, (i).image, (i).fmt, (i).layout}
++    FsrInputs in = {.cb = cb,
++                    .color = INPUT(x->color),
++                    .depth = INPUT(x->depth),
++                    .motion = INPUT(x->motion),
++                    .output = INPUT(x->out),
++                    .frame = T.frame,
++                    .fence = ex->fence,
++                    .completed = vk_sync_fence_done(),
++                    .jitter = {x->jitter[0], x->jitter[1]},
++                    .dt_ms = dt,
++                    .near_plane = x->near_plane,
++                    .far_plane = x->far_plane,
++                    .fov_y = x->fov,
++                    .unit_meters = .01f,
++                    .reset = reset,
++                    .infinite_depth = x->infinite != 0};
++#undef INPUT
++    rec_drain(); /* Vendor calls vkCmd* directly; all queued wrapper commands must be recorded first. */
++    int result = fsr_bridge_record(&T.bridge, (unsigned)e, &in);
++    x->color.fence = x->out.fence = x->depth.fence = x->motion.fence = p->atlas.fence = ex->fence;
++    if (result == FSR_RECORDED) {
++        transition(cb, &x->out, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
++                   VK_ACCESS_2_TRANSFER_READ_BIT);
++        barrier(cb, dst.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
++                VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
++        VkImageBlit bl = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
++                          .srcOffsets = {{0, 0, 0}, {(int32_t)view.w, (int32_t)view.h, 1}},
++                          .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
++                          .dstOffsets = {{(int32_t)view.x, (int32_t)view.y, 0},
++                                         {(int32_t)(view.x + view.w), (int32_t)(view.y + view.h), 1}}};
++        vkCmdBlitImage(cb, x->out.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst.image, VK_IMAGE_LAYOUT_GENERAL, 1,
++                       &bl, VK_FILTER_NEAREST);
++        barrier(cb, dst.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
++                VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
++        vk_texture_gpu_written(dst.tex);
++        x->last_render_ns = now;
++        if (++T.success[e] <= 4 || !(T.success[e] % 300))
++            rt_log("temporal: FSR3.1 view %d %ux%u -> %ux%u, frame %llu, count %llu, reset %d", e, crop.w, crop.h,
++                   view.w, view.h, (unsigned long long)T.frame, (unsigned long long)T.success[e], reset);
++    } else
++        say("FSR provider did not produce output; original view kept");
++    vk_exec_draw_forget();
++    ex->dirty |= VK_EXEC_DIRTY_ALL;
++    vk_exec_inline_end(reopen);
++}
++void vk_temporal_after_draw(VkExec *ex) {
++    if (T.state != 1 || !T.pending.good)
++        return;
++    if (T.pending.token != vk_texture_slot_token(T.pending.slot))
++        return;
++    if (T.pending.pass == 1)
++        first_pass(ex);
++    else if (T.pending.pass == 2)
++        second_pass(ex);
++    T.pending = (Pending){0};
++}
++void vk_temporal_release(VkCtx *c) {
++    if (!c || !c->device)
++        return;
++    if (T.dll && fsr_bridge_destroy(&T.bridge, UINT64_MAX))
++        FreeLibrary(T.dll);
++    for (int i = 0; i < 2; i++) {
++        destroy_img(c, &T.eye[i].depth);
++        destroy_img(c, &T.eye[i].motion);
++        destroy_img(c, &T.eye[i].color);
++        destroy_img(c, &T.eye[i].out);
++        destroy_img(c, &T.first[i].atlas);
++    }
++    if (T.compute)
++        vkDestroyPipeline(c->device, T.compute, NULL);
++    if (T.layout)
++        vkDestroyPipelineLayout(c->device, T.layout, NULL);
++    if (T.dsl)
++        vkDestroyDescriptorSetLayout(c->device, T.dsl, NULL);
++    memset(&T, 0, sizeof T);
++}
+diff --git a/runtime/shaders/README.md b/runtime/shaders/README.md
+index 77b847c..65c2e1d 100644
+--- a/runtime/shaders/README.md
++++ b/runtime/shaders/README.md
+@@ -11,3 +11,5 @@ texel instead of 4), a BC1 encoder (`bc1_encode.comp`: half a byte per texel, fo
+ totk-pc-recomp, MIT), and `probe_texel_read.comp` (`--probe-vkexec`'s texel copy part: reads a uniform texel buffer
+ through the replay's binding path). Compiled into `gfx/vk/*_spv.h`; a
+ new or changed one is regenerated with `uv run tools/shaders/embed_spv.py runtime/shaders/<name>.comp`.
++
++`temporal_motion.comp`: experimental depth extraction and camera-motion reprojection for each split-screen view.
+diff --git a/runtime/shaders/temporal_motion.comp b/runtime/shaders/temporal_motion.comp
+new file mode 100644
+index 0000000..44cd6f1
+--- /dev/null
++++ b/runtime/shaders/temporal_motion.comp
+@@ -0,0 +1,34 @@
++#version 450
++#extension GL_EXT_samplerless_texture_functions : require
++// Independent camera-only reprojection for one eye. Input is a reversed-Z depth atlas.
++// Output motion is current unjittered pixel -> preceding unjittered pixel, in render pixels.
++layout(local_size_x=8,local_size_y=8) in;
++layout(set=0,binding=0) uniform texture2D atlas;
++layout(set=0,binding=1,r32f) uniform writeonly image2D depth_view;
++layout(set=0,binding=2,rg16f) uniform writeonly image2D motion_view;
++layout(push_constant) uniform Params {
++    mat4 reprojection;
++    ivec2 origin;
++    ivec2 size;
++    vec2 jitter;
++} u;
++bool finite2(vec2 v){return !any(isnan(v))&&!any(isinf(v));}
++void main(){
++    ivec2 q=ivec2(gl_GlobalInvocationID.xy);
++    if(any(greaterThanEqual(q,u.size)))return;
++    float z=texelFetch(atlas,u.origin+q,0).r;
++    bool valid=z>0.0&&z<=1.0;
++    vec2 delta=vec2(0);
++    if(valid){
++        vec2 sample_center=vec2(q)+vec2(0.5)-u.jitter;
++        vec2 normalized=sample_center/vec2(u.size);
++        vec4 old=u.reprojection*vec4(normalized.x*2.0-1.0,1.0-normalized.y*2.0,z,1.0);
++        if(old.w>1e-6&&!isnan(old.w)&&!isinf(old.w)){
++            vec2 projected=vec2(old.x/old.w*0.5+0.5,0.5-old.y/old.w*0.5)*vec2(u.size);
++            vec2 d=projected-sample_center;
++            if(finite2(d)&&all(lessThanEqual(abs(d),vec2(32768.0))))delta=d;
++        }
++    }
++    imageStore(depth_view,q,vec4(valid?z:0.0));
++    imageStore(motion_view,q,vec4(delta,0,0));
++}
+```
+
+</details>
