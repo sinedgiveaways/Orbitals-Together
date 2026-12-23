@@ -62,6 +62,7 @@ typedef int HostSock;
 #include "ov.h"
 #include "ov_landisco.h"
 #include "ov_lansession.h"
+#include "ov_internet_frame.h"
 #include "platform/platform.h"
 
 // Linux errno values the game reads (its numbering on every host)
@@ -103,6 +104,7 @@ static int ev_guest(int h) { return h & 0x3f; }
 typedef struct {
     int used, nonblock, eventfd;
     HostSock s;
+    uint16_t internet_local, internet_peer; // network order, only in explicit Internet sessions
 } Slot;
 // The table is read and written under one lock: a Poll on one thread while another opens or closes a slot sees either
 // the old socket or the new one, whole. Calls use a copy of the slot, so no call holds the lock while it waits.
@@ -210,6 +212,130 @@ static void addr_out(const struct sockaddr_in *h, uint8_t *b, uint32_t *len) {
     memcpy(g + 4, &h->sin_addr, 4);
     memcpy(b, g, *len < 16 ? *len : 16);
     *len = 16;
+}
+
+// Internet sessions use actual UDP loopback sockets for readiness. Only the paired game's sidecar
+// can receive frames; no guest address is ever sent to the host network in this mode.
+static int internet_endpoint(struct sockaddr_in *bridge, uint8_t token[16]) {
+    uint16_t port;
+    if (!ov_lansession_bridge(&port, token)) return 0;
+    memset(bridge, 0, sizeof *bridge);
+    bridge->sin_family = AF_INET;
+    bridge->sin_addr.s_addr = htonl(0x7f000001u);
+    bridge->sin_port = htons(port);
+    return 1;
+}
+static int internet_control(HostSock s, uint8_t op, uint16_t port) {
+    struct sockaddr_in bridge;
+    uint8_t token[16], b[OI_HEADER];
+    if (!internet_endpoint(&bridge, token)) return -1;
+    oi_header(b, token, op, port, 0);
+    int n = sendto(s, (const char *)b, sizeof b, 0, (struct sockaddr *)&bridge, sizeof bridge);
+    return n == (int)sizeof b ? 0 : -1;
+}
+static int internet_bind(int fd, uint16_t port) {
+    int r = -1;
+    plat_mutex_lock(&slots_lock);
+    if (fd < 0 || fd >= NSOCK || !slots[fd].used) {
+        fail(G_EBADF);
+        goto done;
+    }
+    Slot *sl = &slots[fd];
+    if (sl->internet_local) {
+        fail(G_EINVAL);
+        goto done;
+    }
+    if (port)
+        for (int i = 0; i < NSOCK; i++)
+            if (slots[i].used && slots[i].internet_local == port) {
+                fail(G_EADDRINUSE);
+                goto done;
+            }
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_addr = {.s_addr = htonl(0x7f000001u)}};
+    if (bind(sl->s, (struct sockaddr *)&a, sizeof a) < 0) {
+        fail(host_errno());
+        goto done;
+    }
+    if (!port) {
+        socklen_t n = sizeof a;
+        if (getsockname(sl->s, (struct sockaddr *)&a, &n) < 0) {
+            fail(host_errno());
+            goto done;
+        }
+        port = a.sin_port;
+        for (int i = 0; i < NSOCK; i++)
+            if (slots[i].used && slots[i].internet_local == port) {
+                fail(G_EADDRINUSE);
+                goto done;
+            }
+    }
+    sl->internet_local = port;
+    if (internet_control(sl->s, OI_REGISTER, port) < 0) {
+        fail(host_errno());
+        goto done;
+    }
+    r = 0;
+done:
+    plat_mutex_unlock(&slots_lock);
+    return r;
+}
+static int internet_bound(int fd, Slot *sl) {
+    if (sl->internet_local) return 0;
+    if (internet_bind(fd, 0) < 0) return -1;
+    return slot_get(fd, sl);
+}
+static int internet_send_frame(Slot *sl, uint16_t dst, const void *data, size_t n) {
+    struct sockaddr_in bridge;
+    uint8_t token[16], frame[65507];
+    if (!dst || !internet_endpoint(&bridge, token)) {
+        fail(G_ENOTCONN);
+        return -1;
+    }
+    if (n > OI_MAX_PAYLOAD) {
+        fail(G_EMSGSIZE);
+        return -1;
+    }
+    oi_header(frame, token, OI_DATA, sl->internet_local, dst);
+    if (n) memcpy(frame + OI_HEADER, data, n);
+    int sent = sendto(sl->s, (const char *)frame, (int)(n + OI_HEADER), 0, (struct sockaddr *)&bridge, sizeof bridge);
+    if (sent != (int)(n + OI_HEADER)) {
+        fail(sent < 0 ? host_errno() : G_EIO);
+        return -1;
+    }
+    return (int)n;
+}
+static int internet_recv_frame(Slot *sl, void *data, size_t cap, int flags, struct sockaddr_in *peer) {
+    struct sockaddr_in bridge, from;
+    socklen_t len = sizeof from;
+    uint8_t token[16], frame[65507];
+    uint16_t src, dst;
+    if (!internet_endpoint(&bridge, token)) {
+        fail(G_ENOTCONN);
+        return -1;
+    }
+    int n = recvfrom(sl->s, (char *)frame, sizeof frame, flags, (struct sockaddr *)&from, &len);
+    if (n < 0) {
+        fail(host_errno());
+        return -1;
+    }
+    if (from.sin_family != AF_INET || from.sin_addr.s_addr != bridge.sin_addr.s_addr ||
+        from.sin_port != bridge.sin_port || !oi_decode(frame, (size_t)n, token, OI_DATA, &src, &dst) ||
+        dst != sl->internet_local || (sl->internet_peer && src != sl->internet_peer)) {
+        if (flags & MSG_PEEK) recvfrom(sl->s, (char *)frame, sizeof frame, 0, NULL, NULL);
+        fail(G_EAGAIN);
+        return -1;
+    }
+    size_t bytes = (size_t)n - OI_HEADER;
+    if (bytes > cap) {
+        fail(G_EMSGSIZE);
+        return -1;
+    }
+    if (bytes) memcpy(data, frame + OI_HEADER, bytes);
+    memset(peer, 0, sizeof *peer);
+    peer->sin_family = AF_INET;
+    peer->sin_port = src;
+    memcpy(&peer->sin_addr, ov_lansession_peer(), 4);
+    return (int)bytes;
 }
 
 // LAN only: Bind and SendTo take only addresses that never leave a local network, so LAN play cannot reach any server
@@ -322,15 +448,18 @@ static void ov_socket(Cpu *c) {
 static void ov_close(Cpu *c) {
     int fd = (int)arg_x(c, 0), open = 0;
     HostSock s = HOST_BAD;
+    uint16_t internet_local = 0;
     LAN_OR_DOWN(c);
     plat_mutex_lock(&slots_lock);   // freed before the host socket closes: no new call can take it meanwhile
-    if (fd >= 0 && fd < NSOCK && slots[fd].used) s = slots[fd].s, slots[fd].used = 0, open = 1;
+    if (fd >= 0 && fd < NSOCK && slots[fd].used)
+        s = slots[fd].s, internet_local = slots[fd].internet_local, slots[fd].used = 0, open = 1;
     plat_mutex_unlock(&slots_lock);
     if (!open) {
         fail(G_EBADF);
         ret_x(c, (uint64_t)-1);
         return;
     }
+    if (internet_local) internet_control(s, OI_CLOSE, internet_local);
     host_close(s);
     ret_x(c, 0);
 }
@@ -355,8 +484,9 @@ static void ov_bind(Cpu *c) {
         if (local && !a.sin_addr.s_addr) memcpy(&a.sin_addr, local, 4);
         if (local && memcmp(&a.sin_addr, local, 4)) fail(G_EADDRNOTAVAIL);
         else {
-            r = bind(sl.s, (struct sockaddr *)&a, sizeof a);
-            if (r < 0) fail(host_errno());
+            r = ov_lansession_internet() ? internet_bind((int)arg_x(c, 0), a.sin_port)
+                                         : bind(sl.s, (struct sockaddr *)&a, sizeof a);
+            if (r < 0 && !ov_lansession_internet()) fail(host_errno());
         }
         lan_trace("bind", (int)arg_x(c, 0), &a, r);
     }
@@ -370,7 +500,21 @@ static void ov_connect(Cpu *c) {
     LAN_OR_DOWN(c);
     if (!slot_get((int)arg_x(c, 0), &sl) && !addr_in(arg_p(c, 1), (uint32_t)arg_x(c, 2), &a) &&
         !lan_check(&a, "Connect")) {
-        if (!ov_lansession_accept((const uint8_t *)&a.sin_addr)) fail(G_ENETUNREACH);
+        if (ov_lansession_internet()) {
+            int fd = (int)arg_x(c, 0);
+            if (!a.sin_port || memcmp(&a.sin_addr, ov_lansession_peer(), 4))
+                fail(G_ENETUNREACH);
+            else if (!internet_bound(fd, &sl)) {
+                plat_mutex_lock(&slots_lock);
+                if (slots[fd].used && slots[fd].s == sl.s) {
+                    slots[fd].internet_peer = a.sin_port;
+                    r = 0;
+                } else
+                    fail(G_EBADF);
+                plat_mutex_unlock(&slots_lock);
+            }
+        } else if (!ov_lansession_accept((const uint8_t *)&a.sin_addr))
+            fail(G_ENETUNREACH);
         else {
             r = connect(sl.s, (struct sockaddr *)&a, sizeof a);
             if (r < 0) fail(host_errno());
@@ -387,6 +531,20 @@ static void ov_sockname(Cpu *c, int peer) {
     int r = -1;
     LAN_OR_DOWN(c);
     if (!slot_get((int)arg_x(c, 0), &sl)) {
+        if (ov_lansession_internet()) {
+            memset(&a, 0, sizeof a);
+            a.sin_family = AF_INET;
+            a.sin_port = peer ? sl.internet_peer : sl.internet_local;
+            if (peer && !a.sin_port)
+                fail(G_ENOTCONN);
+            else {
+                memcpy(&a.sin_addr, peer ? ov_lansession_peer() : ov_lansession_local(), 4);
+                r = 0;
+            }
+            if (!r) addr_out(&a, arg_p(c, 1), arg_p(c, 2));
+            ret_x(c, (uint64_t)(int64_t)r);
+            return;
+        }
         if (peer) r = getpeername(sl.s, (struct sockaddr *)&a, &len);
         else r = getsockname(sl.s, (struct sockaddr *)&a, &len);
         if (r < 0) fail(host_errno());
@@ -416,7 +574,8 @@ static void ov_ioctl(Cpu *c) {
             r = ioctl(sl.s, FIONREAD, &count);
 #endif
             if (r < 0) fail(host_errno());
-            else *value = (uint32_t)count;
+            else
+                *value = ov_lansession_internet() && count >= OI_HEADER ? (uint32_t)count - OI_HEADER : (uint32_t)count;
         }
     } else fail(G_EINVAL);
     ret_x(c, (uint64_t)(int64_t)r);
@@ -541,6 +700,20 @@ static void socket_receive(Cpu *c, int with_address) {
     socklen_t alen = sizeof a;
     mem_commit_range(arg_x(c, 1), arg_x(c, 2));
     memset(&a, 0, sizeof a);
+    if (ov_lansession_internet()) {
+        int flags = hf;
+#ifndef _WIN32
+        flags |= MSG_DONTWAIT;
+#endif
+        int n = internet_recv_frame(&sl, arg_p(c, 1), (size_t)arg_x(c, 2), flags, &a);
+        if (n >= 0) {
+            static volatile int32_t internet_received;
+            if (plat_inc32(&internet_received) <= 4) lan_trace("internet received from", (int)arg_x(c, 0), &a, n);
+            if (with_address) addr_out(&a, arg_p(c, 4), arg_p(c, 5));
+        }
+        ret_x(c, (uint64_t)(int64_t)n);
+        return;
+    }
 #ifdef _WIN32
     int n = recvfrom(sl.s, arg_p(c, 1), (int)arg_x(c, 2), hf, (struct sockaddr *)&a, &alen);
 #else
@@ -589,6 +762,26 @@ static void socket_send(Cpu *c, int with_address) {
             return;
         }
         to = &a;
+    }
+    if (ov_lansession_internet()) {
+        int fd = (int)arg_x(c, 0), n = -1;
+        if (to && memcmp(&to->sin_addr, ov_lansession_peer(), 4))
+            fail(G_ENETUNREACH);
+        else if (arg_x(c, 2) > OI_MAX_PAYLOAD)
+            fail(G_EMSGSIZE);
+        else if (!internet_bound(fd, &sl)) {
+            mem_commit_range(arg_x(c, 1), arg_x(c, 2));
+            uint16_t port = to ? to->sin_port : sl.internet_peer;
+            n = internet_send_frame(&sl, port, arg_p(c, 1), (size_t)arg_x(c, 2));
+            static volatile int32_t internet_sent;
+            if (plat_inc32(&internet_sent) <= 4) {
+                struct sockaddr_in target = {.sin_family = AF_INET, .sin_port = port};
+                memcpy(&target.sin_addr, ov_lansession_peer(), 4);
+                lan_trace("internet sent to", fd, &target, n);
+            }
+        }
+        ret_x(c, (uint64_t)(int64_t)n);
+        return;
     }
     // ponytail: a datagram send does not wait on a LAN, so MSG_DONTWAIT changes nothing here
     mem_commit_range(arg_x(c, 1), arg_x(c, 2));

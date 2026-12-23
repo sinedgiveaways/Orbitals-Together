@@ -13,6 +13,8 @@ Layout of build/dist/<target>/ (after build.py --dist):
     setup/src/                      recomp/, sm86/, tools/{build,prepare,romfs,save,shaders}, runtime/{cpu,core/boot/gamelib.h}
     setup/lib/liborbitals-together.dll.a          (Windows) the runtime's import library the game code library links against
     setup/lib/crt/                  (Windows) zig's C runtime for the target, prebuilt, and link.json: windows_crt()
+    internet/                       (Windows) the experimental Internet LAN helper: game-peer.cjs, Node's node.exe and
+                                    the node-datachannel packages it loads (internet_helper())
 The desktop shortcut is the start screen's (a .desktop on Linux, a .lnk on Windows: platform.h).
 
 Usage: uv run tools/build/dist.py [--target linux|linux-aarch64|windows] [--check]
@@ -241,6 +243,51 @@ def copy_sources(src_root: Path) -> None:
             shutil.copy2(s, d)
 
 
+# The experimental Internet LAN helper (internet/README.md): Node.js runs internet/game-peer.cjs, which loads
+# node-datachannel (libdatachannel, WebRTC). Official builds, each pinned by sha256; the npm tarballs' sha256 were taken
+# after checking npm's own sha512 integrity of the same files (23/12/2026). Licences: Node.js MIT (runtime/LICENSE),
+# node-datachannel and its Windows addon MPL-2.0, detect-libc Apache-2.0 (each package's own LICENSE file).
+INTERNET_NODE = ("https://nodejs.org/dist/v24.24.0/win-x64/node.exe",
+                 "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e")  # nodejs.org SHASUMS256.txt
+INTERNET_NODE_LICENSE = ("https://raw.githubusercontent.com/nodejs/node/v24.24.0/LICENSE",
+                         "0d3371e921ea91519c5fb046f169eb2fb3ac3a9cee53d06a7e87604425dc491b")
+INTERNET_PACKAGES = {
+    "node-datachannel": ("https://registry.npmjs.org/node-datachannel/-/node-datachannel-0.33.7.tgz",
+                         "99210be8bda8d778d4f7f2663bed79ae15fbbe91fe162072e2d6d0cb7f51e545"),
+    "@node-datachannel/win32-x64-msvc": (
+        "https://registry.npmjs.org/@node-datachannel/win32-x64-msvc/-/win32-x64-msvc-0.33.7.tgz",
+        "cd2fcd39789c914c661aa4b160ed26b2ea47ffd50b8a05ae46dd484f7cc465e9"),
+    "detect-libc": ("https://registry.npmjs.org/detect-libc/-/detect-libc-2.1.2.tgz",
+                    "270dec0fc06cff86481da8af2dd8f18dee6b602790b14ef0e1c2c18d7da39427"),
+}
+
+
+def internet_helper(out: Path) -> None:
+    """out/internet: the helper script, node.exe and its licence, and each npm package unpacked from its package/."""
+    dst = out / "internet"
+    shutil.rmtree(dst, ignore_errors=True)
+    (dst / "runtime").mkdir(parents=True)
+    shutil.copy2(ROOT / "internet/game-peer.cjs", dst / "game-peer.cjs")
+    shutil.copy2(ROOT / "internet/README.md", dst / "README.md")
+    shutil.copy2(fetch(*INTERNET_NODE, name="node-v24.24.0-win-x64.exe"), dst / "runtime/node.exe")
+    shutil.copy2(fetch(*INTERNET_NODE_LICENSE, name="node-v24.24.0-LICENSE"), dst / "runtime/LICENSE")
+    for pkg, (url, want) in INTERNET_PACKAGES.items():
+        tgz = fetch(url, want)
+        target = dst / "node_modules" / pkg
+        target.mkdir(parents=True)
+        with tarfile.open(tgz) as t:
+            for m in t.getmembers():
+                if not (m.isfile() or m.isdir()) or not m.name.startswith("package/") or ".." in Path(m.name).parts:
+                    continue
+                rel = Path(m.name).relative_to("package")
+                if m.isdir():
+                    (target / rel).mkdir(parents=True, exist_ok=True)
+                    continue
+                (target / rel).parent.mkdir(parents=True, exist_ok=True)
+                with t.extractfile(m) as f, (target / rel).open("wb") as o:
+                    shutil.copyfileobj(f, o)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--target", choices=tuple(PINS), default="linux")
@@ -286,6 +333,7 @@ def main() -> None:
         windows_crt(setup / "lib/crt")
         for dll in WIN_DLLS:
             shutil.copy2(ROOT / "build/win/deps/bin" / dll, out / dll)
+        internet_helper(out)
     copy_sources(setup / "src")
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file() and not p.is_symlink())
     print(f"{out}: {size / 2**20:.0f} MiB")

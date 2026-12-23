@@ -18,6 +18,9 @@ int ov_lansession_candidate(const char *request, char local[16]);
 int ov_lansession_start(void);   // after opening the game log; false if an explicit session cannot start
 const uint8_t *ov_lansession_local(void);   // NULL outside a LAN session
 const uint8_t *ov_lansession_mask(void);
+int ov_lansession_internet(void);
+const uint8_t *ov_lansession_peer(void);
+int ov_lansession_bridge(uint16_t *port, uint8_t token[16]);
 int ov_lansession_hosting(void);   // 1 in a LAN session this PC hosts
 int ov_lansession_accept(const uint8_t address[4]);
 int ov_lan_private(uint32_t address);   // network address as a host-order number

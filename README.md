@@ -109,6 +109,13 @@ Each player plays on their own PC, with their own screen and controller. Both PC
 If Windows asks whether Orbitals Together may use the network, allow it on private networks. The game uses UDP port
 7777. Steam Remote Play Together and online play in a browser are not offered during a LAN session.
 
+**Over the internet (experimental):** the same LAN co-op between two PCs on different networks, each running its own
+game, with no VPN or Steam. On the LAN co-op page, one player chooses **Internet: Host** and the other **Internet:
+Join**. A window opens on each PC: send the invitation it shows to your friend and paste their response (privately,
+for example by direct message), and the game starts on both. Windows may ask to let `node.exe` (the helper in the
+`internet` folder) use the network: allow it. The connection is direct: it worked from a home connection to a 4G
+phone (owner, 23/12/2026), but it can fail when both players are behind restrictive routers or mobile networks.
+
 ## 5. Local play with a remote friend: Steam Remote Play Together
 
 Steam streams the game's picture and sound to your friend, and their controller (or keyboard) becomes player 2.
@@ -317,3 +324,4 @@ are also on [sinedgiveaways/pmocer-latibro](https://github.com/sinedgiveaways/pm
 
 Orbitals belongs to its rights holders. This project is not affiliated with or endorsed by them, nor by Nintendo,
 Valve or NVIDIA. No game data is distributed: you must own the game.
+

@@ -165,6 +165,8 @@ def windows(dist: Path, version: str) -> Path:
     # Remote Play Together: Steam's steam_api64.dll goes in when tools/build/steamlib.py put it beside the exe (the
     # workflows do; a local build without it packs the same zip as before), as the earlier project's release did
     files.append(dist / "steam_api64.dll")
+    # the experimental Internet LAN helper (dist.py internet_helper): Node, node-datachannel, their licences inside
+    files += sorted((dist / "internet").rglob("*"))
     check_no_game(dist / "setup")
     top = Path("orbitals-together")
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
