@@ -582,18 +582,13 @@ static void page_lan(float w, float h) {
     ImGui::Spacing();
     ImGui::SeparatorText(menu_text(UI_LAUNCH_INTERNET));
     ImGui::TextWrapped("%s", menu_text(UI_LAUNCH_INTERNET_HELP));
-    if (ImGui::Button(menu_text(UI_LAUNCH_INTERNET_HOST), ImVec2(0, item_height()))) {
-        if (launcher_internet_start(1))
-            L.result = LAUNCHER_QUIT;
-        else
-            L.lan_error = UI_LAUNCH_LAN_START_FAILED;
-    }
+    bool host = ImGui::Button(menu_text(UI_LAUNCH_INTERNET_HOST), ImVec2(0, item_height()));
     ImGui::SameLine();
-    if (ImGui::Button(menu_text(UI_LAUNCH_INTERNET_JOIN), ImVec2(0, item_height()))) {
-        if (launcher_internet_start(0))
-            L.result = LAUNCHER_QUIT;
-        else
-            L.lan_error = UI_LAUNCH_LAN_START_FAILED;
+    bool join = ImGui::Button(menu_text(UI_LAUNCH_INTERNET_JOIN), ImVec2(0, item_height()));
+    if (host || join) {   // the helper starts the game itself once both players are paired
+        int r = launcher_internet_start(host ? 1 : 0);
+        if (r > 0) L.result = LAUNCHER_QUIT;
+        else L.lan_error = r == 0 ? UI_LAUNCH_INTERNET_MISSING : UI_LAUNCH_LAN_START_FAILED;
     }
 
     // the hosts the search found: Join on one sets its address and joins (Join by IP stays above, for a network where

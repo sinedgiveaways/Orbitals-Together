@@ -175,6 +175,7 @@ typedef enum {
     UI_LAUNCH_LAN_OTHER_VERSION,     // "%s": the host's version
     UI_LAUNCH_LAN_VERSION_REFUSED,   // "%s ... %s": the host's version, then this PC's
     UI_LAUNCH_INTERNET, UI_LAUNCH_INTERNET_HELP, UI_LAUNCH_INTERNET_HOST, UI_LAUNCH_INTERNET_JOIN,
+    UI_LAUNCH_INTERNET_MISSING,   // the package has no internet folder
     UI_LAUNCH_SHADERS_MISSING,   // "%d ..." (programs the setup could not translate, under the Game files line)
     UI_LAUNCH_FILES_READY, UI_LAUNCH_FILES_MISSING, UI_LAUNCH_FILES_FOLDER, UI_LAUNCH_FILES_HELP,
     UI_LAUNCH_PICK_GAME_DIR, UI_LAUNCH_GAME_DIR_HELP, UI_LAUNCH_GAME_DIR_INVALID, UI_LAUNCH_GAME_DIR_INVALID_WIN32,

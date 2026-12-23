@@ -112,6 +112,14 @@ Si Windows demande si Orbitals Together peut utiliser le réseau, autorisez-le s
 le port UDP 7777. Steam Remote Play Together et le jeu en ligne dans un navigateur ne sont pas proposés pendant une
 session LAN.
 
+**Par Internet (expérimental) :** la même coop en LAN entre deux PC sur des réseaux différents, chacun avec son propre
+jeu, sans VPN ni Steam. Sur la page Coop en LAN, un joueur choisit **Internet : Héberger** et l'autre **Internet :
+Rejoindre**. Une fenêtre s'ouvre sur chaque PC : envoyez l'invitation qu'elle affiche à votre ami et collez sa réponse
+(en privé, par exemple en message direct), puis le jeu démarre des deux côtés. Windows peut demander d'autoriser
+`node.exe` (l'aide du dossier `internet`) à utiliser le réseau : acceptez. La connexion est directe : elle a marché
+d'une connexion fixe vers un téléphone en 4G (mainteneur, 23/12/2026), mais elle peut échouer quand les deux joueurs
+sont derrière des box restrictives ou des réseaux mobiles.
+
 ## 5. Partie locale avec un ami à distance : Steam Remote Play Together
 
 Steam diffuse l'image et le son du jeu à votre ami, et sa manette (ou son clavier) devient le joueur 2. **Votre ami n'a
