@@ -40,12 +40,6 @@ static struct {
     InetView v;   // under lock
 } I;
 
-static void set_status(int s) {
-    EnterCriticalSection(&I.lock);
-    if (I.v.status < INET_STARTED) I.v.status = s;
-    LeaveCriticalSection(&I.lock);
-}
-
 // One line of the helper. Anything not "OTUI ..." (the helper's own messages) is left out.
 static void on_line(char *l) {
     size_t n = strlen(l);
