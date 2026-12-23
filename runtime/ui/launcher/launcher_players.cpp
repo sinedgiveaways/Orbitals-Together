@@ -12,6 +12,7 @@
 #include "imgui.h"
 #include "ui/launcher/launcher_look.h"
 #include "ui/launcher/launcher_players.h"
+#include "ui/launcher/launcher_saves.h"
 
 extern "C" {
 #include "cfg.h"
@@ -163,5 +164,10 @@ void launcher_players_page(float scale, float bottom) {
         ImGui::EndDisabled();
     }
     if (P.failed) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(LOOK_BAD), "%s", menu_text(UI_PLAYER_FAILED));
+    for (int i = 0; i < P.n; i++) {   // every profile's saves, the one that plays next unfolded
+        char dir[PLAT_PATH_MAX * 2];
+        player_dir(P.base, P.list[i].id, dir, sizeof dir);
+        launcher_saves_section(scale, i, P.list[i].name, dir, active() == &P.list[i]);
+    }
     ImGui::EndChild();
 }

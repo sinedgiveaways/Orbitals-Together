@@ -2479,3 +2479,43 @@ msgstr ""
 msgctxt "UI_LAUNCH_INET_FAILED"
 msgid "The connection stopped:"
 msgstr "La connexion s'est arrêtée :"
+
+msgctxt "UI_SAVES_TITLE"
+msgid "Saves of %s"
+msgstr "Sauvegardes de %s"
+
+msgctxt "UI_SAVES_NOTE"
+msgid ""
+"The game keeps the three saves before the current one. Open the folder to copy your saves to "
+"another PC (the whole folder, with the game closed)."
+msgstr ""
+"Le jeu garde les trois sauvegardes précédant l'actuelle. Ouvrez le dossier pour copier vos "
+"sauvegardes sur un autre PC (le dossier entier, jeu fermé)."
+
+msgctxt "UI_SAVES_OPEN"
+msgid "Open the save folder"
+msgstr "Ouvrir le dossier des sauvegardes"
+
+msgctxt "UI_SAVES_RESTORE"
+msgid "Restore"
+msgstr "Restaurer"
+
+msgctxt "UI_SAVES_CONFIRM"
+msgid ""
+"Restore the save of %s? It replaces the current save at the next game start; the current one is "
+"kept among the previous saves, so you can come back to it."
+msgstr ""
+"Restaurer la sauvegarde du %s ? Elle remplacera la sauvegarde actuelle au prochain lancement du "
+"jeu ; l'actuelle est gardée parmi les sauvegardes précédentes, vous pourrez y revenir."
+
+msgctxt "UI_SAVES_PENDING"
+msgid "The save of %s is restored at the next game start."
+msgstr "La sauvegarde du %s sera restaurée au prochain lancement du jeu."
+
+msgctxt "UI_SAVES_CANCEL"
+msgid "Cancel"
+msgstr "Annuler"
+
+msgctxt "UI_SAVES_NONE"
+msgid "No previous save yet: one is kept each time the game saves."
+msgstr "Pas encore de sauvegarde précédente : il en est gardé une à chaque sauvegarde du jeu."

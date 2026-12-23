@@ -2393,3 +2393,39 @@ msgstr ""
 msgctxt "UI_LAUNCH_INET_FAILED"
 msgid "The connection stopped:"
 msgstr ""
+
+msgctxt "UI_SAVES_TITLE"
+msgid "Saves of %s"
+msgstr ""
+
+msgctxt "UI_SAVES_NOTE"
+msgid ""
+"The game keeps the three saves before the current one. Open the folder to copy your saves to "
+"another PC (the whole folder, with the game closed)."
+msgstr ""
+
+msgctxt "UI_SAVES_OPEN"
+msgid "Open the save folder"
+msgstr ""
+
+msgctxt "UI_SAVES_RESTORE"
+msgid "Restore"
+msgstr ""
+
+msgctxt "UI_SAVES_CONFIRM"
+msgid ""
+"Restore the save of %s? It replaces the current save at the next game start; the current one is "
+"kept among the previous saves, so you can come back to it."
+msgstr ""
+
+msgctxt "UI_SAVES_PENDING"
+msgid "The save of %s is restored at the next game start."
+msgstr ""
+
+msgctxt "UI_SAVES_CANCEL"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "UI_SAVES_NONE"
+msgid "No previous save yet: one is kept each time the game saves."
+msgstr ""
