@@ -997,6 +997,10 @@ diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
   sauvegarde précédente listée pour le profil « test » (à vérifier : le jeu n'en garde une que quand une sauvegarde
   change vraiment, un commit identique est sauté). Demande : **plusieurs profils** -> une section repliable par profil
   (« Sauvegardes de <nom> »), celle du profil qui jouera ouverte, chacune avec son dossier et ses sauvegardes.
+  **Bug trouvé par le mainteneur (captures)** : trois dossiers dans chaque `save-backup`, un seul listé. Cause : le
+  rappel de `plat_fs_list` renvoyait 0, qui arrête la liste (convention : 0 = stop). Corrigé (renvoie 1). Les trois
+  sauvegardes du profil « Player » datent de la même seconde (13/12 00:00:55 UTC) : l'heure est maintenant affichée
+  avec les secondes, et les millisecondes du nom quand deux lignes voisines tombent sur la même seconde.
 
   **23/12/2026 — build autonome Windows x64 (ChatGPT)** : à la demande du mainteneur, compilation du lanceur natif PE x64 via Zig 0.15.2 et paquet portable avec Node 24.24.0 et le binding Windows 0.33.7 officiel (libdatachannel 0.24.6). SHA256 de node.exe comparé au SHASUMS256 officiel ; ZIP vérifié. Le diagnostic direct est strictement loopback, sans TURN ni STUN, et échoue à la moindre perte ou corruption. Quatre sessions du même code sous Linux (trois directement et une via le lanceur compilé Linux), 4 800 datagrammes simultanés reçus intacts, toutes les 11 tailles et les 200 RTT par session validés. Ce n'est **pas** un build du jeu : aucun changement de runtime Orbitals ni lancement Windows effectué. Archive de test portable fournie au mainteneur : `Orbitals-LAN-P2P-Test-Windows-x64.zip`, SHA256 `90be0e5324b9d29dd900992e07d15bda2cb0a75d4554948287c7e00c4403ed77`. Prochaine étape réelle : intégration native dans les sockets LAN et signalisation autorisée avant un premier EXE du jeu. Ne pas répéter le test loopback déjà validé.
 

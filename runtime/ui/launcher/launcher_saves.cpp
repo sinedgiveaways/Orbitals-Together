@@ -52,16 +52,29 @@ static void when(const char *name, char *out, size_t cap) {
         snprintf(out, cap, "%s", name);
         return;
     }
-    strftime(out, cap, "%d/%m/%Y %H:%M", &local);
+    strftime(out, cap, "%d/%m/%Y %H:%M:%S", &local);
+}
+
+// The row's label: the time, and the name's milliseconds when the row above shows the same second (saves made at once,
+// as the three of 13/12/2026 00:00:55 on the owner's first profile).
+static void label(const Saves &S, int i, char *out, size_t cap) {
+    when(S.names[i], out, cap);
+    char prev[64] = "";
+    if (i > 0) when(S.names[i - 1], prev, sizeof prev);
+    char next[64] = "";
+    if (i + 1 < S.n) when(S.names[i + 1], next, sizeof next);
+    if ((!strcmp(prev, out) || !strcmp(next, out)) && strlen(S.names[i]) >= 19)
+        snprintf(out + strlen(out), cap - strlen(out), ".%.3s", S.names[i] + 16);
 }
 
 static int listed(const char *name, int kind, uint64_t size, void *ctx) {
     (void)size;
     Saves &S = *(Saves *)ctx;
+    // plat_fs_list stops at a 0: every entry must return 1 (0 here listed only the first backup, 23/12/2026)
     if (kind != PLAT_FS_DIR || strlen(name) < 15 || strlen(name) >= sizeof S.names[0] || name[0] < '0' || name[0] > '9')
-        return 0;
+        return 1;
     if (S.n < MAX_BACKUPS) snprintf(S.names[S.n++], sizeof S.names[0], "%s", name);
-    return 0;
+    return 1;
 }
 
 static int newest_first(const void *a, const void *b) { return strcmp((const char *)b, (const char *)a); }
@@ -145,10 +158,10 @@ void launcher_saves_section(float scale, int row, const char *name, const char *
     if (!S.n) ImGui::TextColored(dim, "%s", menu_text(UI_SAVES_NONE));
     for (int i = 0; i < S.n; i++) {
         ImGui::PushID(i);
-        when(S.names[i], date, sizeof date);
+        label(S, i, date, sizeof date);
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(date);
-        ImGui::SameLine(ImGui::GetFontSize() * 9);
+        ImGui::SameLine(ImGui::GetFontSize() * 11);
         ImGui::BeginDisabled(!strcmp(S.pending, S.names[i]));
         if (ImGui::Button(menu_text(UI_SAVES_RESTORE))) {
             snprintf(S.asking, sizeof S.asking, "%s", S.names[i]);
