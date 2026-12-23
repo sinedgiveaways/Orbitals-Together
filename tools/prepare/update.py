@@ -116,6 +116,8 @@ def notes_summary(body: str) -> str:
     build's one line as it is.
     Markdown's ** and ` go, lines are joined with a literal \\n so the event stays one line."""
     text = (body or "").replace("\r", "")
+    if text.startswith("Test build ") and "\n" not in text.strip():   # publish-test.yml's line: its build and branch
+        text = ", ".join(text.split(", ")[:2])
     head, _, rest = text.partition("\n## ")
     lines = [" ".join(head.split())] if head.strip() else []
     if rest.startswith("Changes"):

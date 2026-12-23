@@ -32,7 +32,7 @@ def test_summary_and_changes():
 
 
 def test_one_line_and_empty():
-    assert update.notes_summary("Test build 0.7.3-5, branch x") == "Test build 0.7.3-5, branch x"
+    assert update.notes_summary("Test build 0.7.3-5, branch x, commit abc, run https://y") == "Test build 0.7.3-5, branch x"
     assert update.notes_summary("") == ""
     assert update.notes_summary(None) == ""
 
