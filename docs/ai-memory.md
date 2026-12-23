@@ -4522,3 +4522,233 @@ index 0000000..3760c2d
 
 </details>
 
+
+### 23/12/2026 — FSR temporel : fondations testées côté ChatGPT, pas encore prêt pour un essai du mainteneur
+
+- Demande Sined : seul FSR temporel/DLSS reste à examiner (benchmark déjà présent, inversion des écrans et sortie audio rejetées). Faire les tests côté IA puis **un seul essai en jeu** de Sined quand le vrai build sera prêt. Base `5d77a1d1bfe98ca5756b35185b89e709176cef49` (0.7.3), référence Liftoff `aeb9c5e`. Liftoff AGPL : réimplémentation indépendante, API AMD SDK MIT, ne pas copier son renderer.
+- **Vérifié dans le code** : FSR1 actuel agit sur l'image finale, pas sur les vues 3D. Liftoff intercepte ses deux passes d'agrandissement et reconstruit le mouvement caméra (pas d'authentiques vecteurs de déplacement des objets). Identifiants de son census public 1.0.5 : VS `1375871dacf06957`, FS1 `2f85c99f9ad2ed4d`, FS2 `4c0eb1fff8a74f4e` ; cinq lignes de pipelines associant ces FS au même VS. **Attention aux clés** : Liftoff SHA256 préfixe 8 octets de control[0:0x48] (4 octets à +0x30 mis à zéro) + code brut de longueur control+0x44 ; notre clé SHA256 de 0xd8 octets de control + code tronqué est différente. Fonction indépendante avec lecture protégée, 12 000 fixtures comparées à la fonction de référence publique : résultat identique, invalides rejetés. Aucun vrai shader du jeu lu, correspondance d'exécution non prouvée.
+- **Test Vulkan réel sur CPU (Mesa llvmpipe 25.0.7 / LLVM 19, pas GPU matériel)** : ICD officiel Debian extrait localement ; Compute de préparation mouvement/depth indépendant, glslang + spirv-val Vulkan 1.3, D32 atlas partagé, sortie R32F/RG16F séparée par vue. 64 images × 2 vues × 187 pixels = 23 936 pixels comparés, écart maximal 0,001952 pixel, pas d'erreur ni mélange des yeux. 45 000 comparaisons de points en perspective (erreur max 0,000102), 30 000 limites de recadrage, 20 000 plans valides et 180 000 invalides/stale/alias/mauvaise vue rejetés. Pas de vrai mouvement d'objet ni capture en jeu.
+- **SDK officiel AMD** 2.4 (7539ae8) : headers MIT, DLL signées Windows téléchargées en scratch (pas redistribuées) SHA256 loader `38a56a01fb3565c0757d9f5c1e4e69de4b65e5f2e5769b323b200dc1f142bab9`, provider `4a7e895af6e0b615d40a84d59eb8c2b1054ad91cdd0c739567940270d51bdab7` vérifiés. Exports FFX et versions 3.1.6/4.1.2 présentes. Wrapper indépendant compilé COFF Windows x64, 20 005 appels mock API, 4 contextes correctement créés/détruits, historique par œil, choix strict 3.1, reset et fences sous ASan/UBSan. **Pas de vrai dispatch FSR AMD** : Wine 10.0 avorte à la création de son prefix avant exécution (free invalid pointer, deux essais). Ne pas répéter le même Wine. Tests sur GPU logiciel du shader d'entrée seulement.
+- **Compilé runtime Windows, 262 étapes** : `ORBITALS_TEMPORAL_TRACE=1` identifie les deux passes à partir de la clé alternative, mémorise par serial/programme/thread, observe seulement source déjà liée, cible/viewport et UBO candidats. Pas de changement de rendu, OFF par défaut ; c'est un diagnostic non livré au mainteneur, **pas FSR**. ID 6403bfc6dcab72c4, SHA256 EXE `80007e42aed306de25296e160399c9c6ef7d272be286c32c11619660d72db7d3`. Patch exact ci-dessous, SHA256 `b9bafefd1b95ed6cb8251f29ce019f8e645e9ea7b52e24472c4acdb2abd93cc4`. Archive de fondations source/tests `orbitals-temporal-foundation.zip`, SHA256 `80e33f5ae77c78870ae6216baf0b7eafc5bb8ce1c4003a0b64e30105d3844640` conservée côté assistant, aucune donnée du jeu ni DLL propriétaire.
+- Suite : implémenter FSR 3.1 seul et opt-in. Identifier le véritable UBO caméra 6048 (offsets Liftoff +0/+448/+944 à vérifier), lecture depuis host snapshot alignée (`vk_usnap_host_wanted` avant `vk_usnap_begin`, pas lecture de mémoire live), préserver ordonnancement sérialisé pour le pilote expérimental seulement. Associer premier/second draw via identité/génération et frame, jamais conserver pointeur VkTexImage au-delà de sa durée de vie. Deux contextes/images séparées pour gauche/droite, profondeur/couleur au bon recadrage, vérifier formats et jitter seulement sur géométrie, reset aux cuts/tailles. Conserver les deux draws stock tant que la replacement n'a pas réussi ; fallback intact et FSR1 existant. Ne pas activer en HDR, animation de split ou caméra absente sans validation. FSR ne doit pas être présenté comme gain CPU chapitre 6. DLSS plus tard. Pas de demande d'essai à Sined tant que ce n'est pas le vrai build intégrant le fournisseur.
+
+<details>
+<summary>Patch de repérage compilé (diagnostic seul, non livré)</summary>
+
+```diff
+diff --git a/runtime/gfx/vk/exec/README.md b/runtime/gfx/vk/exec/README.md
+index 195ee63..7c8fbc0 100644
+--- a/runtime/gfx/vk/exec/README.md
++++ b/runtime/gfx/vk/exec/README.md
+@@ -22,3 +22,5 @@ and dispatches, descriptors, and their parallel recording.
+ | `vk_exec_par.c` | `ORBITALS_REPLAY_PAR`: a submit recorded in chunks on several threads after a light walk that tracks the state (`ORBITALS_REPLAY_WALK` measures it) |
+ | `vk_mesh_cs.c` | Task/mesh as compute without mesh shaders: VRAM buffers per submit, compaction pipeline and whether a draw takes that path (`ORBITALS_MESH_COMPUTE`) |
+ | `vk_ind_read.c` | Diagnostics `ORBITALS_IND_READ` (indirect arguments the GPU used, copied at the end of each pass; with a VS list, `indw:` lines name the dispatches, draws, copies and clears that wrote absurd arguments) and `ORBITALS_IND_BARRIER` (their barriers without copies) |
++
++`vk_temporal_probe.c`, `vk_temporal_probe.h`, `vk_temporal_refid.c`, `vk_temporal_refid.h`: opt-in trace of known 1.0.5 upscale pass candidates, without replacing draws.
+diff --git a/runtime/gfx/vk/exec/vk_exec_draw.c b/runtime/gfx/vk/exec/vk_exec_draw.c
+index 7db6516..768f43d 100644
+--- a/runtime/gfx/vk/exec/vk_exec_draw.c
++++ b/runtime/gfx/vk/exec/vk_exec_draw.c
+@@ -26,6 +26,7 @@
+ #include "tex.h"
+ #include "vk.h"
+ #include "vk_draw_internal.h"
++#include "vk_temporal_probe.h"
+ #include "vk_exec.h"
+ #include "vk_reuse.h"
+ #include "platform/platform.h"
+@@ -753,6 +754,7 @@ static int prepare_draw_in(VkExec *ex, int prim, int32_t count, int restart, int
+     repeat_stats(ex, info);
+     PD_MARK(PD_STATE);
+     bind_resources(ex, info);
++    if (!mesh && vk_temporal_probe_enabled()) vk_temporal_probe_draw(ex, vs, fs);
+     PD_MARK(PD_RES);
+     if (fbl & ex->fb_dirty) feedback_barrier(ex);
+     feedback_written(ex, &s);
+diff --git a/runtime/gfx/vk/exec/vk_temporal_probe.c b/runtime/gfx/vk/exec/vk_temporal_probe.c
+new file mode 100644
+index 0000000..78b538f
+--- /dev/null
++++ b/runtime/gfx/vk/exec/vk_temporal_probe.c
+@@ -0,0 +1,94 @@
++// Opt-in identification of the two known Orbitals 1.0.5 enlargement passes. This traces a candidate, not an upscaler.
++#include "vk_temporal_probe.h"
++#include "vk_temporal_refid.h"
++#include "vk_draw_internal.h"
++#include "cfg.h"
++#include "host.h"
++#include "platform/platform.h"
++#include <string.h>
++#include <stdlib.h>
++#define MEMO_N 1024
++static _Thread_local struct {
++    uint64_t serial;
++    int pass;
++} memo[MEMO_N];
++static volatile int32_t log_count;
++int vk_temporal_probe_enabled(void) {
++    static int enabled = -1;
++    int v = __atomic_load_n(&enabled, __ATOMIC_ACQUIRE);
++    if (v < 0) {
++        const char *e = cfg_get("ORBITALS_TEMPORAL_TRACE");
++        v = e && !strcmp(e, "1");
++        __atomic_store_n(&enabled, v, __ATOMIC_RELEASE);
++    }
++    return v;
++}
++static int guarded_read(void *ctx, uintptr_t address, void *dst, size_t bytes) {
++    (void)ctx;
++    return plat_mem_read((uint64_t)address, dst, bytes);
++}
++static uint64_t stage_ref(const prog_t *p, int stage) {
++    const uint8_t *ctl, *code;
++    uint32_t len;
++    uint64_t id = 0;
++    if (!find_stage(p, stage, &ctl, &code, &len))
++        return 0;
++    temporal_reference_id(guarded_read, rt_sha256, NULL, (uintptr_t)ctl, (uintptr_t)code, &id);
++    return id;
++}
++static int pass_id(const prog_t *p) {
++    uint64_t serial = p->serial;
++    unsigned at = (unsigned)((serial * 0x9E3779B97F4A7C15ull) >> (64 - 10));
++    if (serial && memo[at].serial == serial)
++        return memo[at].pass;
++    // Cheap vertex filter: the published pipeline census uses the same fullscreen vertex program for both stages.
++    uint64_t vs = stage_ref(p, NVN_STAGE_VS), fs = vs == UINT64_C(0x1375871dacf06957) ? stage_ref(p, NVN_STAGE_FS) : 0;
++    int pass = temporal_reference_pass(vs, fs);
++    if (serial) {
++        memo[at].serial = serial;
++        memo[at].pass = pass;
++    }
++    return pass;
++}
++void vk_temporal_probe_draw(VkExec *ex, const GfxShader *vs, const GfxShader *fs) {
++    if (!vs || !fs || !ex->prog)
++        return;
++    int pass = pass_id(ex->prog);
++    if (!pass || plat_inc32(&log_count) > 256)
++        return;
++    const uint8_t *id = gfx_shader_input_id(fs);
++    const GfxShaderRes *res;
++    int count = gfx_shader_resources(fs, GFX_RES_TEX, &res);
++    uint32_t sw = 0, sh = 0, fmt = 0, samples = 0;
++    int slot = -1;
++    if (count == 1 && res[0].count == 1 && !res[0].separate && res[0].type == 3) {
++        uint64_t h = image_res_handle(ex, NVN_STAGE_FS, res, 0, 0);
++        if (h)
++            slot = (int)(h & 0xfffff);
++        if (slot >= 0) {
++            vk_texture_lock();
++            // Observe only a texture already checked by the real descriptor binding, never force a new upload just to
++            // trace.
++            if (vk_texture_checked(slot, vk_texture_epoch())) {
++                const VkTexImage *img = vk_texture_by_id_locked(slot, NULL, NULL);
++                if (img) {
++                    sw = img->width;
++                    sh = img->height;
++                    fmt = (uint32_t)img->format;
++                    samples = img->samples;
++                }
++            }
++            vk_texture_unlock();
++        }
++    }
++    unsigned candidates = 0;
++    for (int u = 0; u < 18; u++)
++        if (ex->ubo[NVN_STAGE_VS][u].size == 6048 && ex->ubo[NVN_STAGE_VS][u].addr)
++            candidates++;
++    rt_log("temporal: stage %d f%llu fence %llu key %02x%02x%02x%02x%02x%02x%02x%02x texture-slot %d tex-count %d "
++           "source %ux%u fmt %u samples %u target %ux%u fmt %u vp %.0f %.0f %.0f %.0f depth %ux%u camera-ubo %u",
++           pass, (unsigned long long)vk_exec_presented, (unsigned long long)ex->fence, id[0], id[1], id[2], id[3],
++           id[4], id[5], id[6], id[7], slot, count, sw, sh, fmt, samples, ex->color[0].width, ex->color[0].height,
++           (unsigned)ex->color[0].format, ex->vp[0][0], ex->vp[0][1], ex->vp[0][2], ex->vp[0][3], ex->depth.width,
++           ex->depth.height, candidates);
++}
+diff --git a/runtime/gfx/vk/exec/vk_temporal_probe.h b/runtime/gfx/vk/exec/vk_temporal_probe.h
+new file mode 100644
+index 0000000..5b9859a
+--- /dev/null
++++ b/runtime/gfx/vk/exec/vk_temporal_probe.h
+@@ -0,0 +1,5 @@
++#pragma once
++#include "vk_exec.h"
++// Only records metadata; never replaces a draw, invokes the vendor upscaler, or changes the default replay mode.
++int vk_temporal_probe_enabled(void);
++void vk_temporal_probe_draw(VkExec *ex, const GfxShader *vs, const GfxShader *fs);
+diff --git a/runtime/gfx/vk/exec/vk_temporal_refid.c b/runtime/gfx/vk/exec/vk_temporal_refid.c
+new file mode 100644
+index 0000000..e78eef5
+--- /dev/null
++++ b/runtime/gfx/vk/exec/vk_temporal_refid.c
+@@ -0,0 +1,49 @@
++#include "vk_temporal_refid.h"
++#include <stdlib.h>
++#include <string.h>
++#define CONTROL_PREFIX 0x48u
++#define CODE_LIMIT (1u << 24)
++static uint32_t le32(const uint8_t *p) {
++    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
++}
++int temporal_reference_id(TemporalRead read, TemporalHash hash, void *ctx, uintptr_t control, uintptr_t code,
++                          uint64_t *id) {
++    if (!id)
++        return 0;
++    *id = 0;
++    if (!read || !hash || !control || !code || control > UINTPTR_MAX - CONTROL_PREFIX)
++        return 0;
++    uint8_t header[CONTROL_PREFIX], digest[32];
++    if (!read(ctx, control, header, sizeof header))
++        return 0;
++    // Orbitals' NVN2 control marker; fail closed for other control layouts.
++    if (le32(header) != 0x98761234u || le32(header + 4) != 0xc9u)
++        return 0;
++    uint32_t bytes = le32(header + 0x44);
++    if (!bytes || bytes >= CODE_LIMIT || code > UINTPTR_MAX - bytes)
++        return 0;
++    // The alternate census key omits allocator/control-length bookkeeping at +0x30 and retains raw code padding.
++    memset(header + 0x30, 0, 4);
++    uint8_t *joined = malloc(sizeof header + bytes);
++    if (!joined)
++        return 0;
++    memcpy(joined, header, sizeof header);
++    if (!read(ctx, code, joined + sizeof header, bytes)) {
++        free(joined);
++        return 0;
++    }
++    hash(joined, sizeof header + bytes, digest);
++    free(joined);
++    for (int i = 0; i < 8; i++)
++        *id = (*id << 8) | digest[i];
++    return 1;
++}
++int temporal_reference_pass(uint64_t vertex, uint64_t fragment) {
++    if (vertex != UINT64_C(0x1375871dacf06957))
++        return 0;
++    if (fragment == UINT64_C(0x2f85c99f9ad2ed4d))
++        return 1;
++    if (fragment == UINT64_C(0x4c0eb1fff8a74f4e))
++        return 2;
++    return 0;
++}
+diff --git a/runtime/gfx/vk/exec/vk_temporal_refid.h b/runtime/gfx/vk/exec/vk_temporal_refid.h
+new file mode 100644
+index 0000000..3ac51b8
+--- /dev/null
++++ b/runtime/gfx/vk/exec/vk_temporal_refid.h
+@@ -0,0 +1,11 @@
++#pragma once
++#include <stddef.h>
++#include <stdint.h>
++// Compatibility identifiers for the published Liftoff 1.0.5 pipeline census.
++// This is an independent identity calculation, not Orbitals Together's prepared shader cache key.
++// A caller must supply complete, safely readable spans and must not infer the raw key from a trimmed key.
++typedef int (*TemporalRead)(void *ctx, uintptr_t address, void *dst, size_t bytes);
++typedef void (*TemporalHash)(const void *bytes, size_t size, uint8_t digest[32]);
++int temporal_reference_id(TemporalRead read, TemporalHash hash, void *ctx, uintptr_t control, uintptr_t code,
++                          uint64_t *id);
++int temporal_reference_pass(uint64_t vertex, uint64_t fragment);
+```
+
+</details>
