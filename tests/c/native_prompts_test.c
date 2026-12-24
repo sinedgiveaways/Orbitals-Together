@@ -131,11 +131,12 @@ int main(int argc,char**argv){
                 {BASE+0x8816748ull+50,0x7c0,1}, {BASE+0x4451c40ull,0x9002c608,0}, {BASE+0x4451c44ull,0xf9439900,0},
                 {BASE+0x440ad90ull,0x9002c828,0}, {BASE+0x440ad94ull,0xf942b900,0}, {BASE+0x31f5610ull,0xf941a408,0},
                 {BASE+0x3e5fe8ull,0xb9803829,0}, {BASE+0x3e5fecull,0xb940390a,0}, {BASE+0x3e6000ull,0xf9401908,0},
+                {BASE+0x4453d70ull,0xd002c5e8,0}, {BASE+0x4453d74ull,0xf9439500,0},
             };
             for(unsigned i=0;i<sizeof ws/sizeof ws[0];i++){void *q=page_at(ws[i].at);if(ws[i].half){uint16_t v=(uint16_t)ws[i].v;memcpy(q,&v,2);}else p32(q,ws[i].v);}
             chars_ok=0;   // the earlier cases found no tables: check again
             unsigned char *pc=take(0x800),*ps=take(0x400),*pscls=take(0x40),*target=take(0x40),*chain=take(0x40);
-            p64(page_at(FRONT_END_PS_CLASS),ptr(target));p64(page_at(BASE_PC_CLASS),0);
+            p64(page_at(FRONT_END_PS_CLASS),ptr(target));p64(page_at(FRONT_END_PS_CLASS_2),ptr(target));p64(page_at(BASE_PC_CLASS),0);
             p32(target+0x38,2);p32(pscls+0x38,3);p64(pscls+0x30,ptr(chain));p64(chain+2*8,ptr(target)+0x30);
             p64(lp+0x30,ptr(pc));p64(pc+0x348,ptr(lp));p64(pc+0x2b0,ptr(ps));p64(ps+0x10,ptr(pscls));
             int dest=-1;for(unsigned b=0;b<NKEYS;b++)if(map.pads[PAD_LAYOUT_XBOX][b].action==keys[0].action){dest=b;break;}

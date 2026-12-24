@@ -277,6 +277,7 @@ static uint64_t action_widget(const Cpu *c) {
 #define PS_CHARACTER_SELECTION 0x368ull
 #define PC_MAIN_CHARACTER 0x7c0ull
 #define FRONT_END_PS_CLASS (BASE + 0x9d11730ull)
+#define FRONT_END_PS_CLASS_2 (BASE + 0x9d11728ull)   // the class's other getter, main+0x4453d70 (its words checked too)
 #define BASE_PC_CLASS (BASE + 0x9d0e570ull)
 static int chars_ok;   // 0 unchecked, 1 usable, -1 not
 static int character_helpers(void) {
@@ -287,6 +288,7 @@ static int character_helpers(void) {
         {BASE+0x8816748ull+50,0x7c0,1}, {BASE+0x4451c40ull,0x9002c608,0}, {BASE+0x4451c44ull,0xf9439900,0},
         {BASE+0x440ad90ull,0x9002c828,0}, {BASE+0x440ad94ull,0xf942b900,0}, {BASE+0x31f5610ull,0xf941a408,0},
         {BASE+0x3e5fe8ull,0xb9803829,0}, {BASE+0x3e5fecull,0xb940390a,0}, {BASE+0x3e6000ull,0xf9401908,0},
+        {BASE+0x4453d70ull,0xd002c5e8,0}, {BASE+0x4453d74ull,0xf9439500,0},
     };
     int ok=1;
     for(unsigned i=0;ok&&i<sizeof w/sizeof w[0];i++){
@@ -303,14 +305,50 @@ static int is_a(uint64_t obj, uint64_t class_global) {
     if(!readmem(target+0x38,&depth,4)||!readmem(cls+0x38,&have,4)||depth<0||depth>64||have<depth)return 0;
     return readmem(cls+0x30,&chain,8)&&chain&&!(chain&7)&&readmem(chain+(uint64_t)depth*8,&entry,8)&&entry==target+0x30;
 }
+// Why p1_character found nothing, once per reason (Sined's 24/12 run of build 6: no line, the panels stayed by name).
+static void why_no_character(int stage, uint64_t a, uint64_t b) {
+    static unsigned seen;
+    if(stage<0||stage>31||(__atomic_fetch_or(&seen,1u<<stage,__ATOMIC_RELAXED)&(1u<<stage)))return;
+    static const char *const what[] = {"", "no player controller", "the controller's player is another", "no player state",
+        "the player state is no front-end one", "no character chosen", "the controller is no Orbitals one",
+        "no character in the level"};
+    rt_log("native prompts: player 1's character unknown: %s (%#llx %#llx)",stage<8?what[stage]:"?",(unsigned long long)a,
+           (unsigned long long)b);
+}
 // 1 Maki, 2 Omura, 0 unknown: player 1's choice on the character screen, else its controller's character in a level.
 static int p1_character(uint64_t lp) {
-    uint64_t pc=0, back=0, ps=0; uint8_t ch=0;
-    if(!lp||!character_helpers()||!readmem(lp+LP_PLAYER_CONTROLLER,&pc,8)||!pc||(pc&7)||
-       !readmem(pc+PC_PLAYER,&back,8)||back!=lp)return 0;
-    if(readmem(pc+PC_PLAYER_STATE,&ps,8)&&ps&&!(ps&7)&&is_a(ps,FRONT_END_PS_CLASS)&&
-       readmem(ps+PS_CHARACTER_SELECTION,&ch,1)&&(ch==1||ch==2))return ch;
-    if(is_a(pc,BASE_PC_CLASS)&&readmem(pc+PC_MAIN_CHARACTER,&ch,1)&&(ch==1||ch==2))return ch;
+    uint64_t pc=0, back=0, ps=0, cls=0, t1=0, t2=0; uint8_t ch=0;
+    if(!lp||!character_helpers())return 0;
+    // The controller is the pointer whose Player (+0x348) is this local player: UPlayer::PlayerController (+0x30)
+    // first, then the other words of the local player's first 0x100 bytes (the offset found is kept, and logged).
+    static uint64_t found_at;
+    uint64_t at=__atomic_load_n(&found_at,__ATOMIC_RELAXED);
+    if(!at)at=LP_PLAYER_CONTROLLER;
+    if(!readmem(lp+at,&pc,8)||!pc||(pc&7)||!readmem(pc+PC_PLAYER,&back,8)||back!=lp){
+        uint64_t first=pc; pc=0;
+        for(uint64_t o=0x28;o<0x100&&!pc;o+=8){
+            uint64_t v=0,b=0;
+            if(readmem(lp+o,&v,8)&&v&&!(v&7)&&readmem(v+PC_PLAYER,&b,8)&&b==lp){
+                pc=v;
+                if(__atomic_exchange_n(&found_at,o,__ATOMIC_RELAXED)!=o)
+                    rt_log("native prompts: the local player's controller is at +%#llx",(unsigned long long)o);
+            }
+        }
+        if(!pc){why_no_character(first?2:1,lp,first);return 0;}
+    }
+    if(readmem(pc+PC_PLAYER_STATE,&ps,8)&&ps&&!(ps&7)){
+        if(is_a(ps,FRONT_END_PS_CLASS)||is_a(ps,FRONT_END_PS_CLASS_2)){
+            if(readmem(ps+PS_CHARACTER_SELECTION,&ch,1)&&(ch==1||ch==2))return ch;
+            why_no_character(5,ps,ch);
+        }else{
+            readmem(ps+0x10,&cls,8); readmem(FRONT_END_PS_CLASS,&t1,8); readmem(FRONT_END_PS_CLASS_2,&t2,8);
+            why_no_character(4,cls,t1^t2?t2:t1);
+        }
+    }else why_no_character(3,pc,ps);
+    if(is_a(pc,BASE_PC_CLASS)){
+        if(readmem(pc+PC_MAIN_CHARACTER,&ch,1)&&(ch==1||ch==2))return ch;
+        why_no_character(7,pc,ch);
+    }else why_no_character(6,pc,0);
     return 0;
 }
 // The player of the menu panel the prompt widget sits in (panels[]), -1 for another widget. lp: player 1's local

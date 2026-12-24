@@ -84,6 +84,7 @@ static struct {
     int active, player, need_kf;
     volatile int h264;   // the browser said it decodes H.264 (its "caps" message)
     volatile int gen;    // one more each time a browser joins: the encoder starts again for it
+    volatile int slow;   // the page said its decoder falls behind at 60 a second ("slow"): 30 for this browser
     uint64_t last_input_ns;
 } C = {INVALID_SOCKET};
 
@@ -268,7 +269,7 @@ static const char k_page[] =
 "<div id='tbMin' class='tsys' data-bit='11'>-</div><div id='tbPlus' class='tsys' data-bit='10'>+</div></div></div>"
 "<script>"
 "const statEl=document.getElementById('stat'),cv=document.getElementById('cv'),ctx=cv.getContext('2d',{alpha:false,desynchronized:true});"
-"let ws=null,vdec=null,adec=null,actx=null,audioOn=false,nextPlay=0,needKf=true,hostLayout=0,vcodec='vp8';const keys={};"
+"let ws=null,vdec=null,adec=null,actx=null,audioOn=false,nextPlay=0,needKf=true,hostLayout=0,vcodec='vp8',lagN=0,kfAsk=0;const keys={};"
 "const XB=[0,1,2,3,10,11,4,5,6,7,9,8,14,12,15,13],NIN=[1,0,3,2,10,11,4,5,6,7,9,8,14,12,15,13];"
 "function padMap(gp){return hostLayout===1||(hostLayout===0&&/057e|nintendo|pro controller|joy-con/i.test(gp.id))?NIN:XB;}"
 // A pad the browser does not map as "standard" (Firefox, some DirectInput and Linux pads) gives its triggers as axes,
@@ -300,7 +301,13 @@ static const char k_page[] =
 "adec.configure({codec:'opus',sampleRate:48000,numberOfChannels:2});}}"
 "function onMedia(ab){const u=new Uint8Array(ab),dv=new DataView(ab),t=u[0];"
 "if(t===1){const kf=(u[1]&1)===1,ts=dv.getUint32(6,true)*1000;if(!vdec||vdec.state!=='configured')return;"
-"cRx++;if(needKf&&!kf){cKf++;return;}needKf=false;vdec.decode(new EncodedVideoChunk({type:kf?'key':'delta',timestamp:ts,data:u.subarray(10)}));"
+// a decoder behind by more than 20 frames, a third of a second at 60 (healthy runs peaked at 15; a browser that decodes 60 a second at 1080p slower than they come: Sined's
+// 24/12 run, its queue grew to 278 frames, half a minute late) skips to the next key frame, asked for at once; the
+// third time the host goes back to 30 a second for this browser ("slow")
+"cRx++;if(!kf&&vdec.decodeQueueSize>20){if(!needKf){needKf=true;lagN++;const n=performance.now();"
+"if(n-kfAsk>500&&ws&&ws.readyState===1){kfAsk=n;ws.send('{\"type\":\"kf\"}');}"
+"if(lagN===3&&ws&&ws.readyState===1)ws.send('{\"type\":\"slow\"}');}cKf++;return;}"
+"if(needKf&&!kf){cKf++;return;}needKf=false;vdec.decode(new EncodedVideoChunk({type:kf?'key':'delta',timestamp:ts,data:u.subarray(10)}));"
 "cDec++;if(vdec.decodeQueueSize>cQ)cQ=vdec.decodeQueueSize;}"
 "else if(t===2&&adec&&adec.state==='configured'&&audioOn){adec.decode(new EncodedAudioChunk({type:'key',timestamp:dv.getUint32(4,true)*1000,data:u.subarray(8)}));}"
 "else if(t===5){lastRtt=Math.max(1,Math.round(performance.now()-dv.getFloat64(1,true)));"
@@ -308,7 +315,7 @@ static const char k_page[] =
 "else if(t===6){makeVdec(new TextDecoder().decode(u.subarray(3,3+u[2])));}"
 "else if(t===3){hostLayout=u[2];statEl.textContent='Connected as player '+(u[1]+1);}"
 "else if(t===4){statEl.textContent='The game has no free player: the host must unplug their second controller';}}"
-"function connect(){if(ws){ws.close();ws=null;}"
+"function connect(){if(ws){ws.close();ws=null;}lagN=0;"
 "if(!('VideoDecoder'in window)){statEl.textContent='This browser cannot decode the stream: use Chrome, Edge or Firefox';return;}"
 "initDecoders();const cur=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');"
 "ws=cur;ws.binaryType='arraybuffer';ws.onopen=()=>{statEl.textContent='Connected, waiting for the picture...';"
@@ -447,6 +454,10 @@ static void client_main(void *arg) {
         if (op == 0x9) { ws_send(0xA, buf, (size_t)len, 0); continue; }
         if (op == 0x1) {
             if (strstr((const char *)buf, "\"kf\"")) C.need_kf = 1;
+            if (strstr((const char *)buf, "\"slow\"") && !C.slow) {
+                C.slow = 1;
+                rt_log("stream: the browser's decoder falls behind at 60 frames a second: 30 for this browser");
+            }
             if (strstr((const char *)buf, "\"caps\"")) {   // what the page's VideoDecoder takes
                 C.h264 = strstr((const char *)buf, "\"h264\":1") != NULL;
                 rt_log("stream: the browser %s H.264", C.h264 ? "decodes" : "does not decode");
@@ -534,7 +545,7 @@ static void handle_conn(SOCKET s) {
         return;
     }
     plat_mutex_lock(&g_send_lock);
-    C.sock = s, C.active = 1, C.player = p, C.need_kf = 1, C.h264 = 0, C.gen++, C.last_input_ns = plat_now_ns();
+    C.sock = s, C.active = 1, C.player = p, C.need_kf = 1, C.h264 = 0, C.slow = 0, C.gen++, C.last_input_ns = plat_now_ns();
     g_rtt_ms = g_fps_rx = g_rtt_base = 0;
     s_cap = s_over = s_enc = s_enc_us = s_paced = s_rx = s_kfwait = s_dec = s_drawn = s_queue = s_ms = 0;
     plat_mutex_unlock(&g_send_lock);
@@ -739,7 +750,7 @@ static void encoder_main(void *arg) {
         }
         last_show = show, last_sent = plat_now_ns();
         int want = !h264_off && C.h264 ? 2 : 1;
-        int fps = want == 2 ? stream_fps_wanted() : 30;
+        int fps = want == 2 && !C.slow ? stream_fps_wanted() : 30;
         // a new browser (its page starts on VP8 and must hear the codec), a new size, a browser that decodes H.264, or
         // a failed encoder
         if (codec != want || vw != w || vh != h || client != C.gen || (codec == 2 && fps != g_fps_now)) {
