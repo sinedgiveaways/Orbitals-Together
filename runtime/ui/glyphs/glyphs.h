@@ -19,6 +19,10 @@ int glyphs_kind(void);
 // Changes whenever the icons to draw change (device, controller, bindings, setting); polled by the upload path.
 uint32_t glyphs_generation(void);
 
+// The game's own prompts (native_prompts.c): checks the 1.0.5 character screen in the loaded image and hooks its
+// selection change. Before hostfn_seal.
+void native_prompts_boot(void);
+
 #ifdef __cplusplus
 }
 #endif

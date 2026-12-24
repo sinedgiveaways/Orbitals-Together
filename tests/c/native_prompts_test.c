@@ -26,6 +26,7 @@ int plat_mem_read(uint64_t a,void*out,size_t n){if(!plat_mem_readable(a,n))retur
 uint32_t mem_query(uint64_t a,RtMemoryInfo*m){if(!contained(a,1,ptr(arena),1048576))return 1;*m=(RtMemoryInfo){.base=ptr(arena),.size=1048576,.perm=3};return 0;}
 void rt_log(const char *fmt,...){}
 static void nothing(Cpu*c){}
+void rt_register_guest_hook(uint64_t a,GuestFn h,GuestFn*o){(void)a;(void)h;*o=NULL;}
 GuestFn rt_dispatch_lookup(uint64_t pc){return pc==FNAME?nothing:NULL;}
 uint64_t rt_call(Cpu*c,uint64_t fn,int n,...){
     assert(fn==FNAME&&n==3);va_list va;va_start(va,n);uint64_t out=va_arg(va,uint64_t),st=va_arg(va,uint64_t),fl=va_arg(va,uint64_t);va_end(va);assert(fl==0);
@@ -147,6 +148,33 @@ int main(int argc,char**argv){
                 assert(*slot==textures[dest][mine?1:2]);count++;
             }
             p64(lp+0x30,0);
+        }
+        // The character screen's cards: the panel's screen says who is on Maki (player 2 on Maki after a swap).
+        {
+            unsigned char *ptree=take(0x40),*screen=take(0x900),*card1=take(0x400),*card2=take(0x400);
+            p64(panel+0x20,ptr(ptree));p64(ptree+0x20,ptr(screen));p64(screen+0x818,ptr(card1));p64(screen+0x820,ptr(card2));
+            screen_ok=1;
+            int dest=-1;for(unsigned b=0;b<NKEYS;b++)if(map.pads[PAD_LAYOUT_XBOX][b].action==keys[0].action){dest=b;break;}
+            static const struct { int c1, s1, c2, s2, maki; } cases[] = {
+                {1,1,2,3,0}, {2,3,1,1,1}, {0,2,1,1,1}, {2,3,0,0,1}, {1,1,1,1,1},   // the last: both Maki, the order before holds
+            };
+            for(unsigned t=0;t<sizeof cases/sizeof cases[0];t++)for(unsigned k=2;k<4;k++){
+                card1[0x388]=(unsigned char)cases[t].c1;card1[0x378]=(unsigned char)cases[t].s1;
+                card2[0x388]=(unsigned char)cases[t].c2;card2[0x378]=(unsigned char)cases[t].s2;
+                p64(panel+0x18,2000+k);p64(screen+(k==2?0x7f8:0x800),ptr(panel));
+                Cpu c=setup(0,1);c.x[6]=ptr(lp);c.x[30]=ACTION_RET_WIDGET_X19;c.x[19]=ptr(w);rt_native_prompt_action(&c,original_action);
+                int player=panels[k].character==1?cases[t].maki:1-cases[t].maki;
+                assert(*slot==textures[dest][player?2:1]);count++;
+                assert(maki_player==cases[t].maki);
+            }
+            // The cutscene's skip prompts keep the order the character screen left.
+            for(unsigned k=4;k<6;k++){
+                p64(panel+0x18,2000+k);p64(panel+0x20,0);
+                Cpu c=setup(0,1);c.x[6]=ptr(lp);c.x[30]=ACTION_RET_WIDGET_X19;c.x[19]=ptr(w);rt_native_prompt_action(&c,original_action);
+                assert(*slot==textures[dest][(panels[k].character==1?1:0)?2:1]);count++;
+                p64(panel+0x20,ptr(ptree));
+            }
+            maki_player=-1;screen_ok=0;p64(panel+0x20,0);
         }
         p64(panel+0x18,0x77);{Cpu c=setup(0,1);c.x[6]=ptr(lp);c.x[30]=ACTION_RET_WIDGET_X19;c.x[19]=ptr(w);rt_native_prompt_action(&c,original_action);}
         assert(*slot!=textures[0][2]);count++;   // another panel: the owner's (player 1's)

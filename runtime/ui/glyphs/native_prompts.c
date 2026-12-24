@@ -170,14 +170,14 @@ static int init_names(Cpu *c) {
     report(0,ok?"native face keys verified":"native key identity mismatch; stock retained",0);
     return ok;
 }
-// Off by default: one atomic load per call while the setting has not changed (these run on the game thread).
+// On by default: one atomic load per call while the setting has not changed (these run on the game thread).
 static int enabled(void) {
     static unsigned seen = ~0u;
     static int on;
     unsigned v = cfg_version();
     if (__atomic_load_n(&seen, __ATOMIC_ACQUIRE) != v) {
-        const char *opt = cfg_get("ORBITALS_NATIVE_PROMPTS");
-        __atomic_store_n(&on, opt && !strcmp(opt, "1"), __ATOMIC_RELAXED);
+        const char *opt = cfg_get("ORBITALS_NATIVE_PROMPTS");   // on unless 0 (Sined, 24/12/2026)
+        __atomic_store_n(&on, !opt || strcmp(opt, "0") != 0, __ATOMIC_RELAXED);
         __atomic_store_n(&seen, v, __ATOMIC_RELEASE);
     }
     return __atomic_load_n(&on, __ATOMIC_RELAXED);
@@ -351,21 +351,123 @@ static int p1_character(uint64_t lp) {
     }else why_no_character(6,pc,0);
     return 0;
 }
+// ---- the character screen's cards (Codex's handoff of 24/12/2026, checked against the 1.0.5 ExeFS)
+// UOrbFrontEndCharacterSelectScreen: MakiReady +0x7f8, OmuraReady +0x800 (reflection params main+0x8868fe0,
+// main+0x8869020), PlayerOneSelectionCard +0x818, PlayerTwoSelectionCard +0x820 (main+0x88690e0, main+0x8869120). A card
+// shows character +0x388 (1 Maki, 2 Omura) in state +0x378 (main+0x463df98/0x463dfac write them: 1 for Maki, 3 for
+// Omura; main+0x463c7c0 writes 2 when it is let go). The screen's selection-change callback main+0x463bf00 (bound to the
+// player state's delegate at main+0x463a098) updates the cards; the hook below then asks the two "Ready?" icons again.
+#define SCREEN_MAKI_READY 0x7f8ull
+#define SCREEN_OMURA_READY 0x800ull
+#define SCREEN_CARD_1 0x818ull
+#define SCREEN_CARD_2 0x820ull
+#define CARD_STATE 0x378ull
+#define CARD_CHARACTER 0x388ull
+#define SELECT_CHANGED (BASE + 0x463bf00ull)
+#define ICON_SET_ACTION (BASE + 0x40c7580ull)   // OrbInputIcon's setter: (widget, action), the action kept at +0x398
+#define ICON_ACTION 0x398ull
+static int maki_player = -1;   // the player on Maki's side (0, 1), -1 unknown; the cutscene skip prompts use it too
+static uint64_t ready_icon[2], ready_panel[2], ready_screen;   // Maki's and Omura's "Ready?" icons, as last asked
+static int screen_ok;   // 1 the words and offsets below were found at boot
+static int card_character(uint64_t card) {
+    uint8_t st=0, ch=0;
+    if(!card||(card&7)||!readmem(card+CARD_STATE,&st,1)||!readmem(card+CARD_CHARACTER,&ch,1))return 0;
+    return (st==1||st==3)&&(ch==1||ch==2)?ch:0;
+}
+// Maki's player from the screen's two cards; -1 when neither card shows a character, or both the same one (a
+// passing state): the last order then holds.
+static int cards_maki_player(uint64_t screen) {
+    uint64_t c1=0, c2=0;
+    if(!screen||!__atomic_load_n(&screen_ok,__ATOMIC_ACQUIRE)||!readmem(screen+SCREEN_CARD_1,&c1,8)||
+       !readmem(screen+SCREEN_CARD_2,&c2,8))return -1;
+    int a=card_character(c1), b=card_character(c2);
+    if(a&&b&&a==b)return -1;
+    if(a)return a==1?0:1;
+    if(b)return b==1?1:0;
+    return -1;
+}
+static void publish_maki_player(int p) {
+    if(p<0)return;
+    if(__atomic_exchange_n(&maki_player,p,__ATOMIC_RELAXED)!=p)
+        rt_log("native prompts: character select: Maki=J%d Omura=J%d",p+1,2-p);
+}
 // The player of the menu panel the prompt widget sits in (panels[]), -1 for another widget. lp: player 1's local
-// player (the panel's owner), for the character panels.
+// player (the panel's owner), for the character panels when no card says.
 static int panel_player(uint64_t widget, uint64_t lp) {
     uint64_t tree=0, panel=0, name=0;
     if(!widget||!readmem(widget+0x20,&tree,8)||!tree||(tree&7)||!readmem(tree+0x20,&panel,8)||!panel||(panel&7)||
        !readmem(panel+0x18,&name,8)||!name)return -1;
     for(unsigned i=0;i<NPANELS;i++)if(panel_names[i]==name){
         if(!panels[i].character)return panels[i].player;
-        int ch=p1_character(lp);
-        static int logged;
-        if(ch&&__atomic_exchange_n(&logged,ch,__ATOMIC_RELAXED)!=ch)
-            rt_log("native prompts: player 1 plays %s",ch==1?"Maki":"Omura");
-        return ch?(panels[i].character==ch?0:1):panels[i].player;
+        // a "Ready?" panel on the character screen: its screen (panel < WidgetTree < screen) holds the cards
+        uint64_t ptree=0, screen=0, mine=0;
+        int ready=i==2||i==3;
+        if(ready&&readmem(panel+0x20,&ptree,8)&&ptree&&!(ptree&7)&&readmem(ptree+0x20,&screen,8)&&screen&&!(screen&7)&&
+           readmem(screen+(i==2?SCREEN_MAKI_READY:SCREEN_OMURA_READY),&mine,8)&&mine==panel){
+            unsigned k=i-2;
+            __atomic_store_n(&ready_panel[k],panel,__ATOMIC_RELAXED);
+            __atomic_store_n(&ready_icon[k],widget,__ATOMIC_RELAXED);
+            __atomic_store_n(&ready_screen,screen,__ATOMIC_RELAXED);
+            publish_maki_player(cards_maki_player(screen));
+        }
+        int maki=__atomic_load_n(&maki_player,__ATOMIC_RELAXED);
+        if(maki<0){
+            int ch=p1_character(lp);
+            if(ch)maki=ch==1?0:1;
+        }
+        if(maki<0)return panels[i].player;
+        return panels[i].character==1?maki:1-maki;
     }
     return -1;
+}
+// The two "Ready?" icons asked again through the game's own setter, on the game thread (inside the selection-change
+// callback), once the order changed. Each icon must still sit in its panel of that screen and not be on its way out
+// (ObjectFlags +8: RF_BeginDestroyed 0x8000, RF_FinishDestroyed 0x10000).
+static void refresh_ready_icons(Cpu *c, uint64_t screen) {
+    int was=__atomic_load_n(&maki_player,__ATOMIC_RELAXED), now=cards_maki_player(screen);
+    if(now<0||now==was)return;
+    publish_maki_player(now);
+    if(__atomic_load_n(&ready_screen,__ATOMIC_RELAXED)!=screen||!rt_dispatch_lookup(ICON_SET_ACTION))return;
+    int done=0;
+    for(unsigned k=0;k<2;k++){
+        uint64_t icon=__atomic_load_n(&ready_icon[k],__ATOMIC_RELAXED), tree=0, up=0, action=0, mine=0;
+        uint32_t flags=0;
+        if(!icon||!readmem(screen+(k?SCREEN_OMURA_READY:SCREEN_MAKI_READY),&mine,8)||
+           mine!=__atomic_load_n(&ready_panel[k],__ATOMIC_RELAXED)||!readmem(icon+0x20,&tree,8)||!tree||(tree&7)||
+           !readmem(tree+0x20,&up,8)||up!=mine||!readmem(icon+8,&flags,4)||(flags&0x18000)||
+           !readmem(icon+ICON_ACTION,&action,8)||!action||(action&7))continue;
+        Cpu saved=*c;
+        rt_call(c,ICON_SET_ACTION,2,icon,action);
+        *c=saved;
+        done++;
+    }
+    rt_log("native prompts: character select: Maki=J%d Omura=J%d (%d ready prompts refreshed)",now+1,2-now,done);
+}
+static GuestFn select_changed_original;
+static void select_changed(Cpu *c) {
+    uint64_t screen=c->x[0];
+    select_changed_original(c);
+    if(enabled()&&__atomic_load_n(&name_state,__ATOMIC_ACQUIRE)==2)refresh_ready_icons(c,screen);
+}
+// At boot, before the dispatch table is built: the words above checked in the loaded image, then the hook registered.
+void native_prompts_boot(void) {
+    static const struct { uint64_t at; uint32_t v; int half; } w[] = {
+        {BASE+0x463bf00ull,0xd503237f,0}, {BASE+0x463bf04ull,0xd10183ff,0}, {BASE+0x463bf08ull,0xf9400008,0},
+        {BASE+0x463a098ull,0x1000f342,0}, {BASE+0x40c7580ull,0xd503237f,0}, {BASE+0x40c7584ull,0xd101c3ff,0},
+        {BASE+0x40c75c4ull,0xf901ce74,0}, {BASE+0x463df98ull,0x390e2293,0}, {BASE+0x463dfacull,0x390de288,0},
+        {BASE+0x8868fe0ull+50,0x7f8,1}, {BASE+0x8869020ull+50,0x800,1}, {BASE+0x88690e0ull+50,0x818,1},
+        {BASE+0x8869120ull+50,0x820,1},
+    };
+    for(unsigned i=0;i<sizeof w/sizeof w[0];i++){
+        uint32_t v=0;
+        if(!readmem(w[i].at,&v,w[i].half?2:4)||v!=w[i].v){
+            rt_log("native prompts: character screen not recognised (%#llx): its prompts follow player 1's character",
+                   (unsigned long long)w[i].at);
+            return;
+        }
+    }
+    __atomic_store_n(&screen_ok,1,__ATOMIC_RELEASE);
+    rt_register_guest_hook(SELECT_CHANGED,select_changed,&select_changed_original);
 }
 static void log_panel(Cpu *c, uint64_t widget, int player, int platform) {
     if(!widget||!name_helpers())return;

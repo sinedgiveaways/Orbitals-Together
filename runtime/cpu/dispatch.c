@@ -200,6 +200,19 @@ void rt_register_host(uint64_t addr, GuestFn fn) {
     g_nhost++;
 }
 
+// rt_register_guest_hook (core/base/host.h): placed in the host registry once the table is built.
+static struct { uint64_t addr; GuestFn hook, *original; } g_hooks[8];
+static int g_nhooks;
+
+void rt_register_guest_hook(uint64_t addr, GuestFn hook, GuestFn *original) {
+    if (g_ready) rt_fatal("rt_register_guest_hook(%#llx) after rt_dispatch_init", (unsigned long long)addr);
+    if (!addr || (addr & 3) || !hook || !original || g_nhooks == 8)
+        rt_fatal("rt_register_guest_hook: bad entry %#llx", (unsigned long long)addr);
+    *original = NULL;
+    g_hooks[g_nhooks].addr = addr, g_hooks[g_nhooks].hook = hook, g_hooks[g_nhooks].original = original;
+    g_nhooks++;
+}
+
 static void *table_alloc(uint64_t bytes) {
     return plat_mem_alloc(bytes);   // zero pages, backed on first write
 }
@@ -272,6 +285,21 @@ void rt_dispatch_init(const RtModule *mods, int count) {
         for (uint64_t k = 0; k < m->count; k++)
             slot[(m->addrs[k] - lo) >> 2] = (uint32_t)((uintptr_t)m->fns[k] - anchor);
         g_functions += m->count;
+    }
+    // Guest hooks: the slot emptied, so rt_dispatch takes the slow path to the host registry, which holds the hook.
+    for (int i = 0; i < g_nhooks; i++) {
+        uint64_t a = g_hooks[i].addr, k = (a - lo) >> 2;
+        if (a < lo || k >= slots || !slot[k]) {
+            rt_log("dispatch: no lifted function at %#llx: its hook is dropped", (unsigned long long)a);
+            continue;
+        }
+        if (host_lookup(a)) rt_fatal("dispatch: %#llx hooked twice", (unsigned long long)a);
+        *g_hooks[i].original = (GuestFn)(anchor + slot[k]);
+        slot[k] = 0;
+        uint64_t h = host_hash(a);
+        while (g_host[h].addr) h = (h + 1) & (HOST_CAP - 1);
+        g_host[h].addr = a, g_host[h].fn = g_hooks[i].hook;
+        g_nhost++;
     }
     table_seal(slot, bytes);
 

@@ -88,6 +88,12 @@ static inline void ret_d(Cpu *c, double d) { uint64_t b; memcpy(&b, &d, 8); c->v
 // Every host function is a GuestFn at a synthetic address RT_HOSTFN_BASE + 16*i. It runs on the calling guest thread,
 // may clobber x0-x18, v0-v7, v16-v31, must preserve x19-x29, sp, v8-v15, tpidr, and returns to the guest BL site with
 // a C return. On entry c->pc holds the function's own synthetic address.
+// Run `hook` instead of the lifted guest function at addr when it is reached through rt_dispatch (an indirect call:
+// a delegate, a virtual call); direct calls in the lifted code still go straight to it. The table slot is left empty
+// and the hook found in the host registry; *original gets the lifted function (NULL when addr starts none: the hook is
+// then dropped, with a log line). Only before hostfn_seal, at most 8. Defined in cpu/dispatch.c; declared here so that
+// runtime/cpu/*.h, which make the game code's id, stay as they are.
+void rt_register_guest_hook(uint64_t addr, GuestFn hook, GuestFn *original);
 typedef struct { const char *name; GuestFn fn; } RtHostEntry;
 #define RT_CAT2(a, b) a##b
 #define RT_CAT(a, b) RT_CAT2(a, b)

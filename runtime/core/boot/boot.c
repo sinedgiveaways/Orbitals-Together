@@ -18,6 +18,7 @@
 #include "vk.h"
 #include "platform/platform.h"
 #include "version.h"
+#include "glyphs.h"
 
 #define SYM_INIT_START "_ZN2nn4init5StartEmmPFvvES2_S2_"
 // The first nvnBootstrapLoader call is checked against version.c nvn_ret when the row has one; without it, where it
@@ -399,6 +400,7 @@ void rt_boot(void) {
     cb_addr[0] = hostfn_register("<rtld loader_ready>", cb_loader_ready);
     cb_addr[1] = hostfn_register("<rtld module_inits>", cb_module_inits);
     cb_addr[2] = hostfn_register("<rtld module_finis>", cb_module_finis);
+    native_prompts_boot();   // a guest hook: before the dispatch table is built
     hostfn_seal();
     uint64_t held = plat_now_ms();
     if (warm) plat_thread_join(warm);
