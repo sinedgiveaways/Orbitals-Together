@@ -42,6 +42,9 @@ static int shots;
 
 int diag_on(void) { return on > 0; }
 
+// The run's captures folder (session_dir), "" before diag_defaults made it or without ORBITALS_DIAGNOSTIC.
+const char *diag_session_path(void) { return on > 0 ? session : ""; }
+
 static void session_dir(void) {
     if (*session) return;
     struct tm t;

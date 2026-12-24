@@ -235,6 +235,7 @@ static void upload(Tex *e) {
                 rg[k].bufferRowLength = w, rg[k].bufferImageHeight = h;
             } else {
                 rg[k].bufferRowLength = rb / (uint32_t)bpb * (uint32_t)bw, rg[k].bufferImageHeight = rows * (uint32_t)bh;
+                if (lv == 0 && ly == 0 && sl == 1) lobby_art_seen(e->pub.addr, d->format, w, h, dst, rb);
                 if (lv == 0 && ly == 0 && sl == 1 && glyphs_apply(e->pub.addr, d->format, w, h, dst, rb)) {
                     g_glyph_addr = e->pub.addr;   // the button icon sheet (vk_glyphs_due)
                     g_glyph_gen = glyphs_generation();

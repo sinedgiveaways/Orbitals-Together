@@ -19,6 +19,9 @@ int glyphs_kind(void);
 // Changes whenever the icons to draw change (device, controller, bindings, setting); polled by the upload path.
 uint32_t glyphs_generation(void);
 
+// The lobby's controller pictures (lobby_art.c): for now only logged, and saved with ORBITALS_DIAGNOSTIC, once each.
+void lobby_art_seen(uint64_t addr, int format, uint32_t w, uint32_t h, const uint8_t *lin, uint32_t row);
+
 // The game's own prompts (native_prompts.c): checks the 1.0.5 character screen in the loaded image and hooks its
 // selection change. Before hostfn_seal.
 void native_prompts_boot(void);
