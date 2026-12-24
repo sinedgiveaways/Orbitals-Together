@@ -8518,3 +8518,7 @@ quand F1 est ouvert. Ajouter `controller-photos.txt` aux entrées de licences de
 ## 24/12/2026 — README : partie 4 « Fonctionnalités » (Kiro)
 
 - Texte de la liste validé par Sined (sans les icônes par joueur, sans les photos, sans le diagnostic, sans « expérimental » pour la coop par Internet). Ajouté en partie 4 de `README.fr.md` et, traduit, en `## 4. Features` de `README.md`. Les parties suivantes passent de 4-10 à 5-11, avec le sommaire, les ancres et les renvois (« partie 5/6 » devient 6/7 ; le renvoi « partie 8 » vers « Forker », déjà faux, devient 10). Les noms de menus ont été vérifiés dans `fr.po` et `orbitals.pot` (Écran, Graphismes, Menu, Profils, « Ouvrir le dossier des sauvegardes », « Restaurer », « Passer les logos de démarrage »).
+
+## 24/12/2026 — Firefox en 720p à 60 fps : marche (Kiro)
+
+- Sined a testé : Firefox suit le flux en 720p à 60 fps. La note de la 0.7.5 (« avec Firefox, choisissez le 720p ») est donc confirmée. Seul le 1080p60 fait repasser Firefox à 30.
