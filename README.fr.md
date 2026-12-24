@@ -10,7 +10,7 @@ Orbitals Together est une recompilation statique d'Orbitals Deluxe Edition (Nint
 du jeu est recompilé pour PC à partir de **votre propre copie du jeu**, et le rendu passe par Vulkan. Il n'y a ni
 émulateur, ni fichier du jeu dans ce dépôt.
 
-- Version actuelle : **0.7.4**
+- Version actuelle : **0.7.5**
 - Jeu pris en charge : **Orbitals Deluxe Edition 1.0.5**
 - Système : Windows 10 ou 11, 64 bits
 
@@ -53,7 +53,7 @@ se font aussi ici.
 ## 2. Télécharger le build
 
 1. Ouvrez la page des versions : **[Releases](https://github.com/sinedgiveaways/Orbitals-Together/releases/latest)**.
-2. Téléchargez le fichier **`orbitals-together-0.7.4-windows-x64.zip`**.
+2. Téléchargez le fichier **`orbitals-together-0.7.5-windows-x64.zip`**.
 3. Décompressez-le, par exemple dans `C:\Users\<vous>\Downloads\`. Le zip crée un dossier
    **`orbitals-together`**, qui sera le dossier du jeu. Évitez `C:\Program Files` : le programme écrit ses fichiers
    dans son propre dossier.
@@ -182,14 +182,16 @@ votre côté : pas de Steam, pas de port à ouvrir.
 4. Lancez une **Partie locale** à 2 joueurs.
 
 - **Un seul ami** : avec deux manettes branchées sur votre PC, il n'y a plus de place ; débranchez la deuxième.
-- Jusqu'à 30 images par seconde. **F1 > Jeu > Qualité du partage navigateur** : 480p (environ 1,5 Mb/s d'envoi depuis
-  votre PC), 720p (4,5 Mb/s, par défaut) ou 1080p (8 Mb/s, plus de travail pour votre processeur) ; le débit suit
-  ensuite la connexion. Le bouton **Stats** de la page affiche le délai, les images par seconde et le débit.
+- 30 images par seconde, ou 60 avec **F1 > Jeu > Images par seconde du partage navigateur** quand la génération
+  d'images est active (Chrome ou Edge en 1080p ; avec Firefox, choisissez le 720p). **F1 > Jeu > Qualité du partage
+  navigateur** : 480p (environ 1,5 Mb/s d'envoi depuis votre PC), 720p (4,5 Mb/s, par défaut) ou 1080p (8 Mb/s, plus
+  de travail pour votre processeur) ; le débit suit ensuite la connexion. Le bouton **Stats** de la page affiche le
+  délai, les images par seconde et le débit.
 - **Le lien est la clé** : quiconque l'a peut rejoindre tant que le stream tourne. F1 > Jeu > **Arrêter** y met fin,
   tout comme quitter le jeu.
 - La manette de votre ami suit votre réglage F1 > Commandes > **Disposition des boutons** : en Automatique, une manette
-  Xbox ou PlayStation suit ce qui est écrit sur ses boutons. Pour des icônes Xbox sur les deux moitiés de l'écran,
-  réglez F1 > Commandes > **Icônes des boutons** sur Xbox.
+  Xbox ou PlayStation suit ce qui est écrit sur ses boutons. Les invites du jeu montrent la manette de chaque joueur
+  (la vôtre sur votre moitié, celle de votre ami sur la sienne).
 
 ## 7. Réglages graphiques
 
@@ -254,7 +256,7 @@ version, dans le respect de la licence GPL-3.0.
   workflow compile `orbitals-together.exe` (compilation croisée depuis Linux avec llvm-mingw) et fournit le paquet
   complet en artefact. En local, sous Linux : `uv run tools/build/windeps.py`, puis
   `uv run tools/build/build.py --target windows --dist --runtime-only`, `uv run tools/build/dist.py --target windows`
-  et `uv run tools/build/release.py --target windows --version 0.7.4`.
+  et `uv run tools/build/release.py --target windows --version 0.7.5`.
 - **Avant de modifier**, lisez [AGENTS.md](AGENTS.md) et [CONTRIBUTING.md](CONTRIBUTING.md) : pas d'émulation (ni
   interpréteur CPU ni émulation GPU), **aucun fichier du jeu dans git**, licences compatibles GPL-3.0 uniquement,
   comportement de la console par défaut. [DEVELOPMENT.md](DEVELOPMENT.md) décrit l'organisation du code et
@@ -274,6 +276,9 @@ version, dans le respect de la licence GPL-3.0.
 Ce que chaque version a ajouté ou corrigé, de la plus récente à la plus ancienne. Les notes complètes, avec ce qui a
 été testé et les problèmes connus, sont dans [CHANGELOG.md](CHANGELOG.md) (en anglais).
 
+- **0.7.5** (24/12/2026) : les invites du jeu montrent **la manette de chaque joueur** (icônes PlayStation ou Xbox),
+  des photos des manettes sur l'écran de la partie locale, le partage navigateur jusqu'à 60 images par seconde, et le
+  Set up ne manque plus de mémoire. Refaites le Set up après la mise à jour.
 - **0.7.4** (23/12/2026) : la coop par Internet s'appaire avec des boutons copier et coller dans le launcher, le
   launcher montre ce que change une mise à jour, et les sauvegardes précédentes se restaurent depuis la page Profils.
 - **0.7.3** (23/12/2026) : **coop en LAN par Internet** (expérimental), et le partage navigateur encodé par la carte

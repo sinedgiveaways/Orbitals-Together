@@ -10,7 +10,7 @@ Orbitals Together is a static recompilation of Orbitals Deluxe Edition (Nintendo
 code is recompiled for the PC from **your own copy of the game**, and it renders through Vulkan. There is no emulator
 and no game file in this repository.
 
-- Current version: **0.7.4**
+- Current version: **0.7.5**
 - Supported game: **Orbitals Deluxe Edition 1.0.5**
 - System: Windows 10 or 11, 64-bit
 
@@ -52,7 +52,7 @@ make it better (see part 8). Development, test builds and bug reports happen her
 ## 2. Download the build
 
 1. Open the releases page: **[Releases](https://github.com/sinedgiveaways/Orbitals-Together/releases/latest)**.
-2. Download **`orbitals-together-0.7.4-windows-x64.zip`**.
+2. Download **`orbitals-together-0.7.5-windows-x64.zip`**.
 3. Unzip it, for example into `C:\Users\<you>\Downloads\`. The zip creates an **`orbitals-together`** folder, which
    becomes the game folder. Avoid `C:\Program Files`: the program writes its files into its own folder.
 
@@ -176,13 +176,14 @@ no Steam, no port to open.
 4. Start a **Local play** game for 2 players.
 
 - **One friend**: with two controllers plugged into your PC there is no free player; unplug the second one.
-- Picture up to 30 frames a second. **F1 > Game > Browser stream quality**: 480p (about 1.5 Mb/s of upload from your
-  PC), 720p (4.5 Mb/s, the default) or 1080p (8 Mb/s, more work for your processor); the rate then follows the
-  connection. The page's **Stats** button shows the delay, the frames a second and the rate.
+- Picture at 30 frames a second, or 60 with **F1 > Game > Browser stream frames per second** when frame generation is
+  on (Chrome or Edge at 1080p; with Firefox, choose 720p). **F1 > Game > Browser stream quality**: 480p (about 1.5
+  Mb/s of upload from your PC), 720p (4.5 Mb/s, the default) or 1080p (8 Mb/s, more work for your processor); the rate
+  then follows the connection. The page's **Stats** button shows the delay, the frames a second and the rate.
 - **The link is the key**: anyone who has it can join while the stream runs. F1 > Game > **Stop** ends it, and so
   does quitting the game.
 - Your friend's gamepad follows your F1 > Controls > **Button layout**: in Automatic, an Xbox or PlayStation pad goes
-  by its labels. For Xbox button icons on both halves of the screen, set F1 > Controls > **Button icons** to Xbox.
+  by its labels. The game's prompts show each player's own controller (yours on your half, your friend's on theirs).
 
 ## 7. Graphics settings
 
@@ -245,7 +246,7 @@ own version, under the terms of the GPL-3.0.
   compiles `orbitals-together.exe` (cross-compiled from Linux with llvm-mingw) and gives the full package as an
   artifact. Locally, on Linux: `uv run tools/build/windeps.py`, then
   `uv run tools/build/build.py --target windows --dist --runtime-only`, `uv run tools/build/dist.py --target windows`
-  and `uv run tools/build/release.py --target windows --version 0.7.4`.
+  and `uv run tools/build/release.py --target windows --version 0.7.5`.
 - **Before changing anything**, read [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md): no emulation (no
   CPU interpreter, no GPU emulation), **no game file in git**, GPL-3.0-compatible licenses only, the console's
   behaviour by default. [DEVELOPMENT.md](DEVELOPMENT.md) describes how the code is organized and
@@ -265,6 +266,9 @@ own version, under the terms of the GPL-3.0.
 What each version added or fixed, newest first. The full notes, with what was tested and the known issues, are in
 [CHANGELOG.md](CHANGELOG.md).
 
+- **0.7.5** (24/12/2026): the game's prompts show **each player's controller** (PlayStation or Xbox icons), photos
+  of the controllers on the local game's screen, the browser stream up to 60 frames a second, and the setup no longer
+  runs out of memory. Run the setup again after updating.
 - **0.7.4** (23/12/2026): Internet co-op paired with copy and paste buttons in the launcher, the launcher shows what
   an update changes, and previous saves can be restored from the Profiles page.
 - **0.7.3** (23/12/2026): **LAN co-op over the internet** (experimental), and the browser stream encoded by the
