@@ -8,9 +8,9 @@
 typedef struct H264Enc H264Enc;
 typedef void (*H264Out)(void *user, int key, const uint8_t *data, size_t size);   // one access unit, Annex B
 
-// A hardware encoder for w x h at kbps and 30 fps, low latency, no B-frames, constrained baseline; NULL (logged) when
+// A hardware encoder for w x h at fps and kbps, low latency, no B-frames, constrained baseline; NULL (logged) when
 // there is none. name gets the encoder's name for the log.
-H264Enc *h264_open(int w, int h, int kbps, char *name, size_t cap);
+H264Enc *h264_open(int w, int h, int fps, int kbps, char *name, size_t cap);
 // One NV12 picture (w * h luma then w * h / 2 interleaved chroma). The access units that come out go to out. 0, or -1
 // when the encoder failed (the caller goes back to VP8).
 int h264_encode(H264Enc *e, const uint8_t *nv12, int force_key, H264Out out, void *user);

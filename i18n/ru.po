@@ -2181,6 +2181,17 @@ msgstr ""
 "Мбит/с) или 1080p (8 Мбит/с), что сильнее нагружает процессор этого ПК. Затем битрейт "
 "подстраивается под соединение. Применяется сразу."
 
+msgctxt "UI_MENU_STREAM_FPS"
+msgid "Browser stream frames per second"
+msgstr ""
+
+msgctxt "UI_MENU_STREAM_FPS_DESC"
+msgid ""
+"60 sends your friend the frames frame generation makes as well (turn it on in the Screen tab): "
+"smoother, not more responsive, and up to one more frame of delay. Only with an H.264 stream (the "
+"Stats of the page say); otherwise 30. Applies at once."
+msgstr ""
+
 msgctxt "UI_MENU_RENDER_SCALE"
 msgid "3D resolution"
 msgstr ""

@@ -363,6 +363,8 @@ static void rows_stream(void) {
     }
     static const char *const q[] = {"480p", "720p", "1080p"};
     opt_choice_list("ORBITALS_STREAM_QUALITY", UI_MENU_STREAM_QUALITY, q, q, 3, UI_MENU_STREAM_QUALITY_DESC);
+    static const char *const rates[] = {"30", "60"};   // stream_win.c stream_fps_wanted, applies at once
+    opt_choice_list("ORBITALS_STREAM_FPS", UI_MENU_STREAM_FPS, rates, rates, 2, UI_MENU_STREAM_FPS_DESC);
     if (st == WEBPLAY_OFF) opt_disable_next(UI_MENU_STREAM_OFF);
     if (opt_button("##webplay_stop", UI_MENU_STREAM_STOP, UI_MENU_STREAM_STOP_DESC, "") && st != WEBPLAY_OFF) webplay_stop();
 }

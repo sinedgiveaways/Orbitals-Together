@@ -58,6 +58,13 @@ static const StreamProfile *profile(void) {
 // last one's due time, and a frame up to a quarter period early passes. The rule before 0.7.1, 30 ms since the last
 // capture, refused a frame presented soon after a late one: 22.4 captures a second for 24.7 frames (22/12/2026).
 #define VIDEO_PERIOD_NS 33333333ull
+// ORBITALS_STREAM_FPS=60 (F1 > Game, 30 by default): the frames frame generation makes (vk_framegen.c) go out too, 60 a
+// second, with H.264 only (VP8 would double the processor's encoding). They are blitted with the game's frame and reach
+// webplay_push_video together, so the cadence follows each picture's display time (show_ns, vk_present_show_at) and
+// the encoder thread sends a frame no sooner after the one before than their display times are apart: a burst of two
+// would be drawn in one vsync in the browser. Without frame generation on, nothing changes: the game makes 30.
+static volatile int g_fps_now = 30;   // the cadence in use: 60 only with ORBITALS_STREAM_FPS=60 and H.264 running
+static int stream_fps_wanted(void) { return !strcmp(cfg_value("ORBITALS_STREAM_FPS"), "60") ? 60 : 30; }
 #define OPUS_FRAME 960            // 20 ms at 48 kHz
 #define AUDIO_RING (48000 * 2)    // one second of stereo samples
 
@@ -102,10 +109,14 @@ static void add(volatile int *x, int v) { __atomic_fetch_add(x, v, __ATOMIC_RELA
 static PlatEvent g_wake;
 static int g_wake_init;
 static PlatMutex g_in_lock = PLAT_MUTEX_INIT;
-static uint8_t *g_vin, *g_vwork;
+// The pictures handed over, oldest first (two: a game frame and the one frame generation made before it), and the
+// encoder's own copy. g_in_lock.
+typedef struct { uint8_t *px; int w, h, stride, rgba; uint64_t show; } VIn;
+static VIn g_vq[2];
+static int g_vq_n;
+static uint8_t *g_vwork;
 static size_t g_vcap;
-static int g_vin_ready, g_vin_w, g_vin_h, g_vin_stride, g_vin_rgba;
-static uint64_t g_vid_due_ns;   // when the next capture is due (webplay_push_video, the present thread)
+static uint64_t g_vid_due_ns;   // when the next capture is due, on the display clock (webplay_push_video)
 static float g_aring[AUDIO_RING];
 static uint64_t g_awr, g_ard;
 
@@ -700,31 +711,46 @@ static void encoder_main(void *arg) {
             memcpy(out + 1, &r100, 2), memcpy(out + 4, &ts, 4);
             ws_send(0x2, out, (size_t)n + 8, 0);
         }
-        // picture: the newest one handed over
+        // picture: the oldest one handed over
         plat_mutex_lock(&g_in_lock);
-        int ready = g_vin_ready, w = g_vin_w, h = g_vin_h, stride = g_vin_stride, rgba = g_vin_rgba;
+        int ready = g_vq_n > 0, w = 0, h = 0, stride = 0, rgba = 0;
+        uint64_t show = 0;
         if (ready) {
-            uint8_t *t = g_vin;
-            g_vin = g_vwork, g_vwork = t, g_vin_ready = 0;
+            VIn v = g_vq[0];
+            if (g_vq_n == 2) g_vq[0] = g_vq[1];
+            g_vq_n--;
+            g_vq[g_vq_n].px = g_vwork;   // the encoder's old copy becomes the freed slot's buffer
+            g_vwork = v.px, w = v.w, h = v.h, stride = v.stride, rgba = v.rgba, show = v.show;
         }
+        int more = g_vq_n > 0;
         plat_mutex_unlock(&g_in_lock);
+        if (more) plat_event_set(&g_wake);   // the next one right after this one
         if (!ready || !C.active) continue;
+        // spaced as shown: no sooner after the last frame sent than their display times are apart (60 a second)
+        static uint64_t last_show, last_sent;
+        uint64_t now_ns = plat_now_ns();
+        if (g_fps_now == 60 && last_show && show > last_show && show - last_show < 50000000ull &&
+            last_sent + (show - last_show) > now_ns)
+            plat_wait_ns(last_sent + (show - last_show) - now_ns);
+        last_show = show, last_sent = plat_now_ns();
         int want = !h264_off && C.h264 ? 2 : 1;
+        int fps = want == 2 ? stream_fps_wanted() : 30;
         // a new browser (its page starts on VP8 and must hear the codec), a new size, a browser that decodes H.264, or
         // a failed encoder
-        if (codec != want || vw != w || vh != h || client != C.gen) {
+        if (codec != want || vw != w || vh != h || client != C.gen || (codec == 2 && fps != g_fps_now)) {
             client = C.gen;
             if (vpx_ok) vpx_codec_destroy(&vpx), vpx_img_free(&img), vpx_ok = 0;
             h264_close(h264), h264 = NULL;
             codec = 0, vw = w, vh = h, target = profile()->kbps;
             if (want == 2) {
                 char name[128];
-                if ((h264 = h264_open(w, h, target, name, sizeof name))) {
+                if ((h264 = h264_open(w, h, fps, target, name, sizeof name))) {
                     codec = 2, hs = (H264Send){w, h, 1};
                     g_kbps_now = target;
+                    g_fps_now = fps;
                     C.need_kf = 1;
-                    rt_log("stream: H.264 %dx%d at %d kb/s, hardware encoder \"%s\" (ORBITALS_STREAM_QUALITY=%s)", w, h,
-                           target, name, profile()->name);
+                    rt_log("stream: H.264 %dx%d %d fps at %d kb/s, hardware encoder \"%s\" (ORBITALS_STREAM_QUALITY=%s)", w,
+                           h, fps, target, name, profile()->name);
                 } else h264_off = 1;
             }
             if (!codec && vpx_codec_enc_config_default(vpx_codec_vp8_cx(), &cfg, 0) == VPX_CODEC_OK) {
@@ -742,6 +768,7 @@ static void encoder_main(void *arg) {
                     if (vpx_img_alloc(&img, VPX_IMG_FMT_I420, (unsigned)w, (unsigned)h, 1)) {
                         vpx_codec_control(&vpx, VP8E_SET_CPUUSED, -8);
                         vpx_ok = 1, codec = 1, pts = 0;
+                        g_fps_now = 30;
                         g_kbps_now = target;
                         C.need_kf = 1;
                         send_codec("vp8");
@@ -809,24 +836,31 @@ int webplay_stats(int *rtt_ms, int *fps, int *kbps) {
     return g_running && C.active && g_rtt_ms > 0;
 }
 
-void webplay_push_video(const uint8_t *px, int w, int h, int stride, int rgba) {
+void webplay_push_video(const uint8_t *px, int w, int h, int stride, int rgba, uint64_t show_ns) {
     if (!g_running || !C.active || !px || w <= 0 || h <= 0) return;
-    uint64_t now = plat_now_ns();
-    if (now + VIDEO_PERIOD_NS / 4 < g_vid_due_ns) return;
-    g_vid_due_ns += VIDEO_PERIOD_NS;
-    if (g_vid_due_ns + VIDEO_PERIOD_NS < now) g_vid_due_ns = now;   // behind (a slower game, a pause): no burst after it
+    uint64_t now = show_ns ? show_ns : plat_now_ns(), period = g_fps_now == 60 ? VIDEO_PERIOD_NS / 2 : VIDEO_PERIOD_NS;
+    if (now + period / 4 < g_vid_due_ns) return;
+    g_vid_due_ns += period;
+    if (g_vid_due_ns + period < now || g_vid_due_ns > now + 4 * period)
+        g_vid_due_ns = now;   // behind (a slower game, a pause) or another clock: no burst after it
     size_t need = (size_t)stride * h;
     plat_mutex_lock(&g_in_lock);
     if (g_vcap < need) {
-        uint8_t *a = realloc(g_vin, need), *b = a ? realloc(g_vwork, need) : NULL;
-        if (a) g_vin = a;
-        if (b) g_vwork = b, g_vcap = need;
+        uint8_t *a = realloc(g_vq[0].px, need), *b = a ? realloc(g_vq[1].px, need) : NULL, *c = b ? realloc(g_vwork, need) : NULL;
+        if (a) g_vq[0].px = a;
+        if (b) g_vq[1].px = b;
+        if (c) g_vwork = c, g_vcap = need;
     }
     if (g_vcap >= need) {
         add(&s_cap, 1);
-        if (g_vin_ready) add(&s_over, 1);   // the encoder has not taken the previous one: it is lost
-        memcpy(g_vin, px, need);
-        g_vin_ready = 1, g_vin_w = w, g_vin_h = h, g_vin_stride = stride, g_vin_rgba = rgba;
+        if (g_vq_n == 2) {   // the encoder has not taken the oldest: it is lost, the newer moves up
+            add(&s_over, 1);
+            uint8_t *t = g_vq[0].px;
+            g_vq[0] = g_vq[1], g_vq[1].px = t, g_vq_n = 1;
+        }
+        VIn *v = &g_vq[g_vq_n++];
+        memcpy(v->px, px, need);
+        v->w = w, v->h = h, v->stride = stride, v->rgba = rgba, v->show = show_ns;
     }
     plat_mutex_unlock(&g_in_lock);
     plat_event_set(&g_wake);
