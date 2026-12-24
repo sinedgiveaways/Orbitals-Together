@@ -449,7 +449,7 @@ static void refresh_ready_icons(Cpu *c, uint64_t screen) {
 // What a callback saw, the first 16 times (Sined's run of build 8: no "character select" line at all).
 static void log_callback(const char *which, uint64_t screen) {
     static unsigned n;
-    if(__atomic_fetch_add(&n,1,__ATOMIC_RELAXED)>=16)return;
+    if(__atomic_fetch_add(&n,1,__ATOMIC_RELAXED)>=32)return;
     uint64_t c1=0,c2=0; uint8_t s1=0,h1=0,s2=0,h2=0;
     readmem(screen+SCREEN_CARD_1,&c1,8); readmem(screen+SCREEN_CARD_2,&c2,8);
     if(c1&&!(c1&7))readmem(c1+CARD_STATE,&s1,1),readmem(c1+CARD_CHARACTER,&h1,1);
@@ -465,6 +465,25 @@ static void select_changed(Cpu *c) {
     select_changed_original(c);
     if(!enabled())return;
     log_callback("selection changed",screen);
+    if(__atomic_load_n(&name_state,__ATOMIC_ACQUIRE)==2)refresh_ready_icons(c,screen);
+}
+// The swap reaches the callback through Unreal's reflection, not the native delegate: the UFunction thunks
+// execUpdateCharacterSelection (main+0x444cc10, its bl main+0x463bf00 at 0x444cd6c) and execOnPlayerReadyUp
+// (main+0x444c810, bl main+0x463c190 at 0x444c8d4) are called through ProcessEvent's function pointer and call the
+// callbacks directly (Sined's run of build 9: both callbacks hooked, never seen during the swap). x0 is the screen.
+static GuestFn exec_update_original, exec_ready_original;
+static void exec_update(Cpu *c) {
+    uint64_t screen=c->x[0];
+    exec_update_original(c);
+    if(!enabled())return;
+    log_callback("UpdateCharacterSelection",screen);
+    if(__atomic_load_n(&name_state,__ATOMIC_ACQUIRE)==2)refresh_ready_icons(c,screen);
+}
+static void exec_ready(Cpu *c) {
+    uint64_t screen=c->x[0];
+    exec_ready_original(c);
+    if(!enabled())return;
+    log_callback("OnPlayerReadyUp",screen);
     if(__atomic_load_n(&name_state,__ATOMIC_ACQUIRE)==2)refresh_ready_icons(c,screen);
 }
 // The screen's other player-state callback (bound at main+0x463a0cc to the delegate at +0x460, the ready state).
@@ -483,7 +502,9 @@ void native_prompts_boot(void) {
         {BASE+0x40c75c4ull,0xf901ce74,0}, {BASE+0x463df98ull,0x390e2293,0}, {BASE+0x463dfacull,0x390de288,0},
         {BASE+0x8868fe0ull+50,0x7f8,1}, {BASE+0x8869020ull+50,0x800,1}, {BASE+0x88690e0ull+50,0x818,1},
         {BASE+0x8869120ull+50,0x820,1}, {BASE+0x463c190ull,0xd503237f,0}, {BASE+0x463c194ull,0xa9bd7bfd,0},
-        {BASE+0x463a0ccull,0x10010622,0},
+        {BASE+0x463a0ccull,0x10010622,0}, {BASE+0x444cc10ull,0xd503237f,0}, {BASE+0x444cc14ull,0xd10103ff,0},
+        {BASE+0x444cd6cull,0x9407bc65,0}, {BASE+0x444c810ull,0xd503237f,0}, {BASE+0x444c814ull,0xd100c3ff,0},
+        {BASE+0x444c8d4ull,0x9407be2f,0},
     };
     for(unsigned i=0;i<sizeof w/sizeof w[0];i++){
         uint32_t v=0;
@@ -496,7 +517,9 @@ void native_prompts_boot(void) {
     __atomic_store_n(&screen_ok,1,__ATOMIC_RELEASE);
     rt_register_guest_hook(SELECT_CHANGED,select_changed,&select_changed_original);
     rt_register_guest_hook(BASE+0x463c190ull,ready_changed,&ready_changed_original);
-    rt_log("native prompts: character screen recognised: its two callbacks hooked");
+    rt_register_guest_hook(BASE+0x444cc10ull,exec_update,&exec_update_original);
+    rt_register_guest_hook(BASE+0x444c810ull,exec_ready,&exec_ready_original);
+    rt_log("native prompts: character screen recognised: its callbacks and their UFunction thunks hooked");
 }
 static void log_panel(Cpu *c, uint64_t widget, int player, int platform) {
     if(!widget||!name_helpers())return;
