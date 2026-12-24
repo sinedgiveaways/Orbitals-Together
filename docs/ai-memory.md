@@ -8344,7 +8344,17 @@ enum LobbyArt lobby_art_for_slot(int slot) {
   - enums `EPlayerCharacter` / `EOrbitalsPlayerCharacter` : None 0, Maki 1, Omura 2 ;
   - FPropertyParams du jeu : nom +0, RepNotify +8, flags +16, flags de génération +24, ObjectFlags +28 (0x45), ArrayDim u16 +48, **Offset u16 +50** ;
   - noms de classe : chaînes UTF-16 dans le GetPrivateStaticClass (adrp+add) qu'on retrouve par les FClassParams.
-- **Build 6** (`test-7472999`, Tests CI OK ; runtime seul, pas de Set up) :
+- **Build 6** (runtime seul, pas de Set up) :
   - `p1_character` : LP du J1 (x6) → PC (+0x30, vérifié par PC+0x348 == LP) → PlayerState (+0x2b0) ; s'il est `OrbFrontEndPlayerState` (IsA comme `main+0x3e5fd0`), lire `PlayerCharacterSelection`, sinon `MainCharacterEnum` du PC s'il est `OrbBasePlayerController`. Les panneaux Maki*/Omura* reviennent à J1 si c'est son personnage, sinon au J2 ; si le personnage est inconnu, on garde Maki = J1. Les offsets sont vérifiés au runtime **dans les tables de réflexion elles-mêmes** (u16 +50) et dans les mots des getters. Log : `native prompts: player 1 plays Maki|Omura` ;
   - 60 fps : l'attente de cadence est plafonnée à une période 60 Hz, et supprimée quand une autre image attend déjà. Nouveau compteur dans `frames/s` : `(… ms each, N paced)`.
 - Tests : C 358 cas PASS (dont l'échange des personnages, sur des tables et classes fabriquées), `docs/check.py` OK. `stream_win.c` n'a pas compilé en local (en-têtes opus et vpx absents), seulement en CI.
+
+## 24/12/2026 — Essai du build 6 (test-7472999) : 30 s de retard à 60 fps, personnages toujours faux ; build 7 (Kiro)
+
+- Diag `orbitals-diagnostic-20261224-030424.zip` (RTX 4080 ; J1 manette Xbox Series X, J2 au navigateur `holds a PlayStation gamepad`).
+- **60 fps** : le correctif de cadence marche côté hôte (60 captures, 0 écrasée, 60 encodées, `~34 paced`/s). Au premier passage du navigateur, 60 reçues, décodées et affichées. Au dernier, le navigateur reçoit et décode 57-60 images/s mais **n'en affiche que 46-51**, et sa file de décodage monte à **108, 192 puis 278 images** : d'où les ~30 s de retard que voit Sined. La file n'était bornée nulle part.
+- **Choix des personnages** : aucune ligne `player 1 plays` ni `character data not found`. `p1_character` a donc échoué en route sans rien logguer. Le panneau d'Omura reste au J2 par défaut.
+- **Build 7** (`test-3e82f6c`, Tests CI OK ; runtime seul, pas de Set up) :
+  - page : si `vdec.decodeQueueSize > 20` (les essais sains montaient jusqu'à 15), les images intermédiaires sont sautées jusqu'à l'image clé suivante, demandée tout de suite (`kf`, au plus toutes les 500 ms). Au 3e décrochage, la page envoie `{"type":"slow"}` et l'hôte repasse ce navigateur à 30 fps (`C.slow`, remis à 0 à chaque connexion ; log `stream: the browser's decoder falls behind at 60 frames a second: 30 for this browser`). Le retard reste donc borné à environ 1/3 s. JS vérifié avec `node --check` ;
+  - personnages : `p1_character` logge la raison d'un échec, une fois par raison (`player 1's character unknown: ... (adresses)`), essaie aussi le 2e global de classe (`0x9d11728`, getter `main+0x4453d70`, mots vérifiés), et retrouve le contrôleur parmi les mots du local player comme le pointeur dont le Player (+0x348) est ce local player, si +0x30 n'est pas le bon (log `the local player's controller is at +0x...`).
+- Tests : C 358 PASS, `docs/check.py` OK.
