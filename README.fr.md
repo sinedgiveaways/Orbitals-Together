@@ -15,7 +15,7 @@ du jeu est recompilé pour PC à partir de **votre propre copie du jeu**, et le 
 - Système : Windows 10 ou 11, 64 bits
 
 Ce dépôt contient les builds considérés comme définitifs et le code source complet de chaque version : tout le monde
-peut le forker pour l'améliorer (voir la partie 8). Le développement, les builds de test et les signalements de bugs
+peut le forker pour l'améliorer (voir la partie 10). Le développement, les builds de test et les signalements de bugs
 se font aussi ici.
 
 ---
@@ -25,13 +25,14 @@ se font aussi ici.
 1. [Ce qu'il vous faut](#1-ce-quil-vous-faut)
 2. [Télécharger le build](#2-télécharger-le-build)
 3. [Installer et recompiler le jeu](#3-installer-et-recompiler-le-jeu)
-4. [Jouer à deux en local](#4-jouer-à-deux-en-local)
-5. [Partie locale avec un ami à distance : Steam Remote Play Together](#5-partie-locale-avec-un-ami-à-distance--steam-remote-play-together)
-6. [Partie en ligne dans un navigateur](#6-partie-en-ligne-dans-un-navigateur)
-7. [Réglages graphiques](#7-réglages-graphiques)
-8. [En cas de problème](#8-en-cas-de-problème)
-9. [Forker et améliorer le projet](#9-forker-et-améliorer-le-projet)
-10. [Notes de version](#10-notes-de-version)
+4. [Fonctionnalités](#4-fonctionnalités)
+5. [Jouer à deux en local](#5-jouer-à-deux-en-local)
+6. [Partie locale avec un ami à distance : Steam Remote Play Together](#6-partie-locale-avec-un-ami-à-distance--steam-remote-play-together)
+7. [Partie en ligne dans un navigateur](#7-partie-en-ligne-dans-un-navigateur)
+8. [Réglages graphiques](#8-réglages-graphiques)
+9. [En cas de problème](#9-en-cas-de-problème)
+10. [Forker et améliorer le projet](#10-forker-et-améliorer-le-projet)
+11. [Notes de version](#11-notes-de-version)
 
 ---
 
@@ -47,8 +48,8 @@ se font aussi ici.
   Le jeu n'est pas fourni et ne le sera jamais : vous devez posséder le jeu et l'extraire vous-même.
 - Une connexion Internet pendant l'installation (des outils de NVIDIA, environ 130 Mo, sont téléchargés pour traduire
   les shaders du jeu).
-- Pour jouer avec un ami à distance par Steam : **Steam** installé et connecté (voir la partie 5). La partie en ligne
-  dans un navigateur ne demande rien de plus (voir la partie 6).
+- Pour jouer avec un ami à distance par Steam : **Steam** installé et connecté (voir la partie 6). La partie en ligne
+  dans un navigateur ne demande rien de plus (voir la partie 7).
 
 ## 2. Télécharger le build
 
@@ -89,7 +90,40 @@ La recompilation se fait **une seule fois**, sur votre PC, depuis le lanceur.
 Pendant le jeu, **F1** au clavier ou **Start + Select** à la manette ouvre le menu des paramètres (écran, graphismes,
 son, commandes, langue).
 
-## 4. Jouer à deux en local
+## 4. Fonctionnalités
+
+### Jouer à deux
+- **Écran partagé** avec deux manettes sur le même PC (partie 5).
+- **Steam Remote Play Together** : votre ami rejoint la partie locale depuis Steam, sans avoir le jeu (partie 6).
+- **Partie en ligne dans un navigateur** : votre ami joue depuis un simple lien, avec sa manette, son clavier ou
+  l'écran tactile de son téléphone ; jusqu'à 60 images par seconde (partie 7).
+- **Coop en LAN** : chaque joueur sur son PC et son écran, sur le même réseau ; les parties du réseau sont trouvées
+  toutes seules (partie 5).
+- **Coop en LAN par Internet** : la même chose entre deux PC sur des réseaux différents, sans VPN ni Steam, avec une
+  invitation à copier et coller (partie 5).
+
+### Manettes
+- **Manettes Xbox et PlayStation reconnues**, avec la disposition des boutons et les icônes du menu F1 adaptées.
+- Si la manette du joueur 1 est débranchée, celle du joueur 2 prend sa place.
+
+### Image
+- **Génération d'images** (F1 > Écran) : 2x, 3x ou 4x, par exemple 60 images par seconde au lieu de 30.
+- **Ultrawide** (F1 > Écran) : en 21:9 ou plus large, le jeu montre plus de décor sur les côtés au lieu de bandes
+  noires, écran partagé compris.
+- **Résolution 3D** (F1 > Graphismes) : de 50 à 100 %, pour les cartes graphiques moins puissantes.
+- **Agrandissement AMD FSR 1**, filtrage des textures jusqu'à 16x, **HDR** quand Windows est en HDR (partie 8).
+
+### Confort
+- **Les 20 langues du jeu**, menus compris.
+- **Mises à jour automatiques** : le launcher propose la nouvelle version et l'installe.
+- **Notes de version dans le launcher** : quand une mise à jour est proposée, ce qu'elle change s'affiche à côté du
+  menu.
+- **Passer les logos de démarrage** (F1 > Menu).
+- **Sauvegardes** (écran de démarrage > **Profils**) : une section par profil, **Ouvrir le dossier des sauvegardes**
+  pour les copier sur un autre PC, et **Restaurer** une des trois sauvegardes précédentes.
+- **Installation simple dans [RecompLauncher](https://recomplauncher.com)**.
+
+## 5. Jouer à deux en local
 
 1. Branchez **deux manettes** (Xbox, PlayStation ou autre manette reconnue par Windows).
 2. Lancez le jeu et choisissez **Partie locale**. Chaque manette est un joueur.
@@ -121,7 +155,7 @@ la réponse**. Le jeu démarre alors des deux côtés. Windows peut demander d'a
 d'une connexion fixe vers un téléphone en 4G (mainteneur, 23/12/2026), mais elle peut échouer quand les deux joueurs
 sont derrière des box restrictives ou des réseaux mobiles.
 
-## 5. Partie locale avec un ami à distance : Steam Remote Play Together
+## 6. Partie locale avec un ami à distance : Steam Remote Play Together
 
 Steam diffuse l'image et le son du jeu à votre ami, et sa manette (ou son clavier) devient le joueur 2. **Votre ami n'a
 pas besoin du jeu**, seulement de Steam (ou de l'application Steam Link, ou d'un navigateur avec un lien invité).
@@ -165,7 +199,7 @@ Steam pense lancer RetroArch, mais c'est Orbitals Together qui démarre. Vos ami
 **Une seule manette branchée chez vous.** Le jeu est limité à 2 joueurs : si deux manettes sont branchées sur votre
 PC, il ne reste pas de place pour votre ami. Débranchez la deuxième avant de l'inviter.
 
-## 6. Partie en ligne dans un navigateur
+## 7. Partie en ligne dans un navigateur
 
 La **Partie en ligne** du jeu diffuse le jeu dans le navigateur de votre ami par un lien Cloudflare. **Votre ami n'a
 besoin que d'un navigateur** (Chrome, Edge ou Firefox, aussi sur téléphone), ni Steam ni le jeu. Rien à configurer de
@@ -193,7 +227,7 @@ votre côté : pas de Steam, pas de port à ouvrir.
   Xbox ou PlayStation suit ce qui est écrit sur ses boutons. Les invites du jeu montrent la manette de chaque joueur
   (la vôtre sur votre moitié, celle de votre ami sur la sienne).
 
-## 7. Réglages graphiques
+## 8. Réglages graphiques
 
 Ouvrez le menu avec **F1**. Chaque réglage part de ce que fait la console ; les réglages plus légers sont pour les PC
 moins puissants. Les réglages « tout de suite » s'appliquent en jouant, les autres au prochain démarrage du jeu.
@@ -222,7 +256,7 @@ moins puissants. Les réglages « tout de suite » s'appliquent en jouant, les a
 | Filtrage des textures | Jeu, 2x, 4x, 8x, 16x | Netteté des textures vues de loin ou sous un angle rasant. « Jeu » utilise ce que demande chaque texture. Peu d'effet sur les images par seconde. Prochain démarrage. |
 | Résolution 3D | Origine, 100 %, 75 %, 67 %, 50 % | La part de chaque vue à laquelle le jeu calcule sa 3D, avant de l'agrandir ; l'interface reste nette. À 50 %, une vue de l'écran partagé est calculée en 480x540 au lieu de 960x1080. Plus léger pour la carte graphique, plus flou ; n'aide pas un PC limité par son processeur. Prochain démarrage. |
 
-## 8. En cas de problème
+## 9. En cas de problème
 
 Ouvrez une [issue](https://github.com/sinedgiveaways/Orbitals-Together/issues) et joignez les journaux du dossier du
 jeu :
@@ -240,7 +274,7 @@ Pour un bug qui va et vient, activez F1 > Avancé > Diagnostics > **Mode diagnos
 
 Dites ce que vous faisiez, et ajoutez une capture ou une vidéo si possible.
 
-## 9. Forker et améliorer le projet
+## 10. Forker et améliorer le projet
 
 Tout le monde peut **forker** ce dépôt (bouton **Fork** en haut de la page), modifier le code et publier sa propre
 version, dans le respect de la licence GPL-3.0.
@@ -271,7 +305,7 @@ version, dans le respect de la licence GPL-3.0.
 
 ---
 
-## 10. Notes de version
+## 11. Notes de version
 
 Ce que chaque version a ajouté ou corrigé, de la plus récente à la plus ancienne. Les notes complètes, avec ce qui a
 été testé et les problèmes connus, sont dans [CHANGELOG.md](CHANGELOG.md) (en anglais).

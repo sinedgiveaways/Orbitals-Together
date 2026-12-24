@@ -15,7 +15,7 @@ and no game file in this repository.
 - System: Windows 10 or 11, 64-bit
 
 This repository holds the builds considered final and the full source code of each version: anyone can fork it to
-make it better (see part 8). Development, test builds and bug reports happen here too.
+make it better (see part 10). Development, test builds and bug reports happen here too.
 
 ---
 
@@ -24,13 +24,14 @@ make it better (see part 8). Development, test builds and bug reports happen her
 1. [What you need](#1-what-you-need)
 2. [Download the build](#2-download-the-build)
 3. [Install and recompile the game](#3-install-and-recompile-the-game)
-4. [Play two players locally](#4-play-two-players-locally)
-5. [Local play with a remote friend: Steam Remote Play Together](#5-local-play-with-a-remote-friend-steam-remote-play-together)
-6. [Online play in a browser](#6-online-play-in-a-browser)
-7. [Graphics settings](#7-graphics-settings)
-8. [If something goes wrong](#8-if-something-goes-wrong)
-9. [Fork and improve the project](#9-fork-and-improve-the-project)
-10. [Patch notes](#10-patch-notes)
+4. [Features](#4-features)
+5. [Play two players locally](#5-play-two-players-locally)
+6. [Local play with a remote friend: Steam Remote Play Together](#6-local-play-with-a-remote-friend-steam-remote-play-together)
+7. [Online play in a browser](#7-online-play-in-a-browser)
+8. [Graphics settings](#8-graphics-settings)
+9. [If something goes wrong](#9-if-something-goes-wrong)
+10. [Fork and improve the project](#10-fork-and-improve-the-project)
+11. [Patch notes](#11-patch-notes)
 
 ---
 
@@ -46,8 +47,8 @@ make it better (see part 8). Development, test builds and bug reports happen her
   The game is not included and never will be: you must own it and dump it yourself.
 - An internet connection during the setup (NVIDIA tools, about 130 MB, are downloaded to translate the game's
   shaders).
-- To play with a remote friend through Steam: **Steam** installed and signed in (see part 5). Online play in a
-  browser needs nothing more (see part 6).
+- To play with a remote friend through Steam: **Steam** installed and signed in (see part 6). Online play in a
+  browser needs nothing more (see part 7).
 
 ## 2. Download the build
 
@@ -87,7 +88,39 @@ The recompilation happens **once**, on your PC, from the launcher.
 In game, **F1** on the keyboard or **Start + Select** on a controller opens the settings menu (screen, graphics,
 sound, controls, language).
 
-## 4. Play two players locally
+## 4. Features
+
+### Playing together
+- **Split screen** with two controllers on the same PC (part 5).
+- **Steam Remote Play Together**: your friend joins the local game from Steam, without owning the game (part 6).
+- **Online play in a browser**: your friend plays from a plain link, with their gamepad, keyboard or phone's touch
+  screen; up to 60 frames a second (part 7).
+- **LAN co-op**: each player on their own PC and screen, on the same network; games on the network are found on their
+  own (part 5).
+- **LAN co-op over the internet**: the same between two PCs on different networks, without a VPN or Steam, with an
+  invitation to copy and paste (part 5).
+
+### Controllers
+- **Xbox and PlayStation controllers recognised**, with the button layout and the F1 menu's icons to match.
+- When player 1's controller is unplugged, player 2's takes its place.
+
+### Picture
+- **Frame generation** (F1 > Screen): 2x, 3x or 4x, for example 60 frames a second instead of 30.
+- **Ultrawide** (F1 > Screen): at 21:9 or wider the game shows more of the level on the sides instead of black bars,
+  split screen included.
+- **3D resolution** (F1 > Graphics): 50 to 100 %, for less powerful graphics cards.
+- **AMD FSR 1 upscaling**, texture filtering up to 16x, **HDR** when Windows is in HDR (part 8).
+
+### Comfort
+- **All 20 of the game's languages**, menus included.
+- **Automatic updates**: the launcher offers the new version and installs it.
+- **Patch notes in the launcher**: when an update is offered, what it changes shows beside the menu.
+- **Skip the startup logos** (F1 > Menu).
+- **Saves** (start screen > **Profiles**): a section per profile, **Open the save folder** to copy them to another
+  PC, and **Restore** one of the three previous saves.
+- **Easy setup in [RecompLauncher](https://recomplauncher.com)**.
+
+## 5. Play two players locally
 
 1. Plug in **two controllers** (Xbox, PlayStation or any controller Windows recognizes).
 2. Start the game and choose **Local play**. Each controller is one player.
@@ -117,7 +150,7 @@ chooses **Paste the response**. The game then starts on both. Windows may ask to
 `internet` folder) use the network: allow it. The connection is direct: it worked from a home connection to a 4G
 phone (owner, 23/12/2026), but it can fail when both players are behind restrictive routers or mobile networks.
 
-## 5. Local play with a remote friend: Steam Remote Play Together
+## 6. Local play with a remote friend: Steam Remote Play Together
 
 Steam streams the game's picture and sound to your friend, and their controller (or keyboard) becomes player 2.
 **Your friend does not need the game**, only Steam (or the Steam Link app, or a browser with a guest link).
@@ -160,7 +193,7 @@ thinks it starts RetroArch, but Orbitals Together starts instead. Your friends t
 **One controller plugged in on your side.** The game is limited to 2 players: with two controllers plugged into your
 PC, there is no room left for your friend. Unplug the second one before inviting them.
 
-## 6. Online play in a browser
+## 7. Online play in a browser
 
 The game's **Online play** streams the game to your friend's browser through a Cloudflare link. **Your friend needs
 only a browser** (Chrome, Edge or Firefox; also on a phone), not Steam nor the game. Nothing to set up on your side:
@@ -185,7 +218,7 @@ no Steam, no port to open.
 - Your friend's gamepad follows your F1 > Controls > **Button layout**: in Automatic, an Xbox or PlayStation pad goes
   by its labels. The game's prompts show each player's own controller (yours on your half, your friend's on theirs).
 
-## 7. Graphics settings
+## 8. Graphics settings
 
 Open the menu with **F1**. Every setting starts at what the console does; the lighter ones are for weaker PCs.
 "At once" settings apply while you play, the others at the next game start.
@@ -214,7 +247,7 @@ Open the menu with **F1**. Every setting starts at what the console does; the li
 | Texture filtering | Game, 2x, 4x, 8x, 16x | Sharpness of textures seen far away or at a low angle. Game uses what each texture asks for. Small effect on the frame rate. Next start. |
 | 3D resolution | Stock, 100 %, 75 %, 67 %, 50 % | The share of each view the game renders its 3D at, then scales up; the HUD stays sharp. At 50 % a split-screen view renders at 480x540 instead of 960x1080. Lighter for the graphics card, blurrier; it does not help a PC held back by its processor. Next start. |
 
-## 8. If something goes wrong
+## 9. If something goes wrong
 
 Open an [issue](https://github.com/sinedgiveaways/Orbitals-Together/issues) and attach the logs from the game folder:
 
@@ -230,7 +263,7 @@ Say what you were doing, and add a screenshot or a video if you can.
 For a bug that comes and goes, turn on F1 > Advanced > Diagnostics > **Diagnostic mode** and restart: press **F9** when
 the bug is on screen, and the diagnostic zip takes that capture too ([docs/diagnostic-mode.md](docs/diagnostic-mode.md)).
 
-## 9. Fork and improve the project
+## 10. Fork and improve the project
 
 Anyone can **fork** this repository (the **Fork** button at the top of the page), change the code and publish their
 own version, under the terms of the GPL-3.0.
@@ -261,7 +294,7 @@ own version, under the terms of the GPL-3.0.
 
 ---
 
-## 10. Patch notes
+## 11. Patch notes
 
 What each version added or fixed, newest first. The full notes, with what was tested and the known issues, are in
 [CHANGELOG.md](CHANGELOG.md).
