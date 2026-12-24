@@ -5,6 +5,53 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.7.5] - 2026-12-24
+
+The game's buttons show **each player's own controller**: PlayStation or Xbox icons in the game's prompts, player by
+player, and a photo of their controller on the local game's controller screen. The browser stream can go up to **60
+frames a second**. The setup no longer runs out of memory on PCs with little free memory. **The game code changes:
+run the setup again after this update** (the launcher asks for it).
+
+### Changes
+
+- **Controller icons per player**: the game's own prompts (Join, Ready, actions in the level, skip a cutscene) show the
+  buttons of the controller of the player each one is for: PlayStation icons for a PlayStation controller, Xbox icons
+  for an Xbox one, triggers and sticks included, in split screen, with Steam Remote Play Together and with a friend in a
+  browser (their gamepad's kind comes from the browser). The local game's screen and the character choice follow each
+  player, also when the characters are swapped. On by default; `native_prompts = 0` in `orbitals.ini` turns it off.
+- **Controller photos**: on the local game's controller screen (the two controllers on red), a player with a
+  PlayStation or an Xbox controller sees a photo of it instead of the Switch drawing; a Nintendo controller or no
+  controller keeps the game's drawing. It follows a controller plugged in or out. The photos' sources and licences are
+  in the zip's `licenses` folder.
+- **60 frames a second in the browser** (F1 > Game > **Browser stream frames per second**, 30 by default): with frame
+  generation on and H.264, the frames it makes go out too. A browser that cannot keep up skips ahead instead of falling
+  behind, and after a few seconds goes back to 30 frames a second by itself. Chrome and Edge keep up at 1080p; with
+  Firefox, choose 720p.
+- **Setup memory**: the setup starts fewer code generation jobs when the PC has little free memory, and starts again
+  with half of them after a memory error, instead of failing (a friend's PC, 23/12/2026).
+
+### Tested
+
+- Windows (owner, 23-24/12/2026, test builds of this code), on an i7-4790K and RTX 2060 SUPER and an i7-13700KF and
+  RTX 4080, with a DualSense and an Xbox controller: icons per player in split screen, with Steam Remote Play Together
+  and in a browser; the local game's screen, the character choice and a character swap and back; the photos on the
+  controller screen, with a controller unplugged and plugged in again; the browser stream at 60 frames a second in
+  Chrome at 720p and 1080p, and in Firefox at 1080p falling back to 30 without delay.
+- The setup with little free memory, on a friend's PC with an RX 7900 XT (test build of the fix, 23/12/2026).
+- The Windows build and the tests pass in CI.
+
+### Known issues
+
+- Nintendo-labelled controllers keep the game's own icons and drawings; they were not tried.
+- The halo behind a ready controller on the controller screen keeps the Pro Controller's outline.
+- The skip prompt of a cutscene after a character swap was not tried.
+- Online play in a browser depends on Cloudflare's quick tunnels, which were down for hours on 22 and 23/12/2026.
+- LAN co-op over the internet has no relay: two players both on mobile networks, or both behind a shared address
+  (CGNAT), may not connect.
+- H.264 for the browser stream was tried on an NVIDIA card only; on AMD or Intel an encoder error falls back to VP8.
+- Chapter 6 is slow even on fast PCs (about 18 fps on an i7-13700KF and RTX 4080).
+- The GPU hang at a death in split screen on some AMD cards (#25) is not fixed yet.
+
 ## [0.7.4] - 2026-12-23
 
 LAN co-op over the internet is paired from the launcher with **copy and paste buttons** instead of a console window,
