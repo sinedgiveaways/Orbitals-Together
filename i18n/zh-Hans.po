@@ -2101,6 +2101,17 @@ msgid ""
 msgstr ""
 "浏览器收到的画面：网速较慢时选 480p（1.5 Mb/s），或 720p（4.5 Mb/s），或 1080p（8 Mb/s，会占用这台电脑更多的处理器）。之后码率会随网络调整。立即生效。"
 
+msgctxt "UI_MENU_STREAM_FPS"
+msgid "Browser stream frames per second"
+msgstr ""
+
+msgctxt "UI_MENU_STREAM_FPS_DESC"
+msgid ""
+"60 sends your friend the frames frame generation makes as well (turn it on in the Screen tab): "
+"smoother, not more responsive, and up to one more frame of delay. Only with an H.264 stream (the "
+"Stats of the page say); otherwise 30. Applies at once."
+msgstr ""
+
 msgctxt "UI_MENU_RENDER_SCALE"
 msgid "3D resolution"
 msgstr ""

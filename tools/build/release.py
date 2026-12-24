@@ -117,6 +117,7 @@ def licenses(dst: Path) -> None:
     dst.mkdir()
     shutil.copy2(ROOT / "LICENSE", dst / "orbitals-together-LICENSE")
     shutil.copy2(ROOT / "LICENSE-MIT", dst / "orbitals-together-LICENSE-MIT")  # the pre-GPL code's notice
+    shutil.copy2(ROOT / "runtime/ui/glyphs/controller-photos.txt", dst / "controller-photos.txt")  # lobby_art.c
     for name, rel in LICENSES.items():
         shutil.copy2(sysroot.SYSROOT / rel, dst / f"{name}-copyright")
 
@@ -178,6 +179,8 @@ def windows(dist: Path, version: str) -> Path:
         z.write(ROOT / "recomplauncher.json", top / "recomplauncher.json")
         z.write(ROOT / "LICENSE", top / "licenses/orbitals-together-LICENSE")
         z.write(ROOT / "LICENSE-MIT", top / "licenses/orbitals-together-LICENSE-MIT")
+        # the controller photos built in (ui/glyphs/lobby_art.c): their sources and licences (CC BY-SA 4.0, public domain)
+        z.write(ROOT / "runtime/ui/glyphs/controller-photos.txt", top / "licenses/controller-photos.txt")
         # the libraries in orbitals-together.exe and beside it (tools/build/windeps.py keeps each package's licence files)
         for p in sorted((ROOT / "build/win/deps/share/licenses").rglob("*")):
             if p.is_file():

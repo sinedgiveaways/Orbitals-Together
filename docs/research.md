@@ -123,3 +123,11 @@ Orbitals' shaders are not in agl/BNSH archives, so the setup's shader step is sk
 `skip_steps`). Where its programs sit in the `.pak`/`.utoc` containers, and how they reach NVN2, is still to find.
 Until then a run dumps every program it meets without SPIR-V and the player translates them; see
 [shaders.md](shaders.md).
+
+### Native Orbitals controller prompts (experimental)
+
+The public Liftoff 1.0.5 button-layout documentation and ABI observations at
+[a67f963](https://github.com/Dimi-Sama/OrbitalsPCRecomp/tree/a67f963165936270eb92cfc295c2a4e0cda9ff1d/docs/BUTTON_LAYOUT.md)
+identify the native Unreal key and action prompt entries. The independent wrapper here uses those
+build-specific facts, not Liftoff source or assets. It resolves the physical binding via the runtime's
+own input maps and checks the game's live icon entries; the original function always runs.

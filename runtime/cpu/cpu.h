@@ -33,6 +33,8 @@ _Static_assert(offsetof(Cpu, v) == 512, "v");
 typedef void (*GuestFn)(Cpu *);
 
 // ---- runtime services (runtime/*.c)
+void rt_native_prompt_lookup(Cpu *c, GuestFn original);
+void rt_native_prompt_action(Cpu *c, GuestFn original);
 void rt_dispatch(Cpu *c);                 // call function at c->pc
 // Optional TPIDR_EL0 trace (ORBITALS_TRACE_TPIDR=1): guest PC and old/new values.
 int rt_tpidr_trace_enabled(void);

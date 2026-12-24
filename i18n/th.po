@@ -2160,6 +2160,17 @@ msgstr ""
 "ภาพที่เบราว์เซอร์ได้รับ: 480p (1.5 Mb/s) สำหรับการเชื่อมต่อช้า, 720p (4.5 Mb/s) หรือ 1080p (8 "
 "Mb/s) ซึ่งใช้หน่วยประมวลผลของพีซีเครื่องนี้มากขึ้น จากนั้นอัตราบิตจะปรับตามการเชื่อมต่อ มีผลทันที"
 
+msgctxt "UI_MENU_STREAM_FPS"
+msgid "Browser stream frames per second"
+msgstr ""
+
+msgctxt "UI_MENU_STREAM_FPS_DESC"
+msgid ""
+"60 sends your friend the frames frame generation makes as well (turn it on in the Screen tab): "
+"smoother, not more responsive, and up to one more frame of delay. Only with an H.264 stream (the "
+"Stats of the page say); otherwise 30. Applies at once."
+msgstr ""
+
 msgctxt "UI_MENU_RENDER_SCALE"
 msgid "3D resolution"
 msgstr ""

@@ -42,6 +42,7 @@ import jumptables  # noqa: E402
 import nso  # noqa: E402
 import patches  # noqa: E402
 import regs  # noqa: E402
+import native_prompts  # noqa: E402
 from layout import layout, write as write_layout  # noqa: E402
 from lifter import hx  # noqa: E402
 from module import Module  # noqa: E402
@@ -275,6 +276,9 @@ class Emitter:
     def __init__(self, mod, starts, patched=None, reg_locals=regs.LOCALS, callee_saved=True, spins=None,
                  spanned=None):
         self.mod = mod
+        self.native_prompt_targets = native_prompts.targets(mod)
+        if not self.native_prompt_targets.keys() <= starts:
+            self.native_prompt_targets = {}
         self.starts = starts
         self.patched = patched or {}   # {address: (set index, [replacement words])} (recomp/patches.py)
         self.spins = spins or {}       # {spin wait back-edge: its head} (recomp/patches.py `spin`)
@@ -626,6 +630,8 @@ class Emitter:
         out.append('}')
         self.stats['functions'] += 1
         self.stats['instructions'] += len(insns)
+        if entry in self.native_prompt_targets:
+            out = native_prompts.wrap(out, entry, self.native_prompt_targets[entry])
         return out, refs
 
 

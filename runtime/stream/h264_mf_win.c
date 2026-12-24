@@ -28,8 +28,7 @@ static const GUID k_mean_rate = {0xf7222374, 0x2144, 0x4815, {0xb5, 0x50, 0xa3, 
 static const GUID k_gop = {0x95f31b26, 0x95a4, 0x41aa, {0x93, 0x03, 0x24, 0x6a, 0x7f, 0xc6, 0xee, 0xf1}};
 static const GUID k_bframes = {0x8d390aac, 0xdc5c, 0x4200, {0xb5, 0x7f, 0x81, 0x4d, 0x04, 0xba, 0xba, 0xb2}};
 static const GUID k_force_key = {0x398c1b98, 0x8353, 0x475a, {0x9e, 0xf2, 0x8f, 0x26, 0x5d, 0x26, 0x03, 0x45}};
-enum { RATE_CBR = 0, PROFILE_BASELINE = 66, GOP = 60, FPS = 30 };
-#define FRAME_100NS 333333ll   // 1/30 s in 100 ns units
+enum { RATE_CBR = 0, PROFILE_BASELINE = 66 };   // a key frame every 2 s (GOP 2 * fps)
 
 typedef HRESULT(WINAPI *MFStartupFn)(ULONG, DWORD);
 typedef HRESULT(WINAPI *MFTEnumExFn)(GUID, UINT32, const MFT_REGISTER_TYPE_INFO *, const MFT_REGISTER_TYPE_INFO *,
@@ -65,7 +64,7 @@ struct H264Enc {
     IMFTransform *t;
     IMFMediaEventGenerator *gen;
     ICodecAPI *api;   // NULL when the encoder has none: no rate change, no forced key frame
-    int w, h, need, outs, provides;
+    int w, h, fps, need, outs, provides;
     DWORD out_size;
     LONGLONG pts;
     uint8_t *hdr;   // the output type's sequence header (SPS and PPS), put before a key frame that lacks them
@@ -88,13 +87,13 @@ static HRESULT set_bool(ICodecAPI *api, const GUID *key, int v) {
     return ICodecAPI_SetValue(api, key, &var);
 }
 
-static IMFMediaType *video_type(const GUID *subtype, int w, int h, int bps) {
+static IMFMediaType *video_type(const GUID *subtype, int w, int h, int bps, int fps) {
     IMFMediaType *t = NULL;
     if (FAILED(M.media_type(&t))) return NULL;
     IMFMediaType_SetGUID(t, &MF_MT_MAJOR_TYPE, &MFMediaType_Video);
     IMFMediaType_SetGUID(t, &MF_MT_SUBTYPE, subtype);
     IMFMediaType_SetUINT64(t, &MF_MT_FRAME_SIZE, (UINT64)w << 32 | (UINT32)h);
-    IMFMediaType_SetUINT64(t, &MF_MT_FRAME_RATE, (UINT64)FPS << 32 | 1);
+    IMFMediaType_SetUINT64(t, &MF_MT_FRAME_RATE, (UINT64)fps << 32 | 1);
     IMFMediaType_SetUINT64(t, &MF_MT_PIXEL_ASPECT_RATIO, (UINT64)1 << 32 | 1);
     IMFMediaType_SetUINT32(t, &MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
     if (bps) {
@@ -128,14 +127,14 @@ static int configure(H264Enc *e, int kbps) {
     set_bool(e->api, &k_low_latency, 1);
     set_u32(e->api, &k_rate_mode, RATE_CBR);
     set_u32(e->api, &k_mean_rate, (ULONG)kbps * 1000);
-    set_u32(e->api, &k_gop, GOP);
+    set_u32(e->api, &k_gop, (ULONG)(2 * e->fps));
     set_u32(e->api, &k_bframes, 0);
-    IMFMediaType *out = video_type(&MFVideoFormat_H264, e->w, e->h, kbps * 1000);
+    IMFMediaType *out = video_type(&MFVideoFormat_H264, e->w, e->h, kbps * 1000, e->fps);
     if (!out) return 0;
     HRESULT hr = IMFTransform_SetOutputType(e->t, 0, out, 0);
     IMFMediaType_Release(out);
     if (FAILED(hr)) return 0;
-    IMFMediaType *in = video_type(&MFVideoFormat_NV12, e->w, e->h, 0);
+    IMFMediaType *in = video_type(&MFVideoFormat_NV12, e->w, e->h, 0, e->fps);
     if (!in) return 0;
     hr = IMFTransform_SetInputType(e->t, 0, in, 0);
     IMFMediaType_Release(in);
@@ -166,7 +165,7 @@ void h264_close(H264Enc *e) {
     free(e);
 }
 
-H264Enc *h264_open(int w, int h, int kbps, char *name, size_t cap) {
+H264Enc *h264_open(int w, int h, int fps, int kbps, char *name, size_t cap) {
     if (cap) name[0] = 0;
     HRESULT co = CoInitializeEx(NULL, COINIT_MULTITHREADED);   // this thread's COM, kept until it ends
     (void)co;
@@ -193,7 +192,7 @@ H264Enc *h264_open(int w, int h, int kbps, char *name, size_t cap) {
             CoTaskMemFree(wname);
         }
         if (!e && (e = calloc(1, sizeof *e))) {
-            e->w = w, e->h = h;
+            e->w = w, e->h = h, e->fps = fps > 0 ? fps : 30;
             if (SUCCEEDED(IMFActivate_ActivateObject(acts[i], &IID_IMFTransform, (void **)&e->t)) && configure(e, kbps)) {
                 e->act = acts[i], acts[i] = NULL;
                 if (cap) snprintf(name, cap, "%s", tag);
@@ -335,8 +334,9 @@ int h264_encode(H264Enc *e, const uint8_t *nv12, int force_key, H264Out cb, void
     }
     IMFSample_AddBuffer(s, b);
     IMFMediaBuffer_Release(b);
-    IMFSample_SetSampleTime(s, e->pts * FRAME_100NS);
-    IMFSample_SetSampleDuration(s, FRAME_100NS);
+    LONGLONG frame_100ns = 10000000ll / e->fps;
+    IMFSample_SetSampleTime(s, e->pts * frame_100ns);
+    IMFSample_SetSampleDuration(s, frame_100ns);
     e->pts++;
     HRESULT hr = IMFTransform_ProcessInput(e->t, 0, s, 0);
     IMFSample_Release(s);

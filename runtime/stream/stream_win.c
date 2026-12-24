@@ -58,6 +58,13 @@ static const StreamProfile *profile(void) {
 // last one's due time, and a frame up to a quarter period early passes. The rule before 0.7.1, 30 ms since the last
 // capture, refused a frame presented soon after a late one: 22.4 captures a second for 24.7 frames (22/12/2026).
 #define VIDEO_PERIOD_NS 33333333ull
+// ORBITALS_STREAM_FPS=60 (F1 > Game, 30 by default): the frames frame generation makes (vk_framegen.c) go out too, 60 a
+// second, with H.264 only (VP8 would double the processor's encoding). They are blitted with the game's frame and reach
+// webplay_push_video together, so the cadence follows each picture's display time (show_ns, vk_present_show_at) and
+// the encoder thread sends a frame no sooner after the one before than their display times are apart: a burst of two
+// would be drawn in one vsync in the browser. Without frame generation on, nothing changes: the game makes 30.
+static volatile int g_fps_now = 30;   // the cadence in use: 60 only with ORBITALS_STREAM_FPS=60 and H.264 running
+static int stream_fps_wanted(void) { return !strcmp(cfg_value("ORBITALS_STREAM_FPS"), "60") ? 60 : 30; }
 #define OPUS_FRAME 960            // 20 ms at 48 kHz
 #define AUDIO_RING (48000 * 2)    // one second of stereo samples
 
@@ -77,6 +84,7 @@ static struct {
     int active, player, need_kf;
     volatile int h264;   // the browser said it decodes H.264 (its "caps" message)
     volatile int gen;    // one more each time a browser joins: the encoder starts again for it
+    volatile int slow;   // the page said its decoder falls behind at 60 a second ("slow"): 30 for this browser
     uint64_t last_input_ns;
 } C = {INVALID_SOCKET};
 
@@ -92,7 +100,7 @@ static int g_rtt_base;   // adapt_rate's resting round trip, 0 again for each br
 // overwritten before the encoder took them (over), frames encoded (enc) and the time conversion and VP8 took (enc_us).
 // Browser (its 0x12 report): video messages received (rx), skipped while waiting for a key frame (kfwait), given to
 // the decoder (dec), drawn (drawn), the decoder's longest queue (queue) and the time its windows covered (ms).
-static volatile int s_cap, s_over, s_enc, s_enc_us;
+static volatile int s_cap, s_over, s_enc, s_enc_us, s_paced;   // s_paced: frames the 60 fps cadence held back
 static volatile int s_rx, s_kfwait, s_dec, s_drawn, s_queue, s_ms;
 static int g_rate_logged;   // adapt_rate's log lines so far
 static int take(volatile int *x) { return __atomic_exchange_n(x, 0, __ATOMIC_RELAXED); }
@@ -102,10 +110,14 @@ static void add(volatile int *x, int v) { __atomic_fetch_add(x, v, __ATOMIC_RELA
 static PlatEvent g_wake;
 static int g_wake_init;
 static PlatMutex g_in_lock = PLAT_MUTEX_INIT;
-static uint8_t *g_vin, *g_vwork;
+// The pictures handed over, oldest first (two: a game frame and the one frame generation made before it), and the
+// encoder's own copy. g_in_lock.
+typedef struct { uint8_t *px; int w, h, stride, rgba; uint64_t show; } VIn;
+static VIn g_vq[2];
+static int g_vq_n;
+static uint8_t *g_vwork;
 static size_t g_vcap;
-static int g_vin_ready, g_vin_w, g_vin_h, g_vin_stride, g_vin_rgba;
-static uint64_t g_vid_due_ns;   // when the next capture is due (webplay_push_video, the present thread)
+static uint64_t g_vid_due_ns;   // when the next capture is due, on the display clock (webplay_push_video)
 static float g_aring[AUDIO_RING];
 static uint64_t g_awr, g_ard;
 
@@ -257,7 +269,7 @@ static const char k_page[] =
 "<div id='tbMin' class='tsys' data-bit='11'>-</div><div id='tbPlus' class='tsys' data-bit='10'>+</div></div></div>"
 "<script>"
 "const statEl=document.getElementById('stat'),cv=document.getElementById('cv'),ctx=cv.getContext('2d',{alpha:false,desynchronized:true});"
-"let ws=null,vdec=null,adec=null,actx=null,audioOn=false,nextPlay=0,needKf=true,hostLayout=0,vcodec='vp8';const keys={};"
+"let ws=null,vdec=null,adec=null,actx=null,audioOn=false,nextPlay=0,needKf=true,hostLayout=0,vcodec='vp8',lagN=0,kfAsk=0;const keys={};"
 "const XB=[0,1,2,3,10,11,4,5,6,7,9,8,14,12,15,13],NIN=[1,0,3,2,10,11,4,5,6,7,9,8,14,12,15,13];"
 "function padMap(gp){return hostLayout===1||(hostLayout===0&&/057e|nintendo|pro controller|joy-con/i.test(gp.id))?NIN:XB;}"
 // A pad the browser does not map as "standard" (Firefox, some DirectInput and Linux pads) gives its triggers as axes,
@@ -289,7 +301,13 @@ static const char k_page[] =
 "adec.configure({codec:'opus',sampleRate:48000,numberOfChannels:2});}}"
 "function onMedia(ab){const u=new Uint8Array(ab),dv=new DataView(ab),t=u[0];"
 "if(t===1){const kf=(u[1]&1)===1,ts=dv.getUint32(6,true)*1000;if(!vdec||vdec.state!=='configured')return;"
-"cRx++;if(needKf&&!kf){cKf++;return;}needKf=false;vdec.decode(new EncodedVideoChunk({type:kf?'key':'delta',timestamp:ts,data:u.subarray(10)}));"
+// a decoder behind by more than 20 frames, a third of a second at 60 (healthy runs peaked at 15; a browser that decodes 60 a second at 1080p slower than they come: Sined's
+// 24/12 run, its queue grew to 278 frames, half a minute late) skips to the next key frame, asked for at once; the
+// third time the host goes back to 30 a second for this browser ("slow")
+"cRx++;if(!kf&&vdec.decodeQueueSize>20){if(!needKf){needKf=true;lagN++;const n=performance.now();"
+"if(n-kfAsk>500&&ws&&ws.readyState===1){kfAsk=n;ws.send('{\"type\":\"kf\"}');}"
+"if(lagN===3&&ws&&ws.readyState===1)ws.send('{\"type\":\"slow\"}');}cKf++;return;}"
+"if(needKf&&!kf){cKf++;return;}needKf=false;vdec.decode(new EncodedVideoChunk({type:kf?'key':'delta',timestamp:ts,data:u.subarray(10)}));"
 "cDec++;if(vdec.decodeQueueSize>cQ)cQ=vdec.decodeQueueSize;}"
 "else if(t===2&&adec&&adec.state==='configured'&&audioOn){adec.decode(new EncodedAudioChunk({type:'key',timestamp:dv.getUint32(4,true)*1000,data:u.subarray(8)}));}"
 "else if(t===5){lastRtt=Math.max(1,Math.round(performance.now()-dv.getFloat64(1,true)));"
@@ -297,7 +315,7 @@ static const char k_page[] =
 "else if(t===6){makeVdec(new TextDecoder().decode(u.subarray(3,3+u[2])));}"
 "else if(t===3){hostLayout=u[2];statEl.textContent='Connected as player '+(u[1]+1);}"
 "else if(t===4){statEl.textContent='The game has no free player: the host must unplug their second controller';}}"
-"function connect(){if(ws){ws.close();ws=null;}"
+"function connect(){if(ws){ws.close();ws=null;}lagN=0;"
 "if(!('VideoDecoder'in window)){statEl.textContent='This browser cannot decode the stream: use Chrome, Edge or Firefox';return;}"
 "initDecoders();const cur=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');"
 "ws=cur;ws.binaryType='arraybuffer';ws.onopen=()=>{statEl.textContent='Connected, waiting for the picture...';"
@@ -334,6 +352,8 @@ static const char k_page[] =
 "for(const gp of(navigator.getGamepads?navigator.getGamepads():[])){if(!gp)continue;"
 "const map=padMap(gp),tr=trigAxes(gp),ax=tr?[...gp.axes.keys()].filter(i=>!tr.includes(i)):[0,1,2,3];"
 "for(let i=0;i<map.length;i++)if(gp.buttons[map[i]]&&gp.buttons[map[i]].pressed)b|=1<<i;"
+// bits 16-17: the kind of gamepad from its name, for the game's own button prompts (input_remote_pad_family)
+"b|=(/054c|playstation|dualsense|dualshock/i.test(gp.id)?2:/057e|nintendo|pro controller|joy-con/i.test(gp.id)?3:1)<<16;"
 "if(tr){if(tr.length>0&&gp.axes[tr[0]]>-0.5)b|=256;if(tr.length>1&&gp.axes[tr[1]]>-0.5)b|=512;}"
 "if(ax.length>=2&&ax[1]<gp.axes.length){const x=gp.axes[ax[0]],y=-gp.axes[ax[1]];if(Math.abs(x)>0.08)lx=(x*32767)|0;if(Math.abs(y)>0.08)ly=(y*32767)|0;}"
 "if(ax.length>=4&&ax[3]<gp.axes.length){const x=gp.axes[ax[2]],y=-gp.axes[ax[3]];if(Math.abs(x)>0.08)rx=(x*32767)|0;if(Math.abs(y)>0.08)ry=(y*32767)|0;}break;}"
@@ -362,7 +382,8 @@ static int recv_exact(SOCKET s, uint8_t *buf, size_t len) {
     return 0;
 }
 
-// The browser's 13-byte packet: 0x11, the buttons in nn::hid's order (input_map.h B_A..B_DOWN), then the two sticks.
+// The browser's 13-byte packet: 0x11, the buttons in nn::hid's order (input_map.h B_A..B_DOWN) with the kind of gamepad
+// in bits 16-17 (PAD_FAMILY_*; 0 before 0.7.5 and without one), then the two sticks.
 static void apply_input(const uint8_t *buf, size_t len) {
     if (len < 13 || buf[0] != 0x11) return;
     uint32_t b;
@@ -374,6 +395,7 @@ static void apply_input(const uint8_t *buf, size_t len) {
     C.last_input_ns = plat_now_ns();
     plat_mutex_unlock(&g_lock);
     input_remote_pad(p, b & 0xffffu, v[0], v[1], v[2], v[3]);
+    input_remote_pad_family(p, (int)(b >> 16 & 3));
 }
 
 // The browser's link report, once a second: 0x12, its clock (ms, f64), its last round trip (ms) and the frames it drew a
@@ -432,6 +454,10 @@ static void client_main(void *arg) {
         if (op == 0x9) { ws_send(0xA, buf, (size_t)len, 0); continue; }
         if (op == 0x1) {
             if (strstr((const char *)buf, "\"kf\"")) C.need_kf = 1;
+            if (strstr((const char *)buf, "\"slow\"") && !C.slow) {
+                C.slow = 1;
+                rt_log("stream: the browser's decoder falls behind at 60 frames a second: 30 for this browser");
+            }
             if (strstr((const char *)buf, "\"caps\"")) {   // what the page's VideoDecoder takes
                 C.h264 = strstr((const char *)buf, "\"h264\":1") != NULL;
                 rt_log("stream: the browser %s H.264", C.h264 ? "decodes" : "does not decode");
@@ -519,9 +545,9 @@ static void handle_conn(SOCKET s) {
         return;
     }
     plat_mutex_lock(&g_send_lock);
-    C.sock = s, C.active = 1, C.player = p, C.need_kf = 1, C.h264 = 0, C.gen++, C.last_input_ns = plat_now_ns();
+    C.sock = s, C.active = 1, C.player = p, C.need_kf = 1, C.h264 = 0, C.slow = 0, C.gen++, C.last_input_ns = plat_now_ns();
     g_rtt_ms = g_fps_rx = g_rtt_base = 0;
-    s_cap = s_over = s_enc = s_enc_us = s_rx = s_kfwait = s_dec = s_drawn = s_queue = s_ms = 0;
+    s_cap = s_over = s_enc = s_enc_us = s_paced = s_rx = s_kfwait = s_dec = s_drawn = s_queue = s_ms = 0;
     plat_mutex_unlock(&g_send_lock);
     rt_log("stream: a browser joined as player %d", p + 1);
     notice_text(UI_NOTICE_STREAM_JOINED, NULL, 6);
@@ -621,7 +647,7 @@ static int adapt_rate(int cur, int target) {
         static uint64_t since_ns;
         double secs = since_ns ? (now - since_ns) / 1e9 : 10, bsecs = s_ms / 1000.0;
         since_ns = now;
-        int cap = take(&s_cap), over = take(&s_over), enc = take(&s_enc), enc_us = take(&s_enc_us);
+        int cap = take(&s_cap), over = take(&s_over), enc = take(&s_enc), enc_us = take(&s_enc_us), paced = take(&s_paced);
         int rx = take(&s_rx), kfw = take(&s_kfwait), dec = take(&s_dec), drawn = take(&s_drawn), q = take(&s_queue);
         take(&s_ms);
         if (secs <= 0) secs = 10;
@@ -630,10 +656,10 @@ static int adapt_rate(int cur, int target) {
                base, g_fps_rx, want, tick_drops);
         // a second each: captured -> encoded -> (dropped at the socket) -> received -> decoded -> drawn: where the ones
         // that do not arrive go
-        rt_log("stream: frames/s: host %.1f captured (%.1f overwritten), %.1f encoded (%.1f ms each), %.1f dropped; "
-               "browser %.1f received, %.1f waiting for a key frame, %.1f decoded, %.1f drawn, decoder queue up to %d",
-               cap / secs, over / secs, enc / secs, enc ? enc_us / 1000.0 / enc : 0.0, tick_drops / secs, rx / bsecs,
-               kfw / bsecs, dec / bsecs, drawn / bsecs, q);
+        rt_log("stream: frames/s: host %.1f captured (%.1f overwritten), %.1f encoded (%.1f ms each, %.1f paced), %.1f "
+               "dropped; browser %.1f received, %.1f waiting for a key frame, %.1f decoded, %.1f drawn, decoder queue up to %d",
+               cap / secs, over / secs, enc / secs, enc ? enc_us / 1000.0 / enc : 0.0, paced / secs, tick_drops / secs,
+               rx / bsecs, kfw / bsecs, dec / bsecs, drawn / bsecs, q);
         tick = tick_drops = 0;
     }
     if (want != cur && g_rate_logged++ < 40)
@@ -696,31 +722,51 @@ static void encoder_main(void *arg) {
             memcpy(out + 1, &r100, 2), memcpy(out + 4, &ts, 4);
             ws_send(0x2, out, (size_t)n + 8, 0);
         }
-        // picture: the newest one handed over
+        // picture: the oldest one handed over
         plat_mutex_lock(&g_in_lock);
-        int ready = g_vin_ready, w = g_vin_w, h = g_vin_h, stride = g_vin_stride, rgba = g_vin_rgba;
+        int ready = g_vq_n > 0, w = 0, h = 0, stride = 0, rgba = 0;
+        uint64_t show = 0;
         if (ready) {
-            uint8_t *t = g_vin;
-            g_vin = g_vwork, g_vwork = t, g_vin_ready = 0;
+            VIn v = g_vq[0];
+            if (g_vq_n == 2) g_vq[0] = g_vq[1];
+            g_vq_n--;
+            g_vq[g_vq_n].px = g_vwork;   // the encoder's old copy becomes the freed slot's buffer
+            g_vwork = v.px, w = v.w, h = v.h, stride = v.stride, rgba = v.rgba, show = v.show;
         }
+        int more = g_vq_n > 0;
         plat_mutex_unlock(&g_in_lock);
+        if (more) plat_event_set(&g_wake);   // the next one right after this one
         if (!ready || !C.active) continue;
+        // spaced as shown: no sooner after the last frame sent than their display times are apart (60 a second), at most
+        // one 60 Hz period, and not at all with another frame already waiting. Sined's 24/12 run on an RTX 4080 waited
+        // up to 50 ms: 58-60 frames captured a second, 13-26 of them overwritten while the encoder waited, 34-44 encoded
+        // (5.3 ms each).
+        static uint64_t last_show, last_sent;
+        uint64_t now_ns = plat_now_ns(), gap = show > last_show ? show - last_show : 0;
+        if (gap > VIDEO_PERIOD_NS / 2) gap = VIDEO_PERIOD_NS / 2;
+        if (g_fps_now == 60 && last_show && !more && last_sent + gap > now_ns) {
+            plat_wait_ns(last_sent + gap - now_ns);
+            add(&s_paced, 1);
+        }
+        last_show = show, last_sent = plat_now_ns();
         int want = !h264_off && C.h264 ? 2 : 1;
+        int fps = want == 2 && !C.slow ? stream_fps_wanted() : 30;
         // a new browser (its page starts on VP8 and must hear the codec), a new size, a browser that decodes H.264, or
         // a failed encoder
-        if (codec != want || vw != w || vh != h || client != C.gen) {
+        if (codec != want || vw != w || vh != h || client != C.gen || (codec == 2 && fps != g_fps_now)) {
             client = C.gen;
             if (vpx_ok) vpx_codec_destroy(&vpx), vpx_img_free(&img), vpx_ok = 0;
             h264_close(h264), h264 = NULL;
             codec = 0, vw = w, vh = h, target = profile()->kbps;
             if (want == 2) {
                 char name[128];
-                if ((h264 = h264_open(w, h, target, name, sizeof name))) {
+                if ((h264 = h264_open(w, h, fps, target, name, sizeof name))) {
                     codec = 2, hs = (H264Send){w, h, 1};
                     g_kbps_now = target;
+                    g_fps_now = fps;
                     C.need_kf = 1;
-                    rt_log("stream: H.264 %dx%d at %d kb/s, hardware encoder \"%s\" (ORBITALS_STREAM_QUALITY=%s)", w, h,
-                           target, name, profile()->name);
+                    rt_log("stream: H.264 %dx%d %d fps at %d kb/s, hardware encoder \"%s\" (ORBITALS_STREAM_QUALITY=%s)", w,
+                           h, fps, target, name, profile()->name);
                 } else h264_off = 1;
             }
             if (!codec && vpx_codec_enc_config_default(vpx_codec_vp8_cx(), &cfg, 0) == VPX_CODEC_OK) {
@@ -738,6 +784,7 @@ static void encoder_main(void *arg) {
                     if (vpx_img_alloc(&img, VPX_IMG_FMT_I420, (unsigned)w, (unsigned)h, 1)) {
                         vpx_codec_control(&vpx, VP8E_SET_CPUUSED, -8);
                         vpx_ok = 1, codec = 1, pts = 0;
+                        g_fps_now = 30;
                         g_kbps_now = target;
                         C.need_kf = 1;
                         send_codec("vp8");
@@ -805,24 +852,31 @@ int webplay_stats(int *rtt_ms, int *fps, int *kbps) {
     return g_running && C.active && g_rtt_ms > 0;
 }
 
-void webplay_push_video(const uint8_t *px, int w, int h, int stride, int rgba) {
+void webplay_push_video(const uint8_t *px, int w, int h, int stride, int rgba, uint64_t show_ns) {
     if (!g_running || !C.active || !px || w <= 0 || h <= 0) return;
-    uint64_t now = plat_now_ns();
-    if (now + VIDEO_PERIOD_NS / 4 < g_vid_due_ns) return;
-    g_vid_due_ns += VIDEO_PERIOD_NS;
-    if (g_vid_due_ns + VIDEO_PERIOD_NS < now) g_vid_due_ns = now;   // behind (a slower game, a pause): no burst after it
+    uint64_t now = show_ns ? show_ns : plat_now_ns(), period = g_fps_now == 60 ? VIDEO_PERIOD_NS / 2 : VIDEO_PERIOD_NS;
+    if (now + period / 4 < g_vid_due_ns) return;
+    g_vid_due_ns += period;
+    if (g_vid_due_ns + period < now || g_vid_due_ns > now + 4 * period)
+        g_vid_due_ns = now;   // behind (a slower game, a pause) or another clock: no burst after it
     size_t need = (size_t)stride * h;
     plat_mutex_lock(&g_in_lock);
     if (g_vcap < need) {
-        uint8_t *a = realloc(g_vin, need), *b = a ? realloc(g_vwork, need) : NULL;
-        if (a) g_vin = a;
-        if (b) g_vwork = b, g_vcap = need;
+        uint8_t *a = realloc(g_vq[0].px, need), *b = a ? realloc(g_vq[1].px, need) : NULL, *c = b ? realloc(g_vwork, need) : NULL;
+        if (a) g_vq[0].px = a;
+        if (b) g_vq[1].px = b;
+        if (c) g_vwork = c, g_vcap = need;
     }
     if (g_vcap >= need) {
         add(&s_cap, 1);
-        if (g_vin_ready) add(&s_over, 1);   // the encoder has not taken the previous one: it is lost
-        memcpy(g_vin, px, need);
-        g_vin_ready = 1, g_vin_w = w, g_vin_h = h, g_vin_stride = stride, g_vin_rgba = rgba;
+        if (g_vq_n == 2) {   // the encoder has not taken the oldest: it is lost, the newer moves up
+            add(&s_over, 1);
+            uint8_t *t = g_vq[0].px;
+            g_vq[0] = g_vq[1], g_vq[1].px = t, g_vq_n = 1;
+        }
+        VIn *v = &g_vq[g_vq_n++];
+        memcpy(v->px, px, need);
+        v->w = w, v->h = h, v->stride = stride, v->rgba = rgba, v->show = show_ns;
     }
     plat_mutex_unlock(&g_in_lock);
     plat_event_set(&g_wake);
