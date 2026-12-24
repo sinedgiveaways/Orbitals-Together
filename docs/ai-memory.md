@@ -8508,3 +8508,9 @@ quand F1 est ouvert. Ajouter `controller-photos.txt` aux entrées de licences de
 
 - Sined : « fonctionne bien » (`orbitals-diagnostic-20261224-054902.zip`, captures `20261224-054638.7z`). Partie locale : DualSense à gauche (J1), Xbox à droite (J2), y compris en pose « prêt » avec le halo rose ou bleu. Le J2 débranché redonne la Manette Pro d'origine (`keeps the game's drawing`), et au rebranchement l'Xbox revient, sans relancer le jeu.
 - PR #224 `test/prompts-and-60fps` → `main` : icônes natives activées par défaut, photos du lobby, 60 fps du navigateur optionnel. **Les joueurs devront refaire Set up** (nouvel ID du jeu). Ensuite, la 0.7.5 selon la procédure habituelle (CHANGELOG, READMEs avec la note Firefox → 720p, tag, notes).
+
+## 24/12/2026 — Release 0.7.5 publiée (Kiro)
+
+- PR #224 fusionnée (icônes natives par joueur activées par défaut, photos du lobby, 60 fps du navigateur optionnel), puis PR #226 (CHANGELOG `## [0.7.5] - 2026-12-24`, README.md et README.fr.md : version, nom du zip, ligne 60 fps avec la note Firefox → 720p, phrase sur les icônes de chaque joueur, notes de version). Tag `v0.7.5` sur `1b2c8b0`, `publish.yml` réussi (run 51513289382), notes générées par `tools/build/notes.py` et mises dans la release : https://github.com/sinedgiveaways/Orbitals-Together/releases/tag/v0.7.5 (`orbitals-together-0.7.5-windows-x64.zip`).
+- Contient aussi le correctif mémoire du Set up (#201, `23eb22f`), absent de la 0.7.4. **Set up obligatoire** pour tous (nouvel ID du jeu).
+- Problèmes connus listés : manettes Nintendo non essayées, halo à la forme de la Manette Pro, invite de cinématique après un échange non essayée, plus ceux de la 0.7.4.
