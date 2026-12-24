@@ -16,7 +16,12 @@ static uint64_t ptr(void*p){return (uint64_t)(uintptr_t)p;}
 static void p32(void*p,uint32_t v){memcpy(p,&v,4);}
 static void p64(void*p,uint64_t v){memcpy(p,&v,8);}
 static int contained(uint64_t a,size_t n,uint64_t b,size_t s){return a>=b&&a-b<=s&&n<=s-(a-b);}
-int plat_mem_readable(uint64_t a,uint64_t n){return contained(a,n,ptr(arena),1048576)||contained(a,n,ptr(globals),4096);}
+static uint64_t pages[16];static unsigned npages;
+static int in_pages(uint64_t a,uint64_t n){for(unsigned i=0;i<npages;i++)if(contained(a,n,pages[i],4096))return 1;return 0;}
+int plat_mem_readable(uint64_t a,uint64_t n){return contained(a,n,ptr(arena),1048576)||contained(a,n,ptr(globals),4096)||in_pages(a,n);}
+static void *page_at(uint64_t a){uint64_t pg=a&~4095ull;for(unsigned i=0;i<npages;i++)if(pages[i]==pg)return (void*)(uintptr_t)a;
+    void *m=mmap((void*)(uintptr_t)pg,4096,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);assert(m!=MAP_FAILED);
+    assert(npages<16);pages[npages++]=pg;return (void*)(uintptr_t)a;}
 int plat_mem_read(uint64_t a,void*out,size_t n){if(!plat_mem_readable(a,n))return 0;memcpy(out,(void*)(uintptr_t)a,n);return 1;}
 uint32_t mem_query(uint64_t a,RtMemoryInfo*m){if(!contained(a,1,ptr(arena),1048576))return 1;*m=(RtMemoryInfo){.base=ptr(arena),.size=1048576,.perm=3};return 0;}
 void rt_log(const char *fmt,...){}
@@ -118,6 +123,29 @@ int main(int argc,char**argv){
             Cpu c=setup(0,1);c.x[6]=ptr(lp);c.x[30]=ACTION_RET_WIDGET_X19;c.x[19]=ptr(w);rt_native_prompt_action(&c,original_action);
             int dest=-1;for(unsigned b=0;b<NKEYS;b++)if(map.pads[PAD_LAYOUT_XBOX][b].action==keys[0].action){dest=b;break;}
             assert(*slot==textures[dest][panels[k].player?2:1]);count++;
+        }
+        // Characters swapped: player 1 picked Omura on the character screen, so Maki's panel is player 2's.
+        {
+            static const struct { uint64_t at; uint32_t v; int half; } ws[] = {
+                {BASE+0x84f1df8ull+50,0x30,1}, {BASE+0x83da4f0ull+50,0x2b0,1}, {BASE+0x88720f0ull+50,0x368,1},
+                {BASE+0x8816748ull+50,0x7c0,1}, {BASE+0x4451c40ull,0x9002c608,0}, {BASE+0x4451c44ull,0xf9439900,0},
+                {BASE+0x440ad90ull,0x9002c828,0}, {BASE+0x440ad94ull,0xf942b900,0}, {BASE+0x31f5610ull,0xf941a408,0},
+                {BASE+0x3e5fe8ull,0xb9803829,0}, {BASE+0x3e5fecull,0xb940390a,0}, {BASE+0x3e6000ull,0xf9401908,0},
+            };
+            for(unsigned i=0;i<sizeof ws/sizeof ws[0];i++){void *q=page_at(ws[i].at);if(ws[i].half){uint16_t v=(uint16_t)ws[i].v;memcpy(q,&v,2);}else p32(q,ws[i].v);}
+            chars_ok=0;   // the earlier cases found no tables: check again
+            unsigned char *pc=take(0x800),*ps=take(0x400),*pscls=take(0x40),*target=take(0x40),*chain=take(0x40);
+            p64(page_at(FRONT_END_PS_CLASS),ptr(target));p64(page_at(BASE_PC_CLASS),0);
+            p32(target+0x38,2);p32(pscls+0x38,3);p64(pscls+0x30,ptr(chain));p64(chain+2*8,ptr(target)+0x30);
+            p64(lp+0x30,ptr(pc));p64(pc+0x348,ptr(lp));p64(pc+0x2b0,ptr(ps));p64(ps+0x10,ptr(pscls));
+            int dest=-1;for(unsigned b=0;b<NKEYS;b++)if(map.pads[PAD_LAYOUT_XBOX][b].action==keys[0].action){dest=b;break;}
+            for(int ch=1;ch<=2;ch++)for(unsigned k=2;k<NPANELS;k++){
+                ps[0x368]=(unsigned char)ch;p64(panel+0x18,2000+k);
+                Cpu c=setup(0,1);c.x[6]=ptr(lp);c.x[30]=ACTION_RET_WIDGET_X19;c.x[19]=ptr(w);rt_native_prompt_action(&c,original_action);
+                int mine=panels[k].character==ch;   // player 1's character: player 1's PlayStation icons
+                assert(*slot==textures[dest][mine?1:2]);count++;
+            }
+            p64(lp+0x30,0);
         }
         p64(panel+0x18,0x77);{Cpu c=setup(0,1);c.x[6]=ptr(lp);c.x[30]=ACTION_RET_WIDGET_X19;c.x[19]=ptr(w);rt_native_prompt_action(&c,original_action);}
         assert(*slot!=textures[0][2]);count++;   // another panel: the owner's (player 1's)

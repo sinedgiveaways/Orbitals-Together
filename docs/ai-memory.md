@@ -8332,3 +8332,19 @@ enum LobbyArt lobby_art_for_slot(int slot) {
 - Lien Cloudflare en 4.7 s, nom résolu en 1 s, aller-retour de 9 à 29 ms, 0 image perdue.
 - Lu dans la mémoire : l'entrée de teupu sur les dessins de manettes par joueur (prototype hors build). Sined a décidé de l'intégrer **après** la validation des prompts, donc rien de cela dans ce build.
 - Sined demande un seul build pour les deux tests : branche `test/prompts-and-60fps` = `test/native-prompts` (build 5) + `test/stream-60fps` + `main`. Le code du jeu est le même que celui des builds prompts, donc pas de Set up sur la copie déjà préparée pour les prompts (`d6edf64` ou plus récent). Seuls conflits : la mémoire et `docs/environment-variables.md`, régénéré. JS de la page OK (`node --check`), `docs/check.py`, `cfg_rows.py`, `test_ui_text.py`, `test_native_prompts.py` OK.
+
+## 24/12/2026 — Essai du build combiné (test-e79e390) et build 6 (Kiro)
+
+- **Prompts, vieux PC** (`orbitals-diagnostic-20261224-021932.zip`, captures `20261224-021423.7z`) : mieux. « Partie locale » donne enfin ⓧ au J1 et Ⓐ au J2 (`menu panel of player 2`). Le choix des personnages est bon tant que Maki = J1. **Quand les personnages sont échangés** (capture 6 : « JOUEUR 2 » sur Maki), les icônes ne suivent pas, comme l'hypothèse de nom le laissait prévoir.
+- **60 fps, RTX 4080** (`orbitals-diagnostic-20261224-022646.zip`) : marche, mais le navigateur reçoit 30 à 60 fps selon la scène. Log : `H.264 1920x1080 60 fps`, **58-60 captures/s mais 13-26 écrasées** dans la file à 2 places, **34-44 encodées/s** (5.3 ms chacune). Le goulot n'est donc pas l'encodeur. Cause probable : l'attente de cadence (écart des `show_ns`, accepté jusqu'à 50 ms) retenait l'encodeur pendant que les paires d'images arrivaient.
+- **Analyse exefs (réflexion UE)** :
+  - `AOrbFrontEndPlayerState` (StaticClass `main+0x4451c40`, global `0x9d11730`) : `PlayerCharacterSelection` à +0x368 (params `main+0x88720f0`), `bCharacterSelectReadyState` à +0x4a0 ;
+  - `AOrbBasePlayerController` (StaticClass `main+0x440ad90`, global `0x9d0e570`) : `MainCharacterEnum` à +0x7c0 (params `main+0x8816748`) ;
+  - `AController::PlayerState` à +0x2b0 (params `main+0x83da4f0`), `UPlayer::PlayerController` à +0x30 (params `main+0x84f1df8`) ;
+  - enums `EPlayerCharacter` / `EOrbitalsPlayerCharacter` : None 0, Maki 1, Omura 2 ;
+  - FPropertyParams du jeu : nom +0, RepNotify +8, flags +16, flags de génération +24, ObjectFlags +28 (0x45), ArrayDim u16 +48, **Offset u16 +50** ;
+  - noms de classe : chaînes UTF-16 dans le GetPrivateStaticClass (adrp+add) qu'on retrouve par les FClassParams.
+- **Build 6** (runtime seul, pas de Set up) :
+  - `p1_character` : LP du J1 (x6) → PC (+0x30, vérifié par PC+0x348 == LP) → PlayerState (+0x2b0) ; s'il est `OrbFrontEndPlayerState` (IsA comme `main+0x3e5fd0`), lire `PlayerCharacterSelection`, sinon `MainCharacterEnum` du PC s'il est `OrbBasePlayerController`. Les panneaux Maki*/Omura* reviennent à J1 si c'est son personnage, sinon au J2 ; si le personnage est inconnu, on garde Maki = J1. Les offsets sont vérifiés au runtime **dans les tables de réflexion elles-mêmes** (u16 +50) et dans les mots des getters. Log : `native prompts: player 1 plays Maki|Omura` ;
+  - 60 fps : l'attente de cadence est plafonnée à une période 60 Hz, et supprimée quand une autre image attend déjà. Nouveau compteur dans `frames/s` : `(… ms each, N paced)`.
+- Tests : C 358 cas PASS (dont l'échange des personnages, sur des tables et classes fabriquées), `docs/check.py` OK. `stream_win.c` n'a pas compilé en local (en-têtes opus et vpx absents), seulement en CI.

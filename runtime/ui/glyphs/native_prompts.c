@@ -43,10 +43,11 @@ static const PadKey keys[] = {
 static uint64_t names[NKEYS];
 // Menu panels whose prompts all belong to player 1's local player (player 2 has none yet), named in the game's widget
 // trees (Sined's 24/12 run, the outer chains log_panel wrote): the panel is the prompt icon's outer's outer. The lobby
-// names its two by player; the character choice and the synced cutscene skip by character. Maki is player 1's and Omura
-// player 2's while nobody swaps (the character choice starts so); a swap shows each panel the other player's icons.
-static const struct { const char *name; int player; } panels[] = {
-    {"PlayerReadyWidget1",0}, {"PlayerReadyWidget2",1}, {"MakiReady",0}, {"OmuraReady",1}, {"MakiPrompt",0}, {"OmuraPrompt",1},
+// names its two by player; the character choice and the synced cutscene skip by character (character 1 Maki, 2 Omura,
+// as EPlayerCharacter): their player is the one who picked it (p1_character), Maki player 1's when that is unknown.
+static const struct { const char *name; int player, character; } panels[] = {
+    {"PlayerReadyWidget1",0,0}, {"PlayerReadyWidget2",1,0}, {"MakiReady",0,1}, {"OmuraReady",1,2}, {"MakiPrompt",0,1},
+    {"OmuraPrompt",1,2},
 };
 #define NPANELS (sizeof panels / sizeof panels[0])
 static uint64_t panel_names[NPANELS];
@@ -263,12 +264,69 @@ static uint64_t action_widget(const Cpu *c) {
     else if(c->x[30]==ACTION_RET_WIDGET_X21&&!readmem(c->x[21]+0xf0,&widget,8))widget=0;
     return widget&7?0:widget;
 }
-// The player of the menu panel the prompt widget sits in (panels[]), -1 for another widget. Three guarded reads.
-static int panel_player(uint64_t widget) {
+// ---- which character player 1 plays (Sined's 24/12 run: swapping the characters left the panels' icons behind)
+// The game's reflection data gives the offsets, checked here at run time against the property tables themselves:
+// UPlayer::PlayerController +0x30 (its property params main+0x84f1df8), AController::PlayerState +0x2b0 (main+0x83da4f0),
+// AOrbFrontEndPlayerState::PlayerCharacterSelection +0x368 (main+0x88720f0, the character choice) and
+// AOrbBasePlayerController::MainCharacterEnum +0x7c0 (main+0x8816748, in a level). The two classes are the cached
+// StaticClass globals their getters read (main+0x4451c40, main+0x440ad90). IsA as main+0x3e5fd0 does it: the class's
+// base chain (+0x30) at the target's depth (+0x38) is the target's own entry.
+#define LP_PLAYER_CONTROLLER 0x30ull
+#define PC_PLAYER 0x348ull
+#define PC_PLAYER_STATE 0x2b0ull
+#define PS_CHARACTER_SELECTION 0x368ull
+#define PC_MAIN_CHARACTER 0x7c0ull
+#define FRONT_END_PS_CLASS (BASE + 0x9d11730ull)
+#define BASE_PC_CLASS (BASE + 0x9d0e570ull)
+static int chars_ok;   // 0 unchecked, 1 usable, -1 not
+static int character_helpers(void) {
+    int st=__atomic_load_n(&chars_ok,__ATOMIC_ACQUIRE);
+    if(st)return st>0;
+    static const struct { uint64_t at; uint32_t v; int half; } w[] = {
+        {BASE+0x84f1df8ull+50,0x30,1}, {BASE+0x83da4f0ull+50,0x2b0,1}, {BASE+0x88720f0ull+50,0x368,1},
+        {BASE+0x8816748ull+50,0x7c0,1}, {BASE+0x4451c40ull,0x9002c608,0}, {BASE+0x4451c44ull,0xf9439900,0},
+        {BASE+0x440ad90ull,0x9002c828,0}, {BASE+0x440ad94ull,0xf942b900,0}, {BASE+0x31f5610ull,0xf941a408,0},
+        {BASE+0x3e5fe8ull,0xb9803829,0}, {BASE+0x3e5fecull,0xb940390a,0}, {BASE+0x3e6000ull,0xf9401908,0},
+    };
+    int ok=1;
+    for(unsigned i=0;ok&&i<sizeof w/sizeof w[0];i++){
+        uint32_t v=0;
+        ok=readmem(w[i].at,&v,w[i].half?2:4)&&v==w[i].v;
+    }
+    __atomic_store_n(&chars_ok,ok?1:-1,__ATOMIC_RELEASE);
+    if(!ok)rt_log("native prompts: character data not found, Maki's panels stay player 1's");
+    return ok;
+}
+static int is_a(uint64_t obj, uint64_t class_global) {
+    uint64_t target=0, cls=0, chain=0, entry=0; int32_t depth=0, have=0;
+    if(!readmem(class_global,&target,8)||!target||(target&7)||!readmem(obj+0x10,&cls,8)||!cls||(cls&7))return 0;
+    if(!readmem(target+0x38,&depth,4)||!readmem(cls+0x38,&have,4)||depth<0||depth>64||have<depth)return 0;
+    return readmem(cls+0x30,&chain,8)&&chain&&!(chain&7)&&readmem(chain+(uint64_t)depth*8,&entry,8)&&entry==target+0x30;
+}
+// 1 Maki, 2 Omura, 0 unknown: player 1's choice on the character screen, else its controller's character in a level.
+static int p1_character(uint64_t lp) {
+    uint64_t pc=0, back=0, ps=0; uint8_t ch=0;
+    if(!lp||!character_helpers()||!readmem(lp+LP_PLAYER_CONTROLLER,&pc,8)||!pc||(pc&7)||
+       !readmem(pc+PC_PLAYER,&back,8)||back!=lp)return 0;
+    if(readmem(pc+PC_PLAYER_STATE,&ps,8)&&ps&&!(ps&7)&&is_a(ps,FRONT_END_PS_CLASS)&&
+       readmem(ps+PS_CHARACTER_SELECTION,&ch,1)&&(ch==1||ch==2))return ch;
+    if(is_a(pc,BASE_PC_CLASS)&&readmem(pc+PC_MAIN_CHARACTER,&ch,1)&&(ch==1||ch==2))return ch;
+    return 0;
+}
+// The player of the menu panel the prompt widget sits in (panels[]), -1 for another widget. lp: player 1's local
+// player (the panel's owner), for the character panels.
+static int panel_player(uint64_t widget, uint64_t lp) {
     uint64_t tree=0, panel=0, name=0;
     if(!widget||!readmem(widget+0x20,&tree,8)||!tree||(tree&7)||!readmem(tree+0x20,&panel,8)||!panel||(panel&7)||
        !readmem(panel+0x18,&name,8)||!name)return -1;
-    for(unsigned i=0;i<NPANELS;i++)if(panel_names[i]==name)return panels[i].player;
+    for(unsigned i=0;i<NPANELS;i++)if(panel_names[i]==name){
+        if(!panels[i].character)return panels[i].player;
+        int ch=p1_character(lp);
+        static int logged;
+        if(ch&&__atomic_exchange_n(&logged,ch,__ATOMIC_RELAXED)!=ch)
+            rt_log("native prompts: player 1 plays %s",ch==1?"Maki":"Omura");
+        return ch?(panels[i].character==ch?0:1):panels[i].player;
+    }
     return -1;
 }
 static void log_panel(Cpu *c, uint64_t widget, int player, int platform) {
@@ -387,7 +445,7 @@ void rt_native_prompt_action(Cpu *c, GuestFn original) {
     Icons a; InputMap m;
     // A menu panel's own player when the widget belongs to player 1 (as all of those do); never against player 2's.
     if(player<=0&&init_names(c)){
-        int p=panel_player(widget);
+        int p=panel_player(widget,c->x[6]);
         if(p>=0){
             if(p!=player&&__atomic_fetch_add(&reports[7],1,__ATOMIC_RELAXED)<12)rt_log("native prompts: menu panel of player %d",p+1);
             player=p;

@@ -99,7 +99,7 @@ static int g_rtt_base;   // adapt_rate's resting round trip, 0 again for each br
 // overwritten before the encoder took them (over), frames encoded (enc) and the time conversion and VP8 took (enc_us).
 // Browser (its 0x12 report): video messages received (rx), skipped while waiting for a key frame (kfwait), given to
 // the decoder (dec), drawn (drawn), the decoder's longest queue (queue) and the time its windows covered (ms).
-static volatile int s_cap, s_over, s_enc, s_enc_us;
+static volatile int s_cap, s_over, s_enc, s_enc_us, s_paced;   // s_paced: frames the 60 fps cadence held back
 static volatile int s_rx, s_kfwait, s_dec, s_drawn, s_queue, s_ms;
 static int g_rate_logged;   // adapt_rate's log lines so far
 static int take(volatile int *x) { return __atomic_exchange_n(x, 0, __ATOMIC_RELAXED); }
@@ -536,7 +536,7 @@ static void handle_conn(SOCKET s) {
     plat_mutex_lock(&g_send_lock);
     C.sock = s, C.active = 1, C.player = p, C.need_kf = 1, C.h264 = 0, C.gen++, C.last_input_ns = plat_now_ns();
     g_rtt_ms = g_fps_rx = g_rtt_base = 0;
-    s_cap = s_over = s_enc = s_enc_us = s_rx = s_kfwait = s_dec = s_drawn = s_queue = s_ms = 0;
+    s_cap = s_over = s_enc = s_enc_us = s_paced = s_rx = s_kfwait = s_dec = s_drawn = s_queue = s_ms = 0;
     plat_mutex_unlock(&g_send_lock);
     rt_log("stream: a browser joined as player %d", p + 1);
     notice_text(UI_NOTICE_STREAM_JOINED, NULL, 6);
@@ -636,7 +636,7 @@ static int adapt_rate(int cur, int target) {
         static uint64_t since_ns;
         double secs = since_ns ? (now - since_ns) / 1e9 : 10, bsecs = s_ms / 1000.0;
         since_ns = now;
-        int cap = take(&s_cap), over = take(&s_over), enc = take(&s_enc), enc_us = take(&s_enc_us);
+        int cap = take(&s_cap), over = take(&s_over), enc = take(&s_enc), enc_us = take(&s_enc_us), paced = take(&s_paced);
         int rx = take(&s_rx), kfw = take(&s_kfwait), dec = take(&s_dec), drawn = take(&s_drawn), q = take(&s_queue);
         take(&s_ms);
         if (secs <= 0) secs = 10;
@@ -645,10 +645,10 @@ static int adapt_rate(int cur, int target) {
                base, g_fps_rx, want, tick_drops);
         // a second each: captured -> encoded -> (dropped at the socket) -> received -> decoded -> drawn: where the ones
         // that do not arrive go
-        rt_log("stream: frames/s: host %.1f captured (%.1f overwritten), %.1f encoded (%.1f ms each), %.1f dropped; "
-               "browser %.1f received, %.1f waiting for a key frame, %.1f decoded, %.1f drawn, decoder queue up to %d",
-               cap / secs, over / secs, enc / secs, enc ? enc_us / 1000.0 / enc : 0.0, tick_drops / secs, rx / bsecs,
-               kfw / bsecs, dec / bsecs, drawn / bsecs, q);
+        rt_log("stream: frames/s: host %.1f captured (%.1f overwritten), %.1f encoded (%.1f ms each, %.1f paced), %.1f "
+               "dropped; browser %.1f received, %.1f waiting for a key frame, %.1f decoded, %.1f drawn, decoder queue up to %d",
+               cap / secs, over / secs, enc / secs, enc ? enc_us / 1000.0 / enc : 0.0, paced / secs, tick_drops / secs,
+               rx / bsecs, kfw / bsecs, dec / bsecs, drawn / bsecs, q);
         tick = tick_drops = 0;
     }
     if (want != cur && g_rate_logged++ < 40)
@@ -726,12 +726,17 @@ static void encoder_main(void *arg) {
         plat_mutex_unlock(&g_in_lock);
         if (more) plat_event_set(&g_wake);   // the next one right after this one
         if (!ready || !C.active) continue;
-        // spaced as shown: no sooner after the last frame sent than their display times are apart (60 a second)
+        // spaced as shown: no sooner after the last frame sent than their display times are apart (60 a second), at most
+        // one 60 Hz period, and not at all with another frame already waiting. Sined's 24/12 run on an RTX 4080 waited
+        // up to 50 ms: 58-60 frames captured a second, 13-26 of them overwritten while the encoder waited, 34-44 encoded
+        // (5.3 ms each).
         static uint64_t last_show, last_sent;
-        uint64_t now_ns = plat_now_ns();
-        if (g_fps_now == 60 && last_show && show > last_show && show - last_show < 50000000ull &&
-            last_sent + (show - last_show) > now_ns)
-            plat_wait_ns(last_sent + (show - last_show) - now_ns);
+        uint64_t now_ns = plat_now_ns(), gap = show > last_show ? show - last_show : 0;
+        if (gap > VIDEO_PERIOD_NS / 2) gap = VIDEO_PERIOD_NS / 2;
+        if (g_fps_now == 60 && last_show && !more && last_sent + gap > now_ns) {
+            plat_wait_ns(last_sent + gap - now_ns);
+            add(&s_paced, 1);
+        }
         last_show = show, last_sent = plat_now_ns();
         int want = !h264_off && C.h264 ? 2 : 1;
         int fps = want == 2 ? stream_fps_wanted() : 30;
