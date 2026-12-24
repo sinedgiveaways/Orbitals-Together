@@ -391,6 +391,7 @@ static void publish_maki_player(int p) {
     if(__atomic_exchange_n(&maki_player,p,__ATOMIC_RELAXED)!=p)
         rt_log("native prompts: character select: Maki=J%d Omura=J%d",p+1,2-p);
 }
+static void log_callback(const char *which, uint64_t screen);
 // The player of the menu panel the prompt widget sits in (panels[]), -1 for another widget. lp: player 1's local
 // player (the panel's owner), for the character panels when no card says.
 static int panel_player(uint64_t widget, uint64_t lp) {
@@ -409,6 +410,8 @@ static int panel_player(uint64_t widget, uint64_t lp) {
             __atomic_store_n(&ready_icon[k],widget,__ATOMIC_RELAXED);
             __atomic_store_n(&ready_screen,screen,__ATOMIC_RELAXED);
             publish_maki_player(cards_maki_player(screen));
+            static unsigned seen_n;
+            if(__atomic_fetch_add(&seen_n,1,__ATOMIC_RELAXED)<4)log_callback(i==2?"Maki's Ready icon asked":"Omura's Ready icon asked",screen);
         }
         int maki=__atomic_load_n(&maki_player,__ATOMIC_RELAXED);
         if(maki<0){
@@ -443,11 +446,34 @@ static void refresh_ready_icons(Cpu *c, uint64_t screen) {
     }
     rt_log("native prompts: character select: Maki=J%d Omura=J%d (%d ready prompts refreshed)",now+1,2-now,done);
 }
-static GuestFn select_changed_original;
+// What a callback saw, the first 16 times (Sined's run of build 8: no "character select" line at all).
+static void log_callback(const char *which, uint64_t screen) {
+    static unsigned n;
+    if(__atomic_fetch_add(&n,1,__ATOMIC_RELAXED)>=16)return;
+    uint64_t c1=0,c2=0; uint8_t s1=0,h1=0,s2=0,h2=0;
+    readmem(screen+SCREEN_CARD_1,&c1,8); readmem(screen+SCREEN_CARD_2,&c2,8);
+    if(c1&&!(c1&7))readmem(c1+CARD_STATE,&s1,1),readmem(c1+CARD_CHARACTER,&h1,1);
+    if(c2&&!(c2&7))readmem(c2+CARD_STATE,&s2,1),readmem(c2+CARD_CHARACTER,&h2,1);
+    rt_log("native prompts: %s: screen %#llx, card 1 state %u character %u, card 2 state %u character %u, "
+           "Ready icons %s, names %s",which,(unsigned long long)screen,s1,h1,s2,h2,
+           __atomic_load_n(&ready_screen,__ATOMIC_RELAXED)==screen?"known":"not seen",
+           __atomic_load_n(&name_state,__ATOMIC_ACQUIRE)==2?"ready":"not yet");
+}
+static GuestFn select_changed_original, ready_changed_original;
 static void select_changed(Cpu *c) {
     uint64_t screen=c->x[0];
     select_changed_original(c);
-    if(enabled()&&__atomic_load_n(&name_state,__ATOMIC_ACQUIRE)==2)refresh_ready_icons(c,screen);
+    if(!enabled())return;
+    log_callback("selection changed",screen);
+    if(__atomic_load_n(&name_state,__ATOMIC_ACQUIRE)==2)refresh_ready_icons(c,screen);
+}
+// The screen's other player-state callback (bound at main+0x463a0cc to the delegate at +0x460, the ready state).
+static void ready_changed(Cpu *c) {
+    uint64_t screen=c->x[0];
+    ready_changed_original(c);
+    if(!enabled())return;
+    log_callback("ready changed",screen);
+    if(__atomic_load_n(&name_state,__ATOMIC_ACQUIRE)==2)refresh_ready_icons(c,screen);
 }
 // At boot, before the dispatch table is built: the words above checked in the loaded image, then the hook registered.
 void native_prompts_boot(void) {
@@ -456,7 +482,8 @@ void native_prompts_boot(void) {
         {BASE+0x463a098ull,0x1000f342,0}, {BASE+0x40c7580ull,0xd503237f,0}, {BASE+0x40c7584ull,0xd101c3ff,0},
         {BASE+0x40c75c4ull,0xf901ce74,0}, {BASE+0x463df98ull,0x390e2293,0}, {BASE+0x463dfacull,0x390de288,0},
         {BASE+0x8868fe0ull+50,0x7f8,1}, {BASE+0x8869020ull+50,0x800,1}, {BASE+0x88690e0ull+50,0x818,1},
-        {BASE+0x8869120ull+50,0x820,1},
+        {BASE+0x8869120ull+50,0x820,1}, {BASE+0x463c190ull,0xd503237f,0}, {BASE+0x463c194ull,0xa9bd7bfd,0},
+        {BASE+0x463a0ccull,0x10010622,0},
     };
     for(unsigned i=0;i<sizeof w/sizeof w[0];i++){
         uint32_t v=0;
@@ -468,6 +495,8 @@ void native_prompts_boot(void) {
     }
     __atomic_store_n(&screen_ok,1,__ATOMIC_RELEASE);
     rt_register_guest_hook(SELECT_CHANGED,select_changed,&select_changed_original);
+    rt_register_guest_hook(BASE+0x463c190ull,ready_changed,&ready_changed_original);
+    rt_log("native prompts: character screen recognised: its two callbacks hooked");
 }
 static void log_panel(Cpu *c, uint64_t widget, int player, int platform) {
     if(!widget||!name_helpers())return;

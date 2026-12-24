@@ -300,6 +300,7 @@ void rt_dispatch_init(const RtModule *mods, int count) {
         while (g_host[h].addr) h = (h + 1) & (HOST_CAP - 1);
         g_host[h].addr = a, g_host[h].fn = g_hooks[i].hook;
         g_nhost++;
+        rt_log("dispatch: guest function %#llx hooked", (unsigned long long)a);
     }
     table_seal(slot, bytes);
 
