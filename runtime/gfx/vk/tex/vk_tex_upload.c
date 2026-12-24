@@ -148,22 +148,42 @@ static int g_glyph_known;
 static uint32_t g_glyph_gen;
 static void upload(Tex *e);
 
+// The lobby's controller pictures (ui/glyphs/lobby_art.c), the same way: their textures and the controllers they show.
+static uint64_t g_lobby_addr[8];
+static int g_lobby_n;
+static uint32_t g_lobby_gen;
+static void lobby_known(uint64_t addr) {   // under lock (upload)
+    g_lobby_gen = lobby_art_generation();
+    for (int i = 0; i < g_lobby_n; i++)
+        if (g_lobby_addr[i] == addr) return;
+    if (g_lobby_n < 8) g_lobby_addr[g_lobby_n++] = addr;
+}
+
 int vk_glyphs_due(void) {
-    if (!__atomic_load_n(&g_glyph_known, __ATOMIC_ACQUIRE)) return 0;
+    int glyphs = __atomic_load_n(&g_glyph_known, __ATOMIC_ACQUIRE), lobby = __atomic_load_n(&g_lobby_n, __ATOMIC_ACQUIRE);
+    if (!glyphs && !lobby) return 0;
     static uint64_t last_ns;
     uint64_t now = plat_now_ns();
     if (now - last_ns < 100000000ull) return 0;   // ten times a second: a device switch shows within a few frames
     last_ns = now;
-    return glyphs_generation() != g_glyph_gen;
+    return (glyphs && glyphs_generation() != g_glyph_gen) || (lobby && lobby_art_generation() != g_lobby_gen);
 }
 
 // Every live entry at the sheet's address: the game samples it through more than one (another view of the same
 // storage); uploading the one entry_of found again changed nothing on screen (gl6, 06/11/2026).
 void vk_glyphs_redo(void) {
     lock();
-    g_glyph_gen = glyphs_generation();
-    for (Tex *e = entries_at(g_glyph_addr); e; e = e->next_at)
-        if (e->uploaded && !e->released && e->pub.mirrored && !e->pub.gpu_owned) upload(e);
+    if (g_glyph_known && glyphs_generation() != g_glyph_gen) {
+        g_glyph_gen = glyphs_generation();
+        for (Tex *e = entries_at(g_glyph_addr); e; e = e->next_at)
+            if (e->uploaded && !e->released && e->pub.mirrored && !e->pub.gpu_owned) upload(e);
+    }
+    if (g_lobby_n && lobby_art_generation() != g_lobby_gen) {
+        g_lobby_gen = lobby_art_generation();
+        for (int i = 0; i < g_lobby_n; i++)
+            for (Tex *e = entries_at(g_lobby_addr[i]); e; e = e->next_at)
+                if (e->uploaded && !e->released && e->pub.mirrored && !e->pub.gpu_owned) upload(e);
+    }
     unlock();
 }
 
@@ -235,7 +255,8 @@ static void upload(Tex *e) {
                 rg[k].bufferRowLength = w, rg[k].bufferImageHeight = h;
             } else {
                 rg[k].bufferRowLength = rb / (uint32_t)bpb * (uint32_t)bw, rg[k].bufferImageHeight = rows * (uint32_t)bh;
-                if (lv == 0 && ly == 0 && sl == 1) lobby_art_seen(e->pub.addr, d->format, w, h, dst, rb);
+                if (lv == 0 && ly == 0 && sl == 1 && lobby_art_apply(e->pub.addr, d->format, w, h, dst, rb))
+                    lobby_known(e->pub.addr);
                 if (lv == 0 && ly == 0 && sl == 1 && glyphs_apply(e->pub.addr, d->format, w, h, dst, rb)) {
                     g_glyph_addr = e->pub.addr;   // the button icon sheet (vk_glyphs_due)
                     g_glyph_gen = glyphs_generation();

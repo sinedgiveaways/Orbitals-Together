@@ -8492,3 +8492,14 @@ quand F1 est ouvert. Ajouter `controller-photos.txt` aux entrées de licences de
 - Captures : avant que J2 rejoigne, J1 a la Manette Pro de face (sans halo) et J2 les Joy-Con dans leur grip. Quand un joueur est prêt, sa manette passe **de biais** avec un halo (rose pour J1, bleu pour J2). Les deux frames de l'atlas sont donc probablement la pose de face et la pose de biais ; le halo vient sans doute d'un matériau à part.
 - Les PNG enregistrés ne sont pas dans le diag (l'outil ne prend que les captures F9). Demandé à Sined : le dossier `captures/20261224-052848` en 7z, pour savoir quel hash correspond à quelle image (Pro/Joy-Con, gauche/droite).
 - Le format non compressé permet de remplacer les texels au même endroit que la feuille d'icônes (`vk_tex_upload.c`, crochet `glyphs_apply`), avec un nouvel upload quand la manette d'un joueur change (comme `vk_glyphs_redo`).
+
+## 24/12/2026 — Photos des manettes sur « Partie locale » : build 12 (Kiro)
+
+- PNG du build 11 reçus (`20261224-052848.7z`). Les six textures 1024 × 512 / 512 × 1024 du lobby :
+  - `1ef7edd3aaa10b95` = Manette Pro, côté gauche (J1) : de face, et de biais (+7.8° d'après les moments de l'alpha) ;
+  - `5e19b1f389aad482` = Manette Pro, côté droit (J2, envoyée quand le J2 rejoint avec une manette) : de face, et de biais (-9.5°) ;
+  - `1e971881be1605f7` = Joy-Con dans leur grip, côté droit (J2 avant de rejoindre). Son contour donne -40.6°, donc on garde -9.5° ;
+  - `2d16fb231310922f` = effets (cercles, éclairs) ; `5b60893df9656036` = traînées ; `491f341292de4be1` (512 × 1024) = 8 silhouettes blanches (le halo de la manette prête, qui garde la forme de la Manette Pro) ;
+  - le grip Joy-Con gauche n'a pas été vu sur PC.
+- **Build 12** : `lobby_art.c` `lobby_art_apply()`, au même crochet que `glyphs_apply` (BGRA8/BGRA8 sRGB 1024 × 512, reconnue par le hash FNV-1a de son niveau 0). Pour le joueur du côté, si `input_player_pad_family` donne PlayStation ou Xbox, chaque frame de 512 est redessinée : photo (`pad-dualsense.png`, `pad-xbox.png`, intégrées par `#embed`, décodées par le stb_image de `launcher_image.cpp`) ajustée à la boîte des texels opaques du dessin, tournée dans la 2e frame. Sinon, dessin d'origine. `vk_tex_upload.c` garde les adresses reconnues, et `vk_glyphs_due/redo` les renvoie quand `lobby_art_generation()` change (familles J1/J2, réglage). Coupé avec `ORBITALS_NATIVE_PROMPTS=0`. `controller-photos.txt` est copié dans `licenses/` des deux releases (`tools/build/release.py`). Le diagnostic du build 11 (dump PNG, `diag_session_path`) est retiré.
+- Vérifié hors jeu : un harnais local (pas dans git, il lit les textures du jeu) applique `lobby_art_apply` aux PNG de Sined. Les hashes correspondent, et le rendu des 3 textures × 2 photos est bon (photos de même taille et à la même place que les dessins). Non vérifié : en jeu, le renvoi au branchement d'une manette, le halo.
