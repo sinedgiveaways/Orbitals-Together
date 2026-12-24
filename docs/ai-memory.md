@@ -8373,3 +8373,78 @@ enum LobbyArt lobby_art_for_slot(int slot) {
   - **Chrome 1080p60** (changement de qualité en direct) : 51-55 images/s, file à 0-2, aucun problème ;
   - **Firefox 1080p60** : 54 reçues, 11.5 sautées en attente d'une image clé, 42 décodées, file jusqu'à 21, puis `falls behind ... 30 for this browser`, et ensuite 30/30/30 sans retard.
 - Conclusion : c'est **le décodeur H.264 de Firefox** qui ne suit pas le 1080p à 60. Le retour automatique à 30 fps fait son travail, sans retard. Le 60 fps du build 7 est validé côté hôte et dans Chrome. À noter dans les notes de version : avec Firefox, préférer le 720p ou garder 30 fps. Le 720p60 dans Firefox n'est pas testé.
+
+## 24/12/2026 — Passation à Kiro pour l’échange de personnages et les photos (Codex)
+
+Le build Windows local part de `3e82f6c` (`test/prompts-and-60fps`) et conserve l’identifiant du code du jeu
+`4356f5935fd25ee0`. Les diagnostics `030424` et `033114` montrent qu’après l’échange, le libellé sous Maki passe à
+Joueur 2 tandis que son bouton « Prêt ? » garde le A Xbox de J1. Le premier calcul native prompts arrive quand
+`PlayerCharacterSelection` vaut encore `0`. Au moment de l’échange, il faut actualiser le bouton que le widget a déjà mis en cache.
+
+### Lire les cartes que le menu affiche
+
+Les adresses suivantes ont été vérifiées sur l’ExeFS Orbitals 1.0.5 (`d6efcc0a51c1c792`).
+
+| Dans le jeu | Rôle |
+|---|---|
+| Écran `UOrbFrontEndCharacterSelectScreen` +`0x818`/`0x820` | `PlayerOneSelectionCard` / `PlayerTwoSelectionCard`, les cartes de J1 et J2. `main+0x4639f20` les associe aux états joueurs. Paramètres de réflexion `main+0x88690e0` / `0x8869120`. |
+| Carte +`0x378`/`0x388` | État visuel / personnage. `main+0x463d860` écrit le personnage (`1` Maki, `2` Omura) et l’état. Le build traite les états `1` et `3` comme affichés. L’état `2` est écrit par `main+0x463c7c0` lors d’une désélection. |
+| Écran +`0x7f8`/`0x800` | Panneaux natives `MakiReady` / `OmuraReady`. Paramètres de réflexion `main+0x8868fe0` / `0x8869020`. |
+| `main+0x463bf00` | Callback du délégué de changement. À `main+0x463a098`, le jeu prend son adresse pour l’abonner au délégué du PlayerState (+`0x410`). Le callback appelle la mise à jour des cartes avant de revenir. |
+| `main+0x40c7580` | Setter du widget `OrbInputIcon`. Appeler avec `x0 = widget`, `x1 = action` lue dans `widget+0x398`. Le setter repasse par les prompts natifs et recrée le brush effectif. |
+
+- Dans `runtime/core/boot/boot.c` et `version.c/h`, garder les deux points d’entrée de cycle de vie, `main+0x4639770`
+  et `main+0x463a580`, vérifiés dans les slots `+0x530` et `+0x540` de la vtable `main+0x88697a8`. Avant l’activation,
+  établir l’identité de l’écran et l’ordre initial. Après l’activation, lire les cartes une fois pour couvrir l’initialisation
+  qui appelle le callback directement. À la désactivation, vider les références du seul écran qui se ferme.
+- Enregistrer aussi le callback avant `hostfn_seal()` après contrôle des mots à l’abonnement et en tête des fonctions,
+  des accès des cartes et du setter, et des offsets de propriété (`u16` à `FPropertyParams+50`). `rt_register_guest_hook`
+  dans `runtime/cpu/dispatch.c` et `runtime/core/base/host.h` garde le `GuestFn` recompilé original et vide uniquement la
+  case dense de cette entrée avant de sceller la table. Le chemin lent retrouve le wrapper dans le registre host. Les appels
+  indirects passent par le wrapper. Il appelle l’original, puis relit les cartes sur le thread du jeu. Si l’entrée recompilée
+  manque, le hook est ignoré avec un log. Cette approche réutilise le DLL préparé.
+- Dans `runtime/ui/glyphs/native_prompts.c` et `glyphs.h`, publier en atomique le joueur à gauche (`0` pour J1, `1` pour J2).
+  Le portrait de Maki est à gauche. Si la carte de J1 affiche Omura, J2 est donc à gauche. Si seule la carte de J2 est
+  valide, déduire le côté depuis celle-ci. Deux cartes vides ou deux cartes indiquant momentanément le même personnage
+  conservent le dernier ordre cohérent. Utiliser cet ordre pour `MakiReady` et `OmuraReady`, en gardant la résolution déjà
+  utilisée par les prompts du lobby, de la cinématique et du jeu.
+- Au premier calcul natif, retenir l’`OrbInputIcon` de chacun des deux panneaux en vérifiant la chaîne
+  `icône → WidgetTree → panneau → WidgetTree → écran` et l’égalité du panneau avec le membre correspondant de l’écran.
+  Quand l’ordre change, le publier **avant** de repasser dans le setter des deux icônes déjà créées. Revérifier leur
+  appartenance à l’écran, les flags de destruction et la lisibilité de l’action. Encadrer `rt_call` par une sauvegarde et
+  une restauration de `Cpu`. Après fermeture ou reconstruction, ignorer une référence périmée. Le log attendu est
+  `character select: Maki=J2 Omura=J1 (2 ready prompts refreshed)` puis l’inverse au retour.
+
+### Photos utilisées dans le build
+
+| DualSense | Xbox One |
+|---|---|
+| ![Photo de la DualSense](../runtime/ui/glyphs/pad-dualsense.png) | ![Photo de la manette Xbox One](../runtime/ui/glyphs/pad-xbox.png) |
+
+Les deux PNG 340 × 316 RGBA incluent la transparence, le contour crème et l’ombre. Conserver les crédits et licences dans
+les archives distribuées. [Crédits des photos](../runtime/ui/glyphs/controller-photos.txt)
+
+Dans `runtime/ui/glyphs/pad_icons.cpp/h`, embarquer ces deux PNG par `#embed`, les décoder avec le stb_image existant et
+les copier dans deux rectangles de l’atlas ImGui avant son upload Vulkan. Rafraîchir leurs UV avec l’atlas. Dans
+`runtime/ui/menu/menu.cpp/h`, créer les entrées de l’atlas à la première ouverture du choix des personnages et dessiner
+chaque photo selon `input_player_pad_family` du joueur associé au portrait. Utiliser l’ordre atomique partagé avec les
+boutons. Le rendu ne déréférence aucun objet Unreal. Le build dessine uniquement pendant cet écran et masque les photos
+quand F1 est ouvert. Ajouter `controller-photos.txt` aux entrées de licences de `tools/build/release.py`.
+
+### Vérification pour la reprise
+
+- En local, compiler le runtime Windows x64, puis vérifier que `orbitalgame.id` contient `4356f5935fd25ee0`.
+
+  ```sh
+  uv run tools/build/build.py --target windows --dist --runtime-only
+  uv run pytest -q tests/test_native_prompts.py tests/test_ui_text.py
+  ```
+
+- Étendre `tests/c/native_prompts_test.c` avec deux cartes, deux panneaux et deux icônes synthétiques. Simuler les deux
+  permutations, un état transitoire conflictuel et une référence de panneau périmée. Vérifier les deux textures après
+  chaque échange, l’ordre lu par les photos, le nombre de rafraîchissements et la restauration des registres.
+  Le build local a passé ces contrôles en `-O2` et avec UBSan trap, plus les 358 cas existants et 22 tests Python.
+- Le démarrage sous Wine avec le vrai ExeFS confirme `character select: selection-change hook enabled`. Le scénario
+  à rendu nul s’arrête à l’interface d’engagement. Il reste à observer l’échange dans le vrai menu sur Windows en un
+  seul essai, en gardant `native_prompts = 1`, puis en échangeant Maki et Omura et en revenant à l’ordre initial.
+  À chaque fois, le bouton « Prêt ? » et la photo doivent tous deux suivre le libellé « Joueur 1 » ou « Joueur 2 ».
