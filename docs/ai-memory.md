@@ -8522,3 +8522,8 @@ quand F1 est ouvert. Ajouter `controller-photos.txt` aux entrées de licences de
 ## 24/12/2026 — Firefox en 720p à 60 fps : marche (Kiro)
 
 - Sined a testé : Firefox suit le flux en 720p à 60 fps. La note de la 0.7.5 (« avec Firefox, choisissez le 720p ») est donc confirmée. Seul le 1080p60 fait repasser Firefox à 30.
+
+## 24/12/2026 — Écartés par Sined : valider en bas et halo (Kiro)
+
+- **Rejeté** (Sined, « on oublie ») : le bouton du bas pour valider sans déplacer le saut, en disposition Xbox (l'option `button_accept_bottom` de Liftoff, citée dans le comparatif Reddit), et l'adaptation du halo de la manette prête à la forme des photos. Ne pas les reproposer.
+- Reste ouvert : à vérifier en jouant (« Maintenir pour passer » après un échange de personnages, manette Nintendo, H.264 sur AMD/Intel) ; en attente (#25 chez Samro, chapitre 6 arrêté, FSR 3.1 de teupu jamais testé) ; ménage des branches de test fusionnées, avec l'accord de Sined.
