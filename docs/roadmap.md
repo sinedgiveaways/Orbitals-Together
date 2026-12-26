@@ -293,6 +293,13 @@ The structure was corrupted earlier; the code reading it is right.
 replay thread's work found on the first game (recordings reused across frames, parallel recording) applies; its
 numbers for Orbitals come from `tools/run/ab.py` runs (`ORBITALS_AB`).
 
+- **30 fps except in chapter 6** (22/12/2026, RTX 4080 / 13700KF, 0.7.1): about 18 fps there. The default write-back
+  wait (`ORBITALS_WB_MIRROR=wait`) costs 12.3 ms a frame (+28 %); without it, about 10 ms more remain over the budget.
+  Stopped for now by the maintainer, a known issue; kept leads: wait only for the pages that need it, profile the
+  chapter for the rest ([ai-memory](ai-memory.md), 22/12/2026).
+- **3D resolution** (Graphics > 3D resolution, `ORBITALS_RENDER_SCALE`: 100/75/67/50 %) works: checked by the
+  maintainer on an RTX 4080 at 50 % (22/12/2026), shipped in 0.7.1.
+
 ## 5. The player's side
 
 - Shaders are translated in the background during a run (`runtime/gfx/nvn/host/gfx_shader_auto.c`, 21/11/2026);

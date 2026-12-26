@@ -3135,7 +3135,9 @@ captures, dumps, logs bruts, secrets, liens de session ou identifiants personnel
 
 - Le mainteneur : l'environnement trop sombre (roadmap 1.1b) et le crash après les logos (1.2) sont corrigés depuis
   longtemps. La roadmap le disait encore ouvert ; marqué corrigé, l'analyse gardée. Le reste de la roadmap date aussi
-  de novembre : à revérifier avec le mainteneur avant de s'en servir.
+  de novembre : à revérifier avec le mainteneur avant de s'en servir. Ajoutés à sa section 4 depuis cette mémoire :
+  30 fps sauf chapitre 6 (~18 fps, arrêté pour l'instant), Résolution 3D vérifiée (22/12). Une IA qui ne s'en
+  souvient pas cherche d'abord ici (« Résolution 3D », « chapitre 6 ») avant de reposer la question.
 
 ### 26/12/2026 — bibliothèque commune avec MKW Together (Kiro, branche `feat/shared-library`)
 
