@@ -8603,3 +8603,11 @@ quand F1 est ouvert. Ajouter `controller-photos.txt` aux entrées de licences de
 - PR #240 fusionnée (CHANGELOG `## [0.7.6] - 2026-12-26`, README.md et README.fr.md : version, nom du zip, ligne des fonctionnalités, paragraphe « Parties publiques » en partie 5, historique). Notes relues et validées par Sined. Tag `v0.7.6` sur `803d7f8`, `publish.yml` réussi (run 51978623838), notes générées par `tools/build/notes.py` et mises dans la release : https://github.com/sinedgiveaways/Orbitals-Together/releases/tag/v0.7.6 (`orbitals-together-0.7.6-windows-x64.zip`, 217,4 Mo, SHA-256 `e99b3c08f84235dd0821255f71e9660ec01b86335b97cb1a58f008035edef38a`). Le zip contient `internet/lan_lobby.cjs` et `node_modules/@noble`.
 - Contenu : parties publiques de la coop par Internet (#239), avec mot de passe et pseudo. Pas de Set up à refaire.
 - Rappel : `publish.yml` publie directement la release avec le texte « See the README. » ; il faut ensuite poser les notes (`notes.py`, `PATCH releases/<id>` avec `body`). Le build Windows de `main` a échoué une fois sur « Data limit exceeded » (passager), relancé avec succès.
+
+## 26/12/2026 — Points ouverts mis à jour (Kiro, d'après Sined)
+
+- **« Maintenir pour passer » après un échange de personnages** : vérifié par Sined, c'est bon. Ne plus le lister.
+- **PR #150** (`diag/25-record-words`, diagnostic pour #25) : on attend toujours, la garder ouverte.
+- **H.264 sur AMD/Intel : toujours pas vérifié.** Les diagnostics de l'ami de Sined (Ryzen 9 5950X + RX 7900 XT, 23/12 : `hf5824h.zip` écran partagé, `vjmz3r5.zip` invité de la coop par Internet) ne pouvaient pas répondre : l'encodeur H.264 ne s'ouvre que chez le PC qui **partage dans le navigateur**, quand un navigateur qui décode le H.264 se connecte (`runtime/stream/stream_win.c`, ligne `stream: H.264 ... hardware encoder "..."`, ou VP8 si `h264_open` échoue). Pour répondre : l'ami (AMD) partage dans le navigateur, Sined rejoint avec Chrome ou Firefox quelques minutes, puis diagnostic de l'ami. Intel : personne pour tester.
+- **Ménage** : branches distantes déjà fusionnées supprimées (MKW 51, Orbitals 10) ; restent les branches non fusionnées.
+- **Badge RecompLauncher** des README : pointe vers la page du jeu (`recomplauncher.com/game/orbitals-together`). MKW : README anglais en `README.md`, français en `README.fr.md` (#56).
