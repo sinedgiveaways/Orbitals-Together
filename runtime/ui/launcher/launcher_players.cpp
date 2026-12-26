@@ -1,9 +1,12 @@
+// Shared by MKW Together and Orbitals Together (sinedgiveaways/bibliotheque-commune, launcher/). Edit it there, then
+// copy it with each project's tools/common/sync.py: a change made only in a project's copy fails its CI.
 // The start screen's players: the Profiles page (each player's name, which one plays next, a new one, removing one)
 // and the name the main page's profile row shows. Discussion #288 asked for a name other than "Local"; a player is a
 // console user here, with its own save (core/base/players.h).
 //
-// Test hooks (with ORBITALS_LAUNCHER_SHOT=<frame>:players): ORBITALS_LAUNCHER_PLAYER_NEW=<name> makes that player once, as the
-// New profile button does; ORBITALS_LAUNCHER_PLAYER_PICK=<id> picks it once, as its Play as button does.
+// Test hooks (with <PREFIX>LAUNCHER_SHOT=<frame>:players): <PREFIX>LAUNCHER_PLAYER_NEW=<name> makes that player once, as
+// the New profile button does; <PREFIX>LAUNCHER_PLAYER_PICK=<id> picks it once, as its Play as button does. <PREFIX>:
+// the project's settings prefix (common_config.h COMMON_KEY).
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,7 +15,7 @@
 #include "imgui.h"
 #include "ui/launcher/launcher_look.h"
 #include "ui/launcher/launcher_players.h"
-#include "ui/launcher/launcher_saves.h"
+#include "ui/launcher/common_config.h"
 
 extern "C" {
 #include "cfg.h"
@@ -33,7 +36,7 @@ static struct {
 } P = {};
 
 static const char *active_id(void) {
-    const char *id = cfg_get("ORBITALS_PLAYER");
+    const char *id = cfg_get(COMMON_KEY("PLAYER"));
     return id ? id : "";
 }
 
@@ -44,7 +47,7 @@ static void refresh(void) {
 }
 
 static void pick(const char *id) {
-    cfg_set("ORBITALS_PLAYER", id);
+    cfg_set(COMMON_KEY("PLAYER"), id);
     cfg_save();
     rt_log("players: the next start plays player '%s'", id);
 }
@@ -62,7 +65,11 @@ void launcher_player_dir(char *out, size_t cap) {
     player_active_dir(P.base, out, cap);
 }
 
-// The player the next start plays, as player_active_dir resolves it: ORBITALS_PLAYER without a folder means the first one.
+void launcher_profile_base(char *out, size_t cap) {
+    if (cap) snprintf(out, cap, "%s", P.base);
+}
+
+// The player the next start plays, as player_active_dir resolves it: <PREFIX>PLAYER without a folder means the first one.
 static const Player *active(void) {
     if (!P.n) refresh();
     const char *id = active_id();
@@ -87,8 +94,8 @@ static void remove_modal(void) {
     ImGui::TextUnformatted(text);
     ImGui::PopTextWrapPos();
     if (ImGui::Button(menu_text(UI_PLAYER_REMOVE))) {
-        if (!strcmp(active_id(), P.removing)) pick("");
         P.failed = !player_remove(P.base, P.removing);
+        if (!P.failed && !strcmp(active_id(), P.removing)) pick("");
         refresh();
         ImGui::CloseCurrentPopup();
     }
@@ -134,11 +141,11 @@ void launcher_players_page(float scale, float bottom) {
     if (!tested) {
         tested = 1;
         char id[sizeof(Player::id)];
-        if (const char *t = getenv("ORBITALS_LAUNCHER_PLAYER_NEW"); t && player_create(P.base, t, id, sizeof id)) {
+        if (const char *t = getenv(COMMON_KEY("LAUNCHER_PLAYER_NEW")); t && player_create(P.base, t, id, sizeof id)) {
             pick(id);
             refresh();
         }
-        if (const char *t = getenv("ORBITALS_LAUNCHER_PLAYER_PICK")) pick(t);
+        if (const char *t = getenv(COMMON_KEY("LAUNCHER_PLAYER_PICK"))) pick(t);
     }
     ImGui::BeginChild("##players_body", ImVec2(0, -bottom), ImGuiChildFlags_NavFlattened);
     ImGui::PushTextWrapPos(0);
@@ -164,10 +171,12 @@ void launcher_players_page(float scale, float bottom) {
         ImGui::EndDisabled();
     }
     if (P.failed) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(LOOK_BAD), "%s", menu_text(UI_PLAYER_FAILED));
+#ifdef COMMON_PLAYER_SAVES   // a project that shows each profile's saves (Orbitals Together's launcher_saves.cpp)
     for (int i = 0; i < P.n; i++) {   // every profile's saves, the one that plays next unfolded
         char dir[PLAT_PATH_MAX * 2];
         player_dir(P.base, P.list[i].id, dir, sizeof dir);
-        launcher_saves_section(scale, i, P.list[i].name, dir, active() == &P.list[i]);
+        COMMON_PLAYER_SAVES(scale, i, P.list[i].name, dir, active() == &P.list[i]);
     }
+#endif
     ImGui::EndChild();
 }

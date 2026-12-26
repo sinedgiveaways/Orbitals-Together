@@ -1,6 +1,8 @@
+// Shared by MKW Together and Orbitals Together (sinedgiveaways/bibliotheque-commune, launcher/). Edit it there, then
+// copy it with each project's tools/common/sync.py: a change made only in a project's copy fails its CI.
 // The last run's end (launcher_lastrun.h): tools/prepare/lastrun.py in the package's Python, its one line read by a
 // thread of ours, as launcher_update.cpp reads update.py. The log it reads is the previous game run's: the next Play
-// moves it to orbitals.1.log (core/boot/main.c log_open), and the start screen alone writes no log file.
+// moves it to the previous log's name (core/boot/main.c log_open).
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,6 +10,7 @@
 
 #include "ui/launcher/launcher_lastrun.h"
 #include "ui/launcher/launcher_setup.h"
+#include "ui/launcher/common_config.h"   // common_proc_spawn, common_proc_read
 
 extern "C" {
 void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -33,7 +36,7 @@ static void on_line(const char *line) {
 
 static int SDLCALL reader(void *) {
     size_t n = 0;
-    char *out = (char *)SDL_ReadProcess(g_proc, &n, nullptr);   // one short line: waits for the script to end
+    char *out = (char *)common_proc_read(g_proc, &n, nullptr);   // one short line: waits for the script to end
     if (out) {
         char *nl = strpbrk(out, "\r\n");
         if (nl) *nl = 0;
@@ -50,7 +53,7 @@ void lastrun_start(const char *exe_dir, const char *game_dir) {
     char python[1200], script[1200];
     if (!game_dir || !*game_dir || !setup_tool(exe_dir, "prepare/lastrun.py", python, script, sizeof python)) return;
     const char *args[] = {python, "-I", script, "--game", game_dir, "--version", rt_port_version, nullptr};
-    g_proc = launcher_process(args, true);
+    g_proc = common_proc_spawn(args, true);
     if (!g_proc) {
         rt_log("launcher: cannot read the last run: %s", SDL_GetError());
         return;

@@ -1,6 +1,9 @@
+// Shared by MKW Together and Orbitals Together (sinedgiveaways/bibliotheque-commune, launcher/). Edit it there, then
+// copy it with each project's tools/common/sync.py: a change made only in a project's copy fails its CI.
 // The start screen's look (launcher_look.h): its ImGui style and the colours of the settings rows on its Settings page.
 // Only the start screen uses it; the in-game menu keeps menu_look_style and the rows' own colours.
 #include "ui/launcher/launcher_look.h"
+#include "ui/launcher/common_config.h"
 
 // Every colour ImGui draws by itself is set here, the scrollbar, the text selection and the progress bar too: a default
 // left in one corner reads as unfinished.
@@ -71,4 +74,5 @@ const OptLook launcher_look_rows = {
     /* group */ LOOK_HEADING,
     /* warn */ LOOK_WARN,
     /* radius */ 3,
+    COMMON_LOOK_ROWS_TAIL   // the project's own fields of OptLook, if any (common_config.h)
 };
