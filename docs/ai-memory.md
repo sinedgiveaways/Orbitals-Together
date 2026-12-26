@@ -3133,7 +3133,12 @@ captures, dumps, logs bruts, secrets, liens de session ou identifiants personnel
 
 ### 26/12/2026 — parties publiques du LAN par internet (Kiro, branche `feat/inet-public-games`, demandé par le mainteneur)
 
-- Statut : tests locaux passés (`run_public.cjs`, `run_ui.cjs`, `run.cjs`) ; à vérifier par le mainteneur sur ses deux PC.
+- Statut : **vérifié** par le mainteneur (build test-8aabe54, 26/12/2026) sur ses deux PC (RTX 4080 hôte « mco2vie »,
+  RTX 2060 SUPER invité « sined ») : session par internet ouverte (10.77.0.1 / 10.77.0.2), port 7777, jeu lancé des
+  deux côtés ; aucun mot de passe ni variable `ORBITALS_INTERNET_*` dans les logs. Diagnostics supprimés après analyse.
+  Vu en passant : « RomFS overlay: LAN session loses added Engine.ini to render scale » chez l'invité (`render_scale = 50`)
+  n'est pas une perte : `render_scale_init` relit le fichier de la session LAN (`romfs_read_top`) et y ajoute sa ligne ;
+  seul le message, écrit pour deux fichiers sans rapport, le dit mal.
 - Demande : « ce qui a du sens pour un jeu à 2 » des ajouts de MKW Together : parties publiques, mot de passe, pseudo.
   Écartés : Exclure/Bloquer/Débloquer (un seul ami : l'hôte arrête la partie), nombre de PC (toujours 2), ping
   (le lanceur se ferme au démarrage du jeu : rien pour l'afficher sans canal jeu-helper).
