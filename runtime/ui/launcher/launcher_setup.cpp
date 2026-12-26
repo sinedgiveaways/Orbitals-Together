@@ -9,6 +9,9 @@
 #include <string.h>
 
 #include "ui/launcher/launcher_setup.h"   // and common_config.h: common_proc_spawn, common_proc_wait
+#ifdef COMMON_PROC_HEADER   // the header declaring the project's process functions, when they have one of their own
+#include COMMON_PROC_HEADER
+#endif
 
 extern "C" {
 #include "platform/platform.h"

@@ -11,6 +11,9 @@
 #include "ui/launcher/launcher_lastrun.h"
 #include "ui/launcher/launcher_setup.h"
 #include "ui/launcher/common_config.h"   // common_proc_spawn, common_proc_read
+#ifdef COMMON_PROC_HEADER   // the header declaring the project's process functions, when they have one of their own
+#include COMMON_PROC_HEADER
+#endif
 
 extern "C" {
 void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
