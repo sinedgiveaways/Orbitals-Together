@@ -33,11 +33,13 @@ jobs:
       - name: Smoke test
         shell: bash
         run: build/exe/port_check.exe --help
+      # a prerelease, never the latest: the README's download link and the start screen's update check take
+      # releases/latest, which must stay the game's (26/12/2026: port-check became it and both lost the game's)
       - name: Release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view port-check >/dev/null 2>&1 || gh release create port-check --target "$GITHUB_SHA" \
+          gh release view port-check >/dev/null 2>&1 || gh release create port-check --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "port_check.exe" --notes "Drop your .nup on port_check.exe; the report (port_check.md) is written next to it. Built from ${GITHUB_SHA}."
           gh release upload port-check build/exe/port_check.exe --clobber
