@@ -1,3 +1,5 @@
+// Shared by MKW Together and Orbitals Together (sinedgiveaways/bibliotheque-commune, launcher/). Edit it there, then
+// copy it with each project's tools/common/sync.py: a change made only in a project's copy fails its CI.
 // The game files setup of the start screen (launcher_setup.h): prepare.py in a child process (SDL_Process), its event
 // lines read by a thread of ours into the state the page shows. The steps and their order are prepare.py's; this side
 // only maps their names. totk-pc-recomp's installer window works the same way over its CLI (installer/gui.py, MIT).
@@ -6,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "ui/launcher/launcher_setup.h"
+#include "ui/launcher/launcher_setup.h"   // and common_config.h: common_proc_spawn, common_proc_wait
 
 extern "C" {
 #include "platform/platform.h"
@@ -17,10 +19,16 @@ extern const char rt_port_version[];
 static const char *const kSteps[SETUP_STEPS] = {"check", "exefs", "romfs", "generate", "compile", "shaders", "warm",
                                                "cleanup"};
 
+int setup_step_index(const char *name) {
+    for (int i = 0; name && i < SETUP_STEPS; i++)
+        if (!strcmp(name, kSteps[i])) return i;
+    return -1;
+}
+
 static SDL_Mutex *g_lock;
-static SetupState g_state = {0, -1, {}, 0, 0, 0, {}, {}};
+static SetupState g_state = {0, -1, {}, 0, 0, 0, {}, {}, 0};
 static SDL_Process *g_proc;
-static bool g_saw_done;   // prepare.py's "done" event came (g_lock): the only sign of a finished setup
+static bool g_saw_done;   // prepare.py's "done" event came (g_lock): a finished setup says so
 
 // The Python and prepare.py: the package's (setup/python, setup/src) beside the executable, else a source checkout's
 // (the executable in build/: the repository's .venv and tools/). rel names the tool under tools/ ("prepare/prepare.py").
@@ -41,9 +49,42 @@ static bool find_tool(const char *exe_dir, const char *rel, char *python, char *
     return plat_file_exists(python) && plat_file_exists(script);
 }
 
+// The version a package's recomplauncher.json sets its setup up for (its prepare args: "--port", "0.1.26"), into out;
+// false without one.
+static bool manifest_port(const char *json, char *out, size_t cap) {
+    const char *at = json ? strstr(json, "\"--port\"") : nullptr;
+    if (!at || !(at = strchr(at + 8, '"'))) return false;
+    const char *end = strchr(++at, '"');
+    if (!end || end == at || (size_t)(end - at) >= cap) return false;
+    memcpy(out, at, (size_t)(end - at));
+    out[end - at] = 0;
+    return true;
+}
+
+// The package's setup/ is the one that came with this program: a player who updated by extracting only the program kept
+// the old version's setup/, whose prepare.py builds game code for the old runtime, and the start screen then said
+// "not set up" after every setup (MKW Together #1279). The package's recomplauncher.json names the version it came with.
+static bool tools_match(const char *exe_dir) {
+    char path[1200], port[64];
+    snprintf(path, sizeof path, "%s/recomplauncher.json", exe_dir);
+    uint64_t size = 0;
+    char *json = (char *)plat_file_read(path, &size);   // NUL-terminated
+    if (!json) return true;   // a source checkout's build/: no manifest
+    const bool found = manifest_port(json, port, sizeof port);
+    free(json);
+    if (!found || !strcmp(port, rt_port_version)) return true;
+    static bool logged;
+    if (!logged)
+        rt_log("launcher: setup/ and recomplauncher.json beside the program are from version %s, the program is %s "
+               "(only the program was replaced?): extract the whole release over the folder", port, rt_port_version);
+    logged = true;
+    return false;
+}
+
 int setup_available(const char *exe_dir) {
     char python[1200], script[1200];
-    return find_tool(exe_dir, "prepare/prepare.py", python, script, sizeof python);
+    if (!find_tool(exe_dir, "prepare/prepare.py", python, script, sizeof python)) return 0;
+    return !strstr(script, "/setup/src/") || tools_match(exe_dir);
 }
 
 // The package's Python and a tool under tools/ (import.py), for pages that run scripts like the setup does.
@@ -88,6 +129,13 @@ static void on_line(char *line) {
     SDL_UnlockMutex(g_lock);
 }
 
+// Done only when prepare.py said so ("done"), reported no error and exited with 0: on Windows SDL gave no exit code for
+// a child without a console window, always 0, and a setup whose shader step failed (Orbitals, 03/12/2026) showed
+// "Setup done" over a step list that stopped there. Any one of the three is enough to fail.
+static bool finished_ok(bool saw_done, const char *error_code, int exit_code) {
+    return saw_done && !error_code[0] && exit_code == 0;
+}
+
 static int SDLCALL reader(void *) {
     SDL_IOStream *out = SDL_GetProcessOutput(g_proc);
     char line[2048];
@@ -109,15 +157,12 @@ static int SDLCALL reader(void *) {
         on_line(line);
     }
     int code = -1;
-    SDL_WaitProcess(g_proc, true, &code);
+    common_proc_wait(g_proc, true, &code);
     SDL_DestroyProcess(g_proc);
     g_proc = nullptr;
     SetupState s = setup_state();
-    // Done only when prepare.py said so and reported no error. On Windows the child runs in the background
-    // (launcher_process), and SDL then gives no exit code, always 0 (SDL_process.h): a setup whose shader step failed
-    // (translate.py, KeyError in the SM86 spec, 03/12/2026) showed "Setup done" over a step list that stopped there.
     SDL_LockMutex(g_lock);
-    bool ok = g_saw_done && !s.code[0] && code == 0;
+    bool ok = finished_ok(g_saw_done, s.code, code);
     SDL_UnlockMutex(g_lock);
     set_finished(ok ? 1 : -1, ok || s.code[0] ? nullptr : "stopped", ok || s.code[0] ? nullptr : "");
     rt_log("setup: ended with code %d", code);
@@ -129,7 +174,8 @@ void setup_start(const char *exe_dir, const char *game_dir, const char *source, 
     if (setup_state().running) return;
     char python[1200], script[1200];
     SDL_LockMutex(g_lock);
-    g_state = SetupState{1, -1, {}, 0, 0, 0, {}, {}};
+    unsigned generation = g_state.generation + 1;
+    g_state = SetupState{1, -1, {}, 0, 0, 0, {}, {}, generation};
     g_saw_done = false;
     SDL_UnlockMutex(g_lock);
     if (!find_tool(exe_dir, "prepare/prepare.py", python, script, sizeof python)) {
@@ -137,13 +183,16 @@ void setup_start(const char *exe_dir, const char *game_dir, const char *source, 
         return;
     }
     // -I: no user site packages or PYTHON* variables, nothing from the working directory
-    // without a source, prepare.py takes the last setup's (and its RomFS mode) and the arguments end at the version
+    // without a source, prepare.py takes the last setup's; link_romfs < 0 leaves --romfs out too, so the RomFS mode
+    // comes from that same record (0.1.11: the automatic set up after an update asked for "copy" and would have
+    // copied 23 GB over a player who chose "link")
     const char *args[] = {python, "-I", script, "--game", game_dir, "--runtime", exe_dir, "--port", rt_port_version, "--source", source,
                           "--romfs", link_romfs ? "link" : "copy", nullptr};
     if (!source) args[9] = nullptr;
+    if (link_romfs < 0) args[11] = nullptr;
     rt_log("setup: %s %s --game %s --runtime %s --source %s --romfs %s", python, script, game_dir, exe_dir, source ? source : "(last)",
-           link_romfs ? "link" : "copy");
-    g_proc = launcher_process(args, true);
+           link_romfs < 0 ? "(last)" : link_romfs ? "link" : "copy");
+    g_proc = common_proc_spawn(args, true);
     if (!g_proc) {
         set_finished(-1, "", SDL_GetError());
         return;
@@ -166,21 +215,4 @@ SetupState setup_state(void) {
     SetupState s = g_state;
     SDL_UnlockMutex(g_lock);
     return s;
-}
-
-SDL_Process *launcher_process(const char *const *args, bool pipe) {
-    SDL_PropertiesID props = SDL_CreateProperties();
-    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)args);
-    SDL_ProcessIO io = pipe ? SDL_PROCESS_STDIO_APP : SDL_PROCESS_STDIO_INHERITED;
-    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, io);
-    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, io);
-    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_INHERITED);
-#ifdef _WIN32   // CREATE_NO_WINDOW (gfx_shader_auto.c does the same; SDL 3.4 still reads the exit code). SDL makes the
-                // inherited handles NULL then, which loses nothing: a windows-subsystem exe has no standard handles.
-                // Elsewhere background detaches the child, and there is no console window to hide
-    SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
-#endif
-    SDL_Process *p = SDL_CreateProcessWithProperties(props);
-    SDL_DestroyProperties(props);
-    return p;
 }
