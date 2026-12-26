@@ -3145,6 +3145,11 @@ captures, dumps, logs bruts, secrets, liens de session ou identifiants personnel
 - Changer un fichier partagé : dans la bibliothèque, puis `uv run tools/common/sync.py --from ../bibliotheque-commune`
   ici ; `tests.yml` lance `sync.py --check` (empreintes de `tools/common/common.lock.json`, sans accès au dépôt privé).
 - À noter : `tests.yml` et `build-windows.yml` ne se déclenchent que pour `orbitals-port`, pas pour `main`.
+- 2e étape (branche `feat/shared-setup`) : `launcher_setup` partagé. Version fusionnée : celle de MKW (refus d'un
+  `setup/` d'une autre version que le programme, `link_romfs < 0`, compteur `generation`, `setup_step_index`) plus le
+  contrôle d'Orbitals (fini seulement si prepare.py a dit `done`). Pour Orbitals, rien ne change : son
+  `recomplauncher.json` n'a pas de `--port` et il ne passe jamais `link_romfs < 0`. `launcher_process` passe dans
+  `launcher_process.cpp`, déclaré avec `setup_error_text` par `common_config.h`.
 
 ### 23/12/2026 — build expérimental LAN Internet intégré (ChatGPT → Kiro, puis mainteneur)
 

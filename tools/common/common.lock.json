@@ -1,13 +1,15 @@
 {
   "library": "sinedgiveaways/bibliotheque-commune",
-  "commit": "8c298a0b7954ce75db328fbd143b9561f20b536e",
+  "commit": "6b2dd3d323c8d7a44c8337dad6c68014b55cb8c6",
   "files": {
-    "runtime/ui/launcher/launcher_lastrun.cpp": "2ba2d168ed8394df4b0b3c63783c7ac70a0ae3735249756cae5c7a55c3a52609",
+    "runtime/ui/launcher/launcher_lastrun.cpp": "5cc933bc53d33583471606883a446d5605ed73f0517ee20f0789c06a22dc83ac",
     "runtime/ui/launcher/launcher_lastrun.h": "2992c013a9718425eb6715e61a423184e1c3da426760498cc9c9b50b44683df3",
     "runtime/ui/launcher/launcher_look.cpp": "ef40bd15ebd8115fbf1a460190bb5b71cd174b0dfe0f2ab91afc5030bae55c04",
     "runtime/ui/launcher/launcher_look.h": "bdd8e4d7b10f4f0073808b01f365f87e10824b465597323c5ebebd205588898f",
     "runtime/ui/launcher/launcher_players.cpp": "16e98c30f9b899cccb0faed0c9d5572b3149d38d3b1851300ad873fe6e70e5e1",
     "runtime/ui/launcher/launcher_players.h": "a363b445bcbc0ca2ad1a6d75ce24914a3ac41be65ddab4328ac76448b7be72d3",
+    "runtime/ui/launcher/launcher_setup.cpp": "f74fa8a281efca866155bcaf3b03f8eaa4068748d0b136d76c745b40c51b0266",
+    "runtime/ui/launcher/launcher_setup.h": "e67681c38dceeeb132fa7f23a452d164b23d7398d798fe6b8c988d0be742149f",
     "tools/common/sync.py": "9b563686a1724f8db3c8591aae7ade6d8e0eccdd5d33cf71045dc682dc6d4a86"
   }
 }
