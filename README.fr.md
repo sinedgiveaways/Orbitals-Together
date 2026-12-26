@@ -10,7 +10,7 @@ Orbitals Together est une recompilation statique d'Orbitals Deluxe Edition (Nint
 du jeu est recompilé pour PC à partir de **votre propre copie du jeu**, et le rendu passe par Vulkan. Il n'y a ni
 émulateur, ni fichier du jeu dans ce dépôt.
 
-- Version actuelle : **0.7.5**
+- Version actuelle : **0.7.6**
 - Jeu pris en charge : **Orbitals Deluxe Edition 1.0.5**
 - Système : Windows 10 ou 11, 64 bits
 
@@ -54,7 +54,7 @@ se font aussi ici.
 ## 2. Télécharger le build
 
 1. Ouvrez la page des versions : **[Releases](https://github.com/sinedgiveaways/Orbitals-Together/releases/latest)**.
-2. Téléchargez le fichier **`orbitals-together-0.7.5-windows-x64.zip`**.
+2. Téléchargez le fichier **`orbitals-together-0.7.6-windows-x64.zip`**.
 3. Décompressez-le, par exemple dans `C:\Users\<vous>\Downloads\`. Le zip crée un dossier
    **`orbitals-together`**, qui sera le dossier du jeu. Évitez `C:\Program Files` : le programme écrit ses fichiers
    dans son propre dossier.
@@ -100,7 +100,7 @@ son, commandes, langue).
 - **Coop en LAN** : chaque joueur sur son PC et son écran, sur le même réseau ; les parties du réseau sont trouvées
   toutes seules ([partie 5](#5-jouer-à-deux-en-local)).
 - **Coop en LAN par Internet** : la même chose entre deux PC sur des réseaux différents, sans VPN ni Steam, avec une
-  invitation à copier et coller ([partie 5](#5-jouer-à-deux-en-local)).
+  invitation à copier et coller, ou depuis une liste de parties publiques ([partie 5](#5-jouer-à-deux-en-local)).
 
 ### Manettes
 - **Manettes Xbox et PlayStation reconnues**, avec la disposition des boutons et les icônes du menu F1 adaptées.
@@ -154,6 +154,12 @@ la réponse**. Le jeu démarre alors des deux côtés. Windows peut demander d'a
 `node.exe` (l'aide du dossier `internet`) à utiliser le réseau : acceptez. La connexion est directe : elle a marché
 d'une connexion fixe vers un téléphone en 4G (mainteneur, 23/12/2026), mais elle peut échouer quand les deux joueurs
 sont derrière des box restrictives ou des réseaux mobiles.
+
+**Parties publiques :** tapez un **Pseudo**, cochez **Partie publique** (et tapez un **Mot de passe** si vous voulez),
+puis choisissez **Internet : Héberger** : votre partie apparaît chez les joueurs qui ont la même version. L'autre
+joueur choisit **Parties publiques**, tape le **Mot de passe de la partie** si elle en demande un, et appuie sur
+**Rejoindre** : aucun code à copier. La liste passe par les relais publics de Nostr, sans inscription ; elle ne contient
+aucune adresse. Le joueur qui rejoint voit l'adresse IP de l'hôte.
 
 ## 6. Partie locale avec un ami à distance : Steam Remote Play Together
 
@@ -290,7 +296,7 @@ version, dans le respect de la licence GPL-3.0.
   workflow compile `orbitals-together.exe` (compilation croisée depuis Linux avec llvm-mingw) et fournit le paquet
   complet en artefact. En local, sous Linux : `uv run tools/build/windeps.py`, puis
   `uv run tools/build/build.py --target windows --dist --runtime-only`, `uv run tools/build/dist.py --target windows`
-  et `uv run tools/build/release.py --target windows --version 0.7.5`.
+  et `uv run tools/build/release.py --target windows --version 0.7.6`.
 - **Avant de modifier**, lisez [AGENTS.md](AGENTS.md) et [CONTRIBUTING.md](CONTRIBUTING.md) : pas d'émulation (ni
   interpréteur CPU ni émulation GPU), **aucun fichier du jeu dans git**, licences compatibles GPL-3.0 uniquement,
   comportement de la console par défaut. [DEVELOPMENT.md](DEVELOPMENT.md) décrit l'organisation du code et
@@ -310,6 +316,8 @@ version, dans le respect de la licence GPL-3.0.
 Ce que chaque version a ajouté ou corrigé, de la plus récente à la plus ancienne. Les notes complètes, avec ce qui a
 été testé et les problèmes connus, sont dans [CHANGELOG.md](CHANGELOG.md) (en anglais).
 
+- **0.7.6** (26/12/2026) : les **parties publiques** de la coop par Internet (rejointes depuis une liste, sans code à
+  copier), avec un mot de passe et un pseudo.
 - **0.7.5** (24/12/2026) : les invites du jeu montrent **la manette de chaque joueur** (icônes PlayStation ou Xbox),
   des photos des manettes sur l'écran de la partie locale, le partage navigateur jusqu'à 60 images par seconde, et le
   Set up ne manque plus de mémoire. Refaites le Set up après la mise à jour.

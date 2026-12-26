@@ -10,7 +10,7 @@ Orbitals Together is a static recompilation of Orbitals Deluxe Edition (Nintendo
 code is recompiled for the PC from **your own copy of the game**, and it renders through Vulkan. There is no emulator
 and no game file in this repository.
 
-- Current version: **0.7.5**
+- Current version: **0.7.6**
 - Supported game: **Orbitals Deluxe Edition 1.0.5**
 - System: Windows 10 or 11, 64-bit
 
@@ -53,7 +53,7 @@ make it better ([see part 10](#10-fork-and-improve-the-project)). Development, t
 ## 2. Download the build
 
 1. Open the releases page: **[Releases](https://github.com/sinedgiveaways/Orbitals-Together/releases/latest)**.
-2. Download **`orbitals-together-0.7.5-windows-x64.zip`**.
+2. Download **`orbitals-together-0.7.6-windows-x64.zip`**.
 3. Unzip it, for example into `C:\Users\<you>\Downloads\`. The zip creates an **`orbitals-together`** folder, which
    becomes the game folder. Avoid `C:\Program Files`: the program writes its files into its own folder.
 
@@ -98,7 +98,7 @@ sound, controls, language).
 - **LAN co-op**: each player on their own PC and screen, on the same network; games on the network are found on their
   own ([part 5](#5-play-two-players-locally)).
 - **LAN co-op over the internet**: the same between two PCs on different networks, without a VPN or Steam, with an
-  invitation to copy and paste ([part 5](#5-play-two-players-locally)).
+  invitation to copy and paste, or from a list of public games ([part 5](#5-play-two-players-locally)).
 
 ### Controllers
 - **Xbox and PlayStation controllers recognised**, with the button layout and the F1 menu's icons to match.
@@ -149,6 +149,11 @@ copies it, chooses **Paste the invitation**, then **Copy the response** and send
 chooses **Paste the response**. The game then starts on both. Windows may ask to let `node.exe` (the helper in the
 `internet` folder) use the network: allow it. The connection is direct: it worked from a home connection to a 4G
 phone (owner, 23/12/2026), but it can fail when both players are behind restrictive routers or mobile networks.
+
+**Public games:** type a **Player name**, tick **Public game** (and type a **Password** if you want one), then choose
+**Internet: Host**: your game is listed for the players of the same version. The other player chooses **Public
+games**, types the **Game password** if the game asks one, and presses **Join**: no code to copy. The list goes
+through Nostr's public relays, with no sign-up; it holds no address. The player who joins sees the host's IP address.
 
 ## 6. Local play with a remote friend: Steam Remote Play Together
 
@@ -279,7 +284,7 @@ own version, under the terms of the GPL-3.0.
   compiles `orbitals-together.exe` (cross-compiled from Linux with llvm-mingw) and gives the full package as an
   artifact. Locally, on Linux: `uv run tools/build/windeps.py`, then
   `uv run tools/build/build.py --target windows --dist --runtime-only`, `uv run tools/build/dist.py --target windows`
-  and `uv run tools/build/release.py --target windows --version 0.7.5`.
+  and `uv run tools/build/release.py --target windows --version 0.7.6`.
 - **Before changing anything**, read [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md): no emulation (no
   CPU interpreter, no GPU emulation), **no game file in git**, GPL-3.0-compatible licenses only, the console's
   behaviour by default. [DEVELOPMENT.md](DEVELOPMENT.md) describes how the code is organized and
@@ -299,6 +304,8 @@ own version, under the terms of the GPL-3.0.
 What each version added or fixed, newest first. The full notes, with what was tested and the known issues, are in
 [CHANGELOG.md](CHANGELOG.md).
 
+- **0.7.6** (26/12/2026): **public games** for the co-op over the internet (joined from a list, no code to copy), with
+  a password and a player name.
 - **0.7.5** (24/12/2026): the game's prompts show **each player's controller** (PlayStation or Xbox icons), photos
   of the controllers on the local game's screen, the browser stream up to 60 frames a second, and the setup no longer
   runs out of memory. Run the setup again after updating.

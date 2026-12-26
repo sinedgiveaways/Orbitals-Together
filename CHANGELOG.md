@@ -5,6 +5,36 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.7.6] - 2026-12-26
+
+**Public games for the co-op over the internet**: a host ticks **Public game** and its game is listed for the players
+of the same version, who join it from **Public games** with no code to copy. A password and a player name come with
+it. No new setup is needed after this update.
+
+### Changes
+
+- **Public games** (Co-op LAN page, Internet): a host who ticks **Public game** before **Internet: Host** is listed for
+  the players of the same version of Orbitals Together; they open **Public games** and press **Join**, and the game
+  starts on both PCs as with codes. The list goes through Nostr's public relays, with no sign-up and no server of ours;
+  it holds no address, and the invitation and the response travel as messages only the two PCs can read. The player
+  who joins sees the host's IP address, as with codes. Once a second player is answered the game leaves the list. The
+  invitation code still works beside it: the first answer wins.
+- **Password**: the host may type a password for the game; only a player who types the same one in **Game password**
+  joins. It is kept for that game only and never saved.
+- **Player name**: shown in the public list and to the other player.
+
+### Tested
+
+- Windows (owner, 26/12/2026, test build of this code), between an i7-13700KF and RTX 4080 and an i7-4790K and RTX 2060
+  SUPER on different networks: a public game with a name and a password, joined from the list, and the game started on
+  both PCs.
+- Checked by tests: two real helpers through a Nostr relay on this machine (a wrong password refused, the right one
+  joins, another version sees nothing, the game leaves the list once paired), and the code pairing as before.
+
+### Known issues
+
+- Public games and their texts are in English and French only, as the rest of the co-op over the internet.
+
 ## [0.7.5] - 2026-12-24
 
 The game's buttons show **each player's own controller**: PlayStation or Xbox icons in the game's prompts, player by
