@@ -3133,6 +3133,8 @@ captures, dumps, logs bruts, secrets, liens de session ou identifiants personnel
 
 ### 26/12/2026 — bibliothèque commune avec MKW Together (Kiro, branche `feat/shared-library`)
 
+- Statut : **vérifié** par le mainteneur (build test-c10dd62, 26/12/2026) : écran d'accueil inchangé, profil créé,
+  choisi et supprimé, sauvegardes des profils toujours affichées.
 - Demande du mainteneur : une bibliothèque commune aux deux lanceurs, en **copie synchronisée** (pas de sous-module).
   Dépôt privé `sinedgiveaways/bibliotheque-commune`, sous MIT (MKW Together n'accepte que du MIT) : rien du code GPL
   d'Orbitals n'y va, sauf ce que le mainteneur a écrit lui-même.
