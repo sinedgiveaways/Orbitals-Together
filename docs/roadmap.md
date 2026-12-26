@@ -15,7 +15,8 @@ deleted on 14/12/2026, the port having gone well past it).
 - Boot, the three logos, the warning, the title, the main menu, the Deluxe add-on ("CONTENU BONUS DÉVERROUILLÉ",
   "GALERIE Deluxe"), the controller screen, the hero choice, the intro cutscenes and the first level (the colony, split
   screen) run, with sound and both controllers, at 30 fps. Since `92f4c8c` (18/11/2026) the colony draws: characters,
-  environment, lights and HUD in both halves; the environment is still too dark (1.1b).
+  environment, lights and HUD in both halves; the too dark environment (1.1b) and the crash after the logos (1.2) are
+  fixed (the maintainer, 26/12/2026: "fixed a long time ago").
 - Shaders: Orbitals' programs live in Unreal containers the setup does not read, so a run dumps every program it has
   no SPIR-V for into `<game>/spirv-dump` (default since `ffce7da`) and `tools/prepare/dumped_shaders.py` translates
   them. After a run into the colony: 753 programs dumped (cs 99, ps 488, vs 165, gs 1), 751 translated; the two left
@@ -105,7 +106,9 @@ Only the HUD, emissive glows and a few edges show in the first level; Lichii sho
 - Skipping 238181b4 hid this: the tonemapper then read stale data. The dark environment in the lighting output is a
   separate fault.
 
-### 1.1b The environment is too dark
+### 1.1b The environment was too dark (fixed)
+
+**Fixed** long before 26/12/2026 (the maintainer). The analysis below is kept for its findings.
 
 The frame chain of the colony (recomp40-42, per split-screen half; SPIR-V hashes as `passes.txt` shows them):
 
@@ -234,7 +237,10 @@ upsweep 2 209 words, spine 1 241, downsweep 2 361, all four sort programs transl
 bound to a buffer texture (every unresolved binding is a 1D one with its twin). Their third, `Volatile` shared accesses
 for the sort's downsweep, concerns non-NVIDIA drivers only. logs29 logs no skipped draw, copy or layer.
 
-### 1.2 A crash after the logos in about one run in three
+### 1.2 A crash after the logos in about one run in three (fixed)
+
+**Fixed** long before 26/12/2026 (the maintainer; the random crashes' cause, 6.7, 25/11/2026). The analysis below is
+kept for its findings.
 
 `access violation ... reading address 0x104` in `f_7001759b20` (`main+0x1759b20`), Unreal's render graph popping an
 element of an internal array (`main+0x1759d9c` loop, elements of 0xe8 and 0x40 bytes) and freeing its allocation

@@ -3131,6 +3131,12 @@ captures, dumps, logs bruts, secrets, liens de session ou identifiants personnel
 - Changement ou essai infructueux, commande ou test effectué, résultat et référence.
 - Incertitude restante et prochain test qui permettrait de trancher.
 
+### 26/12/2026 — roadmap : 1.1b et 1.2 corrigés depuis longtemps (mainteneur)
+
+- Le mainteneur : l'environnement trop sombre (roadmap 1.1b) et le crash après les logos (1.2) sont corrigés depuis
+  longtemps. La roadmap le disait encore ouvert ; marqué corrigé, l'analyse gardée. Le reste de la roadmap date aussi
+  de novembre : à revérifier avec le mainteneur avant de s'en servir.
+
 ### 26/12/2026 — bibliothèque commune avec MKW Together (Kiro, branche `feat/shared-library`)
 
 - Statut : **vérifié** par le mainteneur (build test-c10dd62, 26/12/2026) : écran d'accueil inchangé, profil créé,
