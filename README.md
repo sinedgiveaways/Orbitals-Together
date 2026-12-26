@@ -15,7 +15,7 @@ and no game file in this repository.
 - System: Windows 10 or 11, 64-bit
 
 This repository holds the builds considered final and the full source code of each version: anyone can fork it to
-make it better (see part 10). Development, test builds and bug reports happen here too.
+make it better ([see part 10](#10-fork-and-improve-the-project)). Development, test builds and bug reports happen here too.
 
 ---
 
@@ -47,8 +47,8 @@ make it better (see part 10). Development, test builds and bug reports happen he
   The game is not included and never will be: you must own it and dump it yourself.
 - An internet connection during the setup (NVIDIA tools, about 130 MB, are downloaded to translate the game's
   shaders).
-- To play with a remote friend through Steam: **Steam** installed and signed in (see part 6). Online play in a
-  browser needs nothing more (see part 7).
+- To play with a remote friend through Steam: **Steam** installed and signed in ([see part 6](#6-local-play-with-a-remote-friend-steam-remote-play-together)). Online play in a
+  browser needs nothing more ([see part 7](#7-online-play-in-a-browser)).
 
 ## 2. Download the build
 
@@ -91,14 +91,14 @@ sound, controls, language).
 ## 4. Features
 
 ### Playing together
-- **Split screen** with two controllers on the same PC (part 5).
-- **Steam Remote Play Together**: your friend joins the local game from Steam, without owning the game (part 6).
+- **Split screen** with two controllers on the same PC ([part 5](#5-play-two-players-locally)).
+- **Steam Remote Play Together**: your friend joins the local game from Steam, without owning the game ([part 6](#6-local-play-with-a-remote-friend-steam-remote-play-together)).
 - **Online play in a browser**: your friend plays from a plain link, with their gamepad, keyboard or phone's touch
-  screen; up to 60 frames a second (part 7).
+  screen; up to 60 frames a second ([part 7](#7-online-play-in-a-browser)).
 - **LAN co-op**: each player on their own PC and screen, on the same network; games on the network are found on their
-  own (part 5).
+  own ([part 5](#5-play-two-players-locally)).
 - **LAN co-op over the internet**: the same between two PCs on different networks, without a VPN or Steam, with an
-  invitation to copy and paste (part 5).
+  invitation to copy and paste ([part 5](#5-play-two-players-locally)).
 
 ### Controllers
 - **Xbox and PlayStation controllers recognised**, with the button layout and the F1 menu's icons to match.
@@ -109,7 +109,7 @@ sound, controls, language).
 - **Ultrawide** (F1 > Screen): at 21:9 or wider the game shows more of the level on the sides instead of black bars,
   split screen included.
 - **3D resolution** (F1 > Graphics): 50 to 100 %, for less powerful graphics cards.
-- **AMD FSR 1 upscaling**, texture filtering up to 16x, **HDR** when Windows is in HDR (part 8).
+- **AMD FSR 1 upscaling**, texture filtering up to 16x, **HDR** when Windows is in HDR ([part 8](#8-graphics-settings)).
 
 ### Comfort
 - **All 20 of the game's languages**, menus included.
@@ -130,7 +130,7 @@ The game is for 2 players at most.
 ### On two PCs on the same network (LAN)
 
 Each player plays on their own PC, with their own screen and controller. Both PCs need Orbitals Together set up
-(part 3) and must be on the same local network (same router).
+([part 3](#3-install-and-recompile-the-game)) and must be on the same local network (same router).
 
 1. On the first PC (the host), choose **LAN co-op** on the start screen, then **Host**. Note the address it shows
    (for example `192.168.1.192`).

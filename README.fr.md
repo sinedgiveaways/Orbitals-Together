@@ -15,7 +15,7 @@ du jeu est recompilé pour PC à partir de **votre propre copie du jeu**, et le 
 - Système : Windows 10 ou 11, 64 bits
 
 Ce dépôt contient les builds considérés comme définitifs et le code source complet de chaque version : tout le monde
-peut le forker pour l'améliorer (voir la partie 10). Le développement, les builds de test et les signalements de bugs
+peut le forker pour l'améliorer ([voir la partie 10](#10-forker-et-améliorer-le-projet)). Le développement, les builds de test et les signalements de bugs
 se font aussi ici.
 
 ---
@@ -48,8 +48,8 @@ se font aussi ici.
   Le jeu n'est pas fourni et ne le sera jamais : vous devez posséder le jeu et l'extraire vous-même.
 - Une connexion Internet pendant l'installation (des outils de NVIDIA, environ 130 Mo, sont téléchargés pour traduire
   les shaders du jeu).
-- Pour jouer avec un ami à distance par Steam : **Steam** installé et connecté (voir la partie 6). La partie en ligne
-  dans un navigateur ne demande rien de plus (voir la partie 7).
+- Pour jouer avec un ami à distance par Steam : **Steam** installé et connecté ([voir la partie 6](#6-partie-locale-avec-un-ami-à-distance--steam-remote-play-together)). La partie en ligne
+  dans un navigateur ne demande rien de plus ([voir la partie 7](#7-partie-en-ligne-dans-un-navigateur)).
 
 ## 2. Télécharger le build
 
@@ -93,14 +93,14 @@ son, commandes, langue).
 ## 4. Fonctionnalités
 
 ### Jouer à deux
-- **Écran partagé** avec deux manettes sur le même PC (partie 5).
-- **Steam Remote Play Together** : votre ami rejoint la partie locale depuis Steam, sans avoir le jeu (partie 6).
+- **Écran partagé** avec deux manettes sur le même PC ([partie 5](#5-jouer-à-deux-en-local)).
+- **Steam Remote Play Together** : votre ami rejoint la partie locale depuis Steam, sans avoir le jeu ([partie 6](#6-partie-locale-avec-un-ami-à-distance--steam-remote-play-together)).
 - **Partie en ligne dans un navigateur** : votre ami joue depuis un simple lien, avec sa manette, son clavier ou
-  l'écran tactile de son téléphone ; jusqu'à 60 images par seconde (partie 7).
+  l'écran tactile de son téléphone ; jusqu'à 60 images par seconde ([partie 7](#7-partie-en-ligne-dans-un-navigateur)).
 - **Coop en LAN** : chaque joueur sur son PC et son écran, sur le même réseau ; les parties du réseau sont trouvées
-  toutes seules (partie 5).
+  toutes seules ([partie 5](#5-jouer-à-deux-en-local)).
 - **Coop en LAN par Internet** : la même chose entre deux PC sur des réseaux différents, sans VPN ni Steam, avec une
-  invitation à copier et coller (partie 5).
+  invitation à copier et coller ([partie 5](#5-jouer-à-deux-en-local)).
 
 ### Manettes
 - **Manettes Xbox et PlayStation reconnues**, avec la disposition des boutons et les icônes du menu F1 adaptées.
@@ -111,7 +111,7 @@ son, commandes, langue).
 - **Ultrawide** (F1 > Écran) : en 21:9 ou plus large, le jeu montre plus de décor sur les côtés au lieu de bandes
   noires, écran partagé compris.
 - **Résolution 3D** (F1 > Graphismes) : de 50 à 100 %, pour les cartes graphiques moins puissantes.
-- **Agrandissement AMD FSR 1**, filtrage des textures jusqu'à 16x, **HDR** quand Windows est en HDR (partie 8).
+- **Agrandissement AMD FSR 1**, filtrage des textures jusqu'à 16x, **HDR** quand Windows est en HDR ([partie 8](#8-réglages-graphiques)).
 
 ### Confort
 - **Les 20 langues du jeu**, menus compris.
@@ -133,7 +133,7 @@ Le jeu se joue à 2 joueurs au maximum.
 ### Sur deux PC du même réseau (LAN)
 
 Chaque joueur joue sur son propre PC, avec son écran et sa manette. Orbitals Together doit être installé sur les deux
-PC (partie 3), et les deux PC doivent être sur le même réseau local (même box).
+PC ([partie 3](#3-installer-et-recompiler-le-jeu)), et les deux PC doivent être sur le même réseau local (même box).
 
 1. Sur le premier PC (l'hôte), choisissez **Coop en LAN** sur l'écran de démarrage, puis **Héberger**. Notez
    l'adresse affichée (par exemple `192.168.1.192`).
