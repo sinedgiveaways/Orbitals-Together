@@ -14,3 +14,7 @@ This selects the Windows session branch for the fixture but uses actual POSIX UD
 `lan_baseline.c`: compares the original and modified LAN host/join overlays and private address checks.
 
 `run_ui.cjs`: the same pairing through the launcher's protocol (`ORBITALS_INTERNET_UI=1`, `OTUI` lines), the host first given a wrong response, which it must ask again for.
+
+`run_public.cjs`: the public games through the launcher's protocol and a small Nostr relay on loopback: a named host
+with a password, a wrong password refused, the right one paired, another version seeing nothing, the game gone from
+the list once paired. `tests/test_internet_helper.py` builds the fixture and runs `run_ui.cjs` and `run_public.cjs`.

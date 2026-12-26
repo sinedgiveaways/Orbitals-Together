@@ -5,7 +5,7 @@ The files Orbitals Together shares with MKW Together, kept in the private librar
 
 | File | What it is |
 |---|---|
-| `sync.py` | Copied from the library (shared itself): `--from <checkout of the library>` copies the shared files to their places here (the library's `common.json`: `runtime/ui/launcher/launcher_look`, `launcher_lastrun`, `launcher_players`, `launcher_setup` and this script) and writes `common.lock.json`; `--check` (the CI) fails when one was changed here instead of in the library. No access to the library is needed to check |
+| `sync.py` | Copied from the library (shared itself): `--from <checkout of the library>` copies the shared files to their places here (the library's `common.json`: `runtime/ui/launcher/launcher_look`, `launcher_lastrun`, `launcher_players`, `launcher_setup`, `internet/lan_lobby.cjs` and this script) and writes `common.lock.json`; `--check` (the CI) fails when one was changed here instead of in the library. No access to the library is needed to check |
 | `common.lock.json` | The library's commit the copies come from, and each copied file's SHA-256 |
 
 A shared file is changed in the library by pull request, then copied here with `uv run tools/common/sync.py --from

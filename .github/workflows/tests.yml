@@ -18,7 +18,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v5
+      - name: The Internet LAN helper's packages (tests/test_internet_helper.py; skipped without them)
+        run: npm install --prefix "$RUNNER_TEMP/ndc" --no-save node-datachannel@0.33.7 @noble/curves@1.9.7 @noble/hashes@1.8.0
       - name: Tests
+        env:
+          ORBITALS_TEST_NODE_PATH: ${{ runner.temp }}/ndc/node_modules
         run: uv run --python 3.14 pytest -q tests
       - name: The files shared with MKW Together are the library's (tools/common/sync.py)
         run: uv run --python 3.14 tools/common/sync.py --check
