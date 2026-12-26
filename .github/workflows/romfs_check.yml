@@ -50,6 +50,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view romfs-check >/dev/null 2>&1 || gh release create romfs-check --target "$GITHUB_SHA" --prerelease \
+          gh release view romfs-check >/dev/null 2>&1 || gh release create romfs-check --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "romfs_check.exe" --notes "Drop your .nup on romfs_check.exe; the report (romfs_check.txt) is written next to it. It reads the package's table of contents only. Built from ${GITHUB_SHA}."
           gh release upload romfs-check build/exe/romfs_check.exe --clobber

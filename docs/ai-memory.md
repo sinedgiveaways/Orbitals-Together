@@ -3137,6 +3137,12 @@ captures, dumps, logs bruts, secrets, liens de session ou identifiants personnel
   ni build ne tournait sur les pull requests ni sur `main`. Remplacé par `main` dans `tests.yml`, `build-windows.yml`,
   `log-analyzer.yml` (y compris la release de l'analyseur), `port_check.yml`, `romfs_check.yml`, `frame_report.yml`, et
   le texte de `port_windows.yml`. Les releases (tag `v*`) et les builds de test (à la main) ne changent pas.
+- **Régression causée puis corrigée (26/12/2026)** : au premier push sur `main`, `port_check.yml` a créé sa release
+  `port-check` comme release normale, qui est devenue la « latest » : le lien Releases du README et la vérification
+  des mises à jour de l'écran d'accueil (`update.py`, `releases/latest`) ne menaient plus au jeu (signalé par le
+  mainteneur). Corrigé : `port-check` passée en préversion, `v0.7.5` remise en latest ; les trois workflows d'outils
+  créent leur release avec `--prerelease --latest=false`. Pendant ~1 h, la vérification des mises à jour a pu dire
+  « no package for windows » (pas de mise à jour proposée, rien d'installé).
 
 ### 26/12/2026 — roadmap : 1.1b et 1.2 corrigés depuis longtemps (mainteneur)
 

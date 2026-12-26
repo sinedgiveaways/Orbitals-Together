@@ -60,7 +60,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="shader-analyzer-${{ steps.v.outputs.version }}"
-          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --target "$GITHUB_SHA" --prerelease \
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "shader_analyzer.exe ${{ steps.v.outputs.version }}" \
             --notes "Double-click it (it finds logs\\orbitals.log or asks for the file) or run it with --input orbitals.log --output report.md; send the report. docs/log-analyzer.md. Built from ${GITHUB_SHA}."
           gh release upload "$tag" "build/exe/shader_analyzer-${{ steps.v.outputs.version }}.exe" --clobber
