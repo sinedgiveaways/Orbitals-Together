@@ -11,7 +11,7 @@ the report's header carry the version (`VERSION` in the script), which is raised
 ## Use
 
 Get `shader_analyzer-<version>.exe` from the run's artifacts (Actions → the run → Artifacts) or, for versions built on
-`orbitals-port`, from the release `shader-analyzer-<version>`.
+`main` (`orbitals-port` before 26/12/2026), from the release `shader-analyzer-<version>`.
 
 - **Double-click**: it looks for `logs\orbitals.log` (the current folder, its own folder, the parent), else asks for the
   file. It writes `orbitals-report-<version>.md` next to the log, opens it, and waits for Enter.

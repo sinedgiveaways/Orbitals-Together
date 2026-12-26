@@ -7,7 +7,7 @@ name: frame_report.exe
 on:
   workflow_dispatch:
   push:
-    branches: [diag/frame-history-trace, orbitals-port]
+    branches: [diag/frame-history-trace, main]
     paths: [tools/analisis/frame_report.py, .github/workflows/frame_report.yml]
 
 permissions:

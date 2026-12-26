@@ -1,16 +1,16 @@
 # shader_analyzer.exe: tools/run/shader_analyzer.py as one Windows executable (PyInstaller), so an orbitals.log can be
 # turned into a report without Python or a terminal (docs/log-analyzer.md). Built on every pull request and push that
-# changes it, and by hand; the exe goes to the run's artifacts, and on orbitals-port also to the release
+# changes it, and by hand; the exe goes to the run's artifacts, and on main also to the release
 # "shader-analyzer-<version>" (the version is VERSION in the script; raise it with every change to the patterns).
 name: shader_analyzer.exe
 
 on:
   workflow_dispatch:
   pull_request:
-    branches: [orbitals-port]
+    branches: [main]
     paths: [tools/run/shader_analyzer.py, tools/run/analyze_timeout.py, tools/run/testdata/**, .github/workflows/log-analyzer.yml]
   push:
-    branches: [orbitals-port]
+    branches: [main]
     paths: [tools/run/shader_analyzer.py, tools/run/analyze_timeout.py, tools/run/testdata/**, .github/workflows/log-analyzer.yml]
 
 permissions:
@@ -54,7 +54,7 @@ jobs:
             build/report.md
           retention-days: 30
       - name: Release
-        if: github.ref == 'refs/heads/orbitals-port'
+        if: github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
