@@ -1,4 +1,4 @@
-# orbitals-together.exe for Windows, built on every push and pull request to orbitals-port (or by hand) so it can be downloaded from the
+# orbitals-together.exe for Windows, built on every push and pull request to main (or by hand) so it can be downloaded from the
 # run's Artifacts and tried on a Windows machine. Same build as port_windows.yml: the Windows executable is
 # cross-compiled from Linux with llvm-mingw and Ninja (tools/build/build.py --target windows), not with MSVC or CMake.
 # Nothing of any game goes in. The icon's source picture is not in the repository: it is fetched here, checked by
@@ -7,9 +7,9 @@ name: Build Windows
 
 on:
   push:
-    branches: [orbitals-port]
+    branches: [main]
   pull_request:
-    branches: [orbitals-port]
+    branches: [main]
   workflow_dispatch:
 
 permissions:

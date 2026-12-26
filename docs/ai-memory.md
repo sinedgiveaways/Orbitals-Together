@@ -3131,6 +3131,13 @@ captures, dumps, logs bruts, secrets, liens de session ou identifiants personnel
 - Changement ou essai infructueux, commande ou test effectué, résultat et référence.
 - Incertitude restante et prochain test qui permettrait de trancher.
 
+### 26/12/2026 — la CI tourne sur `main` (Kiro, branche `ci/run-on-main`, demandé par le mainteneur)
+
+- Les workflows ne se déclenchaient que pour `orbitals-port`, branche supprimée : depuis le passage à `main`, aucun test
+  ni build ne tournait sur les pull requests ni sur `main`. Remplacé par `main` dans `tests.yml`, `build-windows.yml`,
+  `log-analyzer.yml` (y compris la release de l'analyseur), `port_check.yml`, `romfs_check.yml`, `frame_report.yml`, et
+  le texte de `port_windows.yml`. Les releases (tag `v*`) et les builds de test (à la main) ne changent pas.
+
 ### 26/12/2026 — roadmap : 1.1b et 1.2 corrigés depuis longtemps (mainteneur)
 
 - Le mainteneur : l'environnement trop sombre (roadmap 1.1b) et le crash après les logos (1.2) sont corrigés depuis
