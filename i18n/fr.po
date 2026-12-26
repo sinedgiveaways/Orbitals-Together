@@ -2494,6 +2494,110 @@ msgctxt "UI_LAUNCH_INET_FAILED"
 msgid "The connection stopped:"
 msgstr "La connexion s'est arrêtée :"
 
+msgctxt "UI_LAUNCH_INET_NAME"
+msgid "Player name"
+msgstr "Pseudo"
+
+msgctxt "UI_LAUNCH_INET_PUBLIC"
+msgid "Public game"
+msgstr "Partie publique"
+
+msgctxt "UI_LAUNCH_INET_PUBLIC_HELP"
+msgid ""
+"Hosting a public game lists it for players with the same version of Orbitals Together: one of "
+"them joins without codes. The player who joins sees this PC's IP address. The list shows your "
+"player name."
+msgstr ""
+"Héberger une partie publique la montre aux joueurs qui ont la même version d'Orbitals Together : "
+"l'un d'eux la rejoint sans code. Le joueur qui rejoint voit l'adresse IP de ce PC. La liste "
+"affiche votre pseudo."
+
+msgctxt "UI_LAUNCH_INET_PASSWORD"
+msgid "Password (optional)"
+msgstr "Mot de passe (facultatif)"
+
+msgctxt "UI_LAUNCH_INET_BROWSE"
+msgid "Public games"
+msgstr "Parties publiques"
+
+msgctxt "UI_LAUNCH_INET_PUBLIC_ON"
+msgid ""
+"Your game is public: a player of the list can join it. You can still send the invitation to a "
+"friend instead."
+msgstr ""
+"Votre partie est publique : un joueur de la liste peut la rejoindre. Vous pouvez aussi envoyer "
+"l'invitation à un ami."
+
+#. %s: the player's name, or UI_LAUNCH_INET_A_PLAYER
+msgctxt "UI_LAUNCH_INET_ASKED"
+msgid "%s is joining your game..."
+msgstr "%s rejoint votre partie..."
+
+#. Stands in UI_LAUNCH_INET_ASKED for a player with no name
+msgctxt "UI_LAUNCH_INET_A_PLAYER"
+msgid "A player of the list"
+msgstr "Un joueur de la liste"
+
+msgctxt "UI_LAUNCH_INET_BROWSE_HELP"
+msgid ""
+"The public games of players with the same version. Joining one shows this PC's IP address to its "
+"host."
+msgstr ""
+"Les parties publiques des joueurs qui ont la même version. En rejoindre une montre l'adresse IP "
+"de ce PC à son hôte."
+
+msgctxt "UI_LAUNCH_INET_JOIN_PASSWORD"
+msgid "Game password"
+msgstr "Mot de passe de la partie"
+
+msgctxt "UI_LAUNCH_INET_SEARCHING"
+msgid "Looking for public games..."
+msgstr "Recherche des parties publiques..."
+
+#. %s: its host's player name
+msgctxt "UI_LAUNCH_INET_GAME_OF"
+msgid "%s's game"
+msgstr "Partie de %s"
+
+#. %s: four letters that tell the game apart (its host gave no name)
+msgctxt "UI_LAUNCH_INET_GAME_ID"
+msgid "Game %s"
+msgstr "Partie %s"
+
+#. %s: the game's row (UI_LAUNCH_INET_GAME_OF or UI_LAUNCH_INET_GAME_ID)
+msgctxt "UI_LAUNCH_INET_GAME_LOCKED"
+msgid "%s, password"
+msgstr "%s, mot de passe"
+
+msgctxt "UI_LAUNCH_INET_PICK"
+msgid "Join"
+msgstr "Rejoindre"
+
+msgctxt "UI_LAUNCH_INET_ASKING"
+msgid "Waiting for the host's answer..."
+msgstr "En attente de la réponse de l'hôte..."
+
+msgctxt "UI_LAUNCH_INET_WRONG_PASSWORD"
+msgid "Wrong password for that game."
+msgstr "Mauvais mot de passe pour cette partie."
+
+msgctxt "UI_LAUNCH_INET_GAME_FULL"
+msgid "That game already has its second player."
+msgstr "Cette partie a déjà son deuxième joueur."
+
+msgctxt "UI_LAUNCH_INET_NO_ANSWER"
+msgid "That game did not answer, it has probably ended. Pick another one."
+msgstr "Cette partie n'a pas répondu, elle est sans doute terminée. Choisissez-en une autre."
+
+msgctxt "UI_LAUNCH_INET_GAME_GONE"
+msgid "That game has ended."
+msgstr "Cette partie est terminée."
+
+#. %s: the helper's reason, in English
+msgctxt "UI_LAUNCH_INET_LIST_ERROR"
+msgid "Public games: %s."
+msgstr "Parties publiques : %s."
+
 msgctxt "UI_SAVES_TITLE"
 msgid "Saves of %s"
 msgstr "Sauvegardes de %s"

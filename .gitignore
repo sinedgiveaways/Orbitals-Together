@@ -24,3 +24,7 @@ __pycache__/
 # Icon: the source picture and the .ico made from it (tools/build/make_ico.py, docs/branding.md); fetched by the CI
 /assets/icon/orbitals_logo.png
 /assets/icon/orbitals.ico
+
+# The Internet LAN tests' guest fixture (internet/tests/README.md, tests/test_internet_helper.py builds it)
+/internet/tests/guest-runtime
+/internet/tests/*.o

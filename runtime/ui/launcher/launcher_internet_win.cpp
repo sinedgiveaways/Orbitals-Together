@@ -33,6 +33,40 @@ static std::wstring quote(const std::wstring &s) {
     return out;
 }
 
+// A name the helper gives in hex ("-": none) as UTF-8 text; the helper cleaned it (lan_lobby.cjs cleanName)
+static void hex_text(const char *hex, char *out, size_t cap) {
+    size_t n = 0, len = strlen(hex);
+    out[0] = 0;
+    if (len % 2 || strspn(hex, "0123456789abcdef") != len) return;
+    for (size_t i = 0; i + 1 < len && n + 1 < cap; i += 2) {
+        unsigned v = 0;
+        sscanf(hex + i, "%2x", &v);
+        if (v < 0x20) return;   // no control character
+        out[n++] = (char)v;
+    }
+    out[n] = 0;
+}
+
+static std::string hex_of(const char *text) {   // ASCII: as wide text too, by widening each character
+    static const char d[] = "0123456789abcdef";
+    std::string out;
+    for (const unsigned char *c = (const unsigned char *)text; c && *c; c++) out += d[*c >> 4], out += d[*c & 15];
+    return out;
+}
+
+// The helper's public-game version (lan_lobby.cjs: only the same one is listed): the program's, as game-peer.cjs's
+// ORBITALS_INTERNET_GAME takes it (letters, digits and . _ + - only)
+extern "C" const char rt_port_version[];
+static std::wstring game_id(void) {
+    std::wstring out;
+    for (const char *c = rt_port_version; *c && out.size() < 40; c++)
+        out += (*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '.' ||
+                       *c == '_' || *c == '+' || *c == '-'
+                   ? (wchar_t)*c
+                   : L'_';
+    return out.empty() ? L"unknown" : out;
+}
+
 static struct {
     CRITICAL_SECTION lock;
     bool lock_init;
@@ -61,6 +95,30 @@ static void on_line(char *l) {
     } else if (!strcmp(what, "status")) {
         int s = !strcmp(text, "connecting") ? INET_CONNECTING : !strcmp(text, "waiting-host") ? INET_WAIT_HOST : -1;
         if (s > I.v.status && I.v.status < INET_STARTED) I.v.status = s, I.v.need = 0, I.v.bad_code = 0;
+    } else if (!strcmp(what, "public")) {
+        I.v.pub_on = !strcmp(text, "on");
+    } else if (!strcmp(what, "public-asked")) {
+        hex_text(text, I.v.asked, sizeof I.v.asked);
+    } else if (!strcmp(what, "lobby")) {   // <id> <name hex|-> <locked>
+        char id[24] = "", name[200] = "";
+        int locked = 0;
+        if (sscanf(text, "%23s %199s %d", id, name, &locked) == 3 && strlen(id) == 16) {
+            int i = 0;
+            while (i < I.v.ngames && strcmp(I.v.games[i].id, id)) i++;
+            if (i == I.v.ngames && I.v.ngames < INET_GAMES) snprintf(I.v.games[I.v.ngames++].id, 17, "%s", id);
+            if (i < I.v.ngames) hex_text(name, I.v.games[i].name, INET_NAME), I.v.games[i].locked = locked == 1;
+        }
+    } else if (!strcmp(what, "lobby-gone")) {
+        for (int i = 0; i < I.v.ngames; i++)
+            if (!strcmp(I.v.games[i].id, text)) {
+                I.v.games[i] = I.v.games[--I.v.ngames];
+                break;
+            }
+    } else if (!strcmp(what, "lobby-asked")) {
+        I.v.asking = 1, I.v.lobby_error[0] = 0;
+    } else if (!strcmp(what, "lobby-error")) {
+        I.v.asking = 0;
+        snprintf(I.v.lobby_error, sizeof I.v.lobby_error, "%s", text);
     } else if (!strcmp(what, "started")) {
         I.v.status = INET_STARTED;
     } else if (!strcmp(what, "error")) {
@@ -106,7 +164,7 @@ extern "C" void inet_stop(void) {
     }
 }
 
-extern "C" int inet_start(int host) {
+extern "C" int inet_start(int host, int pub, const char *name, const char *password) {
     if (!I.lock_init) InitializeCriticalSection(&I.lock), I.lock_init = true;
     inet_stop();
     wchar_t path[32768];
@@ -144,9 +202,20 @@ extern "C" int inet_start(int host) {
     si.dwFlags = STARTF_USESTDHANDLES;
     si.hStdInput = in_r, si.hStdOutput = out_w, si.hStdError = out_w;
     PROCESS_INFORMATION pi = {};
-    SetEnvironmentVariableW(L"ORBITALS_INTERNET_UI", L"1");
+    // the helper's settings, in its environment only (set around CreateProcess, then removed: the game it starts gets
+    // none of them, game-peer.cjs drops them too)
+    static const wchar_t *const kVars[] = {L"ORBITALS_INTERNET_UI", L"ORBITALS_INTERNET_PUBLIC", L"ORBITALS_INTERNET_GAME",
+                                           L"ORBITALS_INTERNET_NAME", L"ORBITALS_INTERNET_PASSWORD"};
+    std::string n8 = hex_of(name), p8 = host && pub ? hex_of(password) : std::string();
+    std::wstring hname(n8.begin(), n8.end()), hpass(p8.begin(), p8.end());
+    SecureZeroMemory(p8.data(), p8.size());
+    SetEnvironmentVariableW(kVars[0], L"1");
+    if (pub) SetEnvironmentVariableW(kVars[1], L"1"), SetEnvironmentVariableW(kVars[2], game_id().c_str());
+    if (!hname.empty()) SetEnvironmentVariableW(kVars[3], hname.c_str());
+    if (!hpass.empty()) SetEnvironmentVariableW(kVars[4], hpass.c_str());
     BOOL ok = CreateProcessW(node.c_str(), cmd.data(), NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, dir.c_str(), &si, &pi);
-    SetEnvironmentVariableW(L"ORBITALS_INTERNET_UI", NULL);
+    for (const wchar_t *v : kVars) SetEnvironmentVariableW(v, NULL);
+    SecureZeroMemory(hpass.data(), hpass.size() * sizeof(wchar_t));
     CloseHandle(in_r), CloseHandle(out_w);
     if (!ok) {
         inet_stop();
@@ -156,7 +225,7 @@ extern "C" int inet_start(int host) {
     I.proc = pi.hProcess;
     EnterCriticalSection(&I.lock);
     memset(&I.v, 0, sizeof I.v);
-    I.v.active = 1, I.v.host = host, I.v.status = INET_PREPARING;
+    I.v.active = 1, I.v.host = host, I.v.pub = pub, I.v.status = INET_PREPARING;
     LeaveCriticalSection(&I.lock);
     I.reader = CreateThread(NULL, 0, reader_main, NULL, 0, NULL);
     if (!I.reader) {
@@ -179,6 +248,25 @@ extern "C" int inet_send(const char *code) {
     I.v.need = 0, I.v.bad_code = 0;
     LeaveCriticalSection(&I.lock);
     return WriteFile(I.in_w, l.data(), (DWORD)l.size(), &put, NULL) && put == l.size();
+}
+
+extern "C" int inet_pick(int i, const char *password) {
+    char line[700];
+    EnterCriticalSection(&I.lock);
+    bool ok = I.in_w && i >= 0 && i < I.v.ngames && !I.v.asking;
+    if (ok) {
+        std::string h = password && *password ? hex_of(password) : std::string();
+        snprintf(line, sizeof line, "pick %s%s%s\n", I.v.games[i].id, h.empty() ? "" : " ", h.c_str());
+        SecureZeroMemory(h.data(), h.size());
+        I.v.asking = 1, I.v.lobby_error[0] = 0;
+    }
+    LeaveCriticalSection(&I.lock);
+    if (!ok) return 0;
+    DWORD put = 0;
+    size_t n = strlen(line);
+    ok = WriteFile(I.in_w, line, (DWORD)n, &put, NULL) && put == n;
+    SecureZeroMemory(line, sizeof line);
+    return ok;
 }
 
 extern "C" void inet_state(InetView *out) {

@@ -244,9 +244,10 @@ def copy_sources(src_root: Path) -> None:
 
 
 # The experimental Internet LAN helper (internet/README.md): Node.js runs internet/game-peer.cjs, which loads
-# node-datachannel (libdatachannel, WebRTC). Official builds, each pinned by sha256; the npm tarballs' sha256 were taken
-# after checking npm's own sha512 integrity of the same files (23/12/2026). Licences: Node.js MIT (runtime/LICENSE),
-# node-datachannel and its Windows addon MPL-2.0, detect-libc Apache-2.0 (each package's own LICENSE file).
+# node-datachannel (libdatachannel, WebRTC), and lan_lobby.cjs for the public games, which loads @noble/curves. Official
+# builds, each pinned by sha256; the npm tarballs' sha256 were taken after checking npm's own sha512 integrity of the
+# same files (23/12/2026). Licences: Node.js MIT (runtime/LICENSE), node-datachannel and its Windows addon MPL-2.0,
+# detect-libc Apache-2.0, @noble/curves and @noble/hashes MIT (each package's own LICENSE file).
 INTERNET_NODE = ("https://nodejs.org/dist/v24.24.0/win-x64/node.exe",
                  "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e")  # nodejs.org SHASUMS256.txt
 INTERNET_NODE_LICENSE = ("https://raw.githubusercontent.com/nodejs/node/v24.24.0/LICENSE",
@@ -259,6 +260,11 @@ INTERNET_PACKAGES = {
         "cd2fcd39789c914c661aa4b160ed26b2ea47ffd50b8a05ae46dd484f7cc465e9"),
     "detect-libc": ("https://registry.npmjs.org/detect-libc/-/detect-libc-2.1.2.tgz",
                     "270dec0fc06cff86481da8af2dd8f18dee6b602790b14ef0e1c2c18d7da39427"),
+    # the public games (lan_lobby.cjs, shared with MKW Together, which pins the same): Nostr's signatures, MIT
+    "@noble/curves": ("https://registry.npmjs.org/@noble/curves/-/curves-1.9.7.tgz",
+                      "c4c5545645b8d58a080d2faf84982f6fe5dc3a0516e11de8dc571b38cab565e9"),
+    "@noble/hashes": ("https://registry.npmjs.org/@noble/hashes/-/hashes-1.8.0.tgz",
+                      "e8a765d92c04faaccba8776411c5038cb195f812ee629fce07e1d2e6aec80ea0"),
 }
 
 
@@ -267,7 +273,8 @@ def internet_helper(out: Path) -> None:
     dst = out / "internet"
     shutil.rmtree(dst, ignore_errors=True)
     (dst / "runtime").mkdir(parents=True)
-    shutil.copy2(ROOT / "internet/game-peer.cjs", dst / "game-peer.cjs")
+    for f in ("game-peer.cjs", "lan_lobby.cjs"):
+        shutil.copy2(ROOT / "internet" / f, dst / f)
     shutil.copy2(ROOT / "internet/README.md", dst / "README.md")
     shutil.copy2(fetch(*INTERNET_NODE, name="node-v24.24.0-win-x64.exe"), dst / "runtime/node.exe")
     shutil.copy2(fetch(*INTERNET_NODE_LICENSE, name="node-v24.24.0-LICENSE"), dst / "runtime/LICENSE")

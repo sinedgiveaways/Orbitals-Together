@@ -1,7 +1,8 @@
 {
   "library": "sinedgiveaways/bibliotheque-commune",
-  "commit": "6b2dd3d323c8d7a44c8337dad6c68014b55cb8c6",
+  "commit": "5ae230742430fdfb77a37fbb1ab279baecc73321",
   "files": {
+    "internet/lan_lobby.cjs": "ce90c682e30ce8a9a41b675abbafb6b221ffa40eca71797d22053a389d80930b",
     "runtime/ui/launcher/launcher_lastrun.cpp": "5cc933bc53d33583471606883a446d5605ed73f0517ee20f0789c06a22dc83ac",
     "runtime/ui/launcher/launcher_lastrun.h": "2992c013a9718425eb6715e61a423184e1c3da426760498cc9c9b50b44683df3",
     "runtime/ui/launcher/launcher_look.cpp": "ef40bd15ebd8115fbf1a460190bb5b71cd174b0dfe0f2ab91afc5030bae55c04",

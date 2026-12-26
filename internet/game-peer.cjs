@@ -1,7 +1,7 @@
 'use strict';
 // A private two-player Orbitals game session. No arbitrary network routing or public listener.
 const rtc=require('node-datachannel'), dgram=require('node:dgram'), crypto=require('node:crypto'),zlib=require('node:zlib');
-const {spawn}=require('node:child_process'), readline=require('node:readline/promises');
+const {spawn}=require('node:child_process'), readline=require('node:readline/promises');   // lan_lobby.cjs on demand
 const {stdin,stdout}=require('node:process');
 const MAGIC=Buffer.from('OTI1'), HEADER=25, MAX=65507-HEADER, MAX_SLOTS=64;
 const token=crypto.randomBytes(16),sock=dgram.createSocket('udp4'),ports=new Map();
@@ -54,6 +54,83 @@ async function ask(rl,what,prompt,want){
   try{return unpack(code,want);}catch(e){if(!ui||tries>=9)throw e;say('bad-code',e.message);}
  }
 }
+// ---- public games (ORBITALS_INTERNET_PUBLIC=1, the launcher's Public game and Public games): the host lists its game
+// on Nostr's public relays through lan_lobby.cjs (shared with MKW Together, app "orbitals-lan"); a player of the same
+// version (ORBITALS_INTERNET_GAME) asks to join, and the invitation and the response travel as messages only the two
+// can read instead of being copied. ORBITALS_INTERNET_NAME: this player's name (UTF-8 in hex), shown to the other;
+// ORBITALS_INTERNET_PASSWORD (host: the session's, in hex): a join request proves it knows it (an HMAC over both
+// session keys), never sends it; a wrong one is refused, 10 answers a minute at most. Two players: the game leaves the
+// list once a player is answered. Lines: OTUI public on, OTUI lobby <id> <name hex|-> <locked 0|1>, OTUI lobby-gone
+// <id>, OTUI lobby-asked <id>, OTUI lobby-error <why>, OTUI public-asked <name hex|->; stdin (player):
+// pick <id> [password hex].
+const pub=process.env.ORBITALS_INTERNET_PUBLIC==='1';
+const GAME=/^[A-Za-z0-9._+-]{1,40}$/.test(process.env.ORBITALS_INTERNET_GAME||'')?process.env.ORBITALS_INTERNET_GAME:'unknown';
+let lobbyLib=null,lobby=null;
+const L=()=>lobbyLib||(lobbyLib=require('./lan_lobby.cjs'));
+const hexOk=h=>/^([0-9a-f]{2}){1,256}$/.test(h||'');
+const myName=()=>hexOk(process.env.ORBITALS_INTERNET_NAME)?L().cleanName(Buffer.from(process.env.ORBITALS_INTERNET_NAME,'hex').toString('utf8')):'';
+const hexName=n=>n?Buffer.from(n,'utf8').toString('hex'):'-';
+const passKey=h=>hexOk(h)?crypto.createHash('sha256').update('orbitals-lan-pass|'+Buffer.from(h,'hex').toString('utf8')).digest():null;
+const passProof=(k,hostKey,askerKey)=>crypto.createHmac('sha256',k).update(`orbitals-lan-pass|${hostKey}|${askerKey}`).digest('hex');
+function theLobby(on){
+ const relays=process.env.ORBITALS_INTERNET_RELAYS?process.env.ORBITALS_INTERNET_RELAYS.split(','):undefined;
+ lobby=new (L().Lobby)(GAME,{game:()=>{},gone:()=>{},message:()=>{},trouble:w=>say('lobby-error',String(w).replace(/\s+/g,'-')),...on},relays,undefined,'orbitals-lan');
+ lobby.connect();return lobby;
+}
+// host: the answer of the first player who asks with the right password (the invitation is the one made for codes)
+function hostPublic(invitation){
+ return new Promise(done=>{
+  const key=passKey(process.env.ORBITALS_INTERNET_PASSWORD);let asking=null,askedAt=0,wrong=[];
+  const lb=theLobby({message:(from,m,work)=>{
+   if(m.type==='join'&&work){
+    if(asking&&asking!==from&&Date.now()-askedAt<60000)return lb.tell(from,{type:'full'});   // one player, then the game
+    if(key){
+     const good=passProof(key,lb.me,from);
+     if(typeof m.pass!=='string'||m.pass.length!==good.length||!crypto.timingSafeEqual(Buffer.from(m.pass),Buffer.from(good))){
+      const t=Date.now();wrong=wrong.filter(x=>t-x<60000);if(wrong.length>=10)return;wrong.push(t);
+      return lb.tell(from,{type:'wrong-password'});
+     }
+    }
+    asking=from,askedAt=Date.now();
+    say('public-asked',hexName(L().cleanName(m.n)));
+    lb.tell(from,{type:'invite',code:invitation});
+   }else if(m.type==='response'&&from===asking&&typeof m.code==='string'){
+    let o;try{o=unpack(m.code,'answer');}catch{return;}
+    if(o.id!==sessionId||o.until!==until)return;
+    lb.unannounce();done(o);
+   }
+  }});
+  lb.announce({friends:0,places:2,name:myName()||undefined,locked:key?true:undefined});
+  say('public','on');
+ });
+}
+// player: the public games of this version, then the invitation of the one picked (a pasted invitation works too)
+async function guestPublic(rl){
+ let picked=null,reply=null;
+ const lb=theLobby({
+  game:(id,g)=>{if(g.friends===0)say('lobby',`${id} ${hexName(g.name)} ${g.locked?1:0}`);else say('lobby-gone',id);},
+  gone:id=>say('lobby-gone',id),
+  message:(from,m)=>{if(from===picked&&reply)reply(m);},
+ });
+ lb.browse();
+ for(;;){
+  say('need','pick');
+  const line=(await rl.question('')).trim();
+  if(!line.startsWith('pick ')){try{return {offer:unpack(line,'offer')};}catch(e){say('bad-code',e.message);continue;}}
+  const [,id,pw]=line.split(/\s+/);const key=lb.keyOf(id);
+  if(!key){say('lobby-error','that-game-is-gone');continue;}
+  const k=pw?passKey(pw):null;picked=key;
+  lb.tell(key,{type:'join',n:myName()||undefined,pass:k?passProof(k,key,lb.me):undefined},L().POW);
+  say('lobby-asked',id);
+  const m=await new Promise(r=>{reply=r;setTimeout(()=>r(null),+process.env.ORBITALS_INTERNET_TEST_PICK_MS||20000).unref();});
+  reply=null;
+  if(m&&m.type==='invite'&&typeof m.code==='string'){try{return {offer:unpack(m.code,'offer'),host:key};}catch{say('lobby-error','damaged-invitation');continue;}}
+  picked=null;
+  if(!m){lb.forget(id);say('lobby-error','no-answer-from-that-game');}
+  else say('lobby-error',m.type==='full'?'that-game-is-full':m.type==='wrong-password'?'wrong-password':'refused');
+ }
+}
+
 async function main(){
  if(!['host','guest'].includes(role)||!exe)throw Error('launch from Orbitals Together');
  await bind();
@@ -70,15 +147,19 @@ async function main(){
    const invitation=await gather();
    if(ui)say('invitation',invitation);
    else{console.log('INVITATION:\n'+invitation);console.log('Envoyez cette invitation a votre partenaire. / Send the invitation privately.');}
-   let answer;
-   for(;;){answer=await ask(rl,'response','Collez la reponse / Paste partner response: ','answer');
-    if(answer.id===sessionId&&answer.until===until)break;
-    if(!ui)throw Error('response belongs to another invitation');say('bad-code','response belongs to another invitation');}
+   const pasted=(async()=>{for(;;){const a=await ask(rl,'response','Collez la reponse / Paste partner response: ','answer');
+    if(a.id===sessionId&&a.until===until)return a;
+    if(!ui)throw Error('response belongs to another invitation');say('bad-code','response belongs to another invitation');}})();
+   // public: the first answer wins, a player's from the list or one pasted (rl closes at the end, ending the other)
+   const answer=pub?await Promise.race([hostPublic(invitation),pasted]):await pasted;
+   pasted.catch(()=>{});
    pc.setRemoteDescription(answer.sdp,answer.type);
   }else{
-   const offer=await ask(rl,'invitation','Collez l invitation / Paste host invitation: ','offer');sessionId=offer.id;until=offer.until;pc.setRemoteDescription(offer.sdp,offer.type);
+   const got=pub?await guestPublic(rl):{offer:await ask(rl,'invitation','Collez l invitation / Paste host invitation: ','offer')};
+   const offer=got.offer;sessionId=offer.id;until=offer.until;pc.setRemoteDescription(offer.sdp,offer.type);
    const response=await gather();
-   if(ui)say('response',response);
+   if(got.host)lobby.tell(got.host,{type:'response',code:response});   // from the list: no code to copy
+   else if(ui)say('response',response);
    else{console.log('RESPONSE:\n'+response);console.log('Envoyez cette reponse a l hote. / Send this response privately to the host.');}
   }
   say('status','connecting');
@@ -86,10 +167,11 @@ async function main(){
   if(role==='host')hostTimer=setInterval(announceHost,500);
   else {say('status','waiting-host');if(!ui)console.log('Connected. Waiting for the host game to listen.');await waitFor(()=>hostListening,'host game listener',300000);}
   if(!ui)console.log('Connected. Starting Orbitals Together.');
- }finally{rl.close();}
+ }finally{rl.close();if(lobby)await lobby.close();}   // a public game leaves the relays before the game starts
  // The normal game executable is the child. The private token never crosses the data channel.
  const env={...process.env,ORBITALS_LAN_SESSION:role==='host'?'internet-host':'internet-guest',ORBITALS_INTERNET_BRIDGE_PORT:String(sock.address().port),ORBITALS_INTERNET_BRIDGE_TOKEN:token.toString('hex'),ORBITALS_LAUNCHED:'1'};
  delete env.ORBITALS_INTERNET_UI;
+ for(const k of ['PUBLIC','NAME','PASSWORD','GAME','RELAYS','TEST_PICK_MS'])delete env['ORBITALS_INTERNET_'+k];   // the helper's only
  game=spawn(exe,['--play',...args],{env,stdio:ui?'ignore':'inherit',windowsHide:false});
  if(ui){say('started');const mute=()=>{};console.log=console.error=mute;stdout.on('error',mute);process.stderr.on('error',mute);}
  await new Promise((ok,bad)=>{game.once('error',bad);game.once('exit',(code,signal)=>{console.log('Game exited',code,signal||'');if(code!==0)process.exitCode=code||1;ok();});});

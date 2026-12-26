@@ -3131,6 +3131,24 @@ captures, dumps, logs bruts, secrets, liens de session ou identifiants personnel
 - Changement ou essai infructueux, commande ou test effectué, résultat et référence.
 - Incertitude restante et prochain test qui permettrait de trancher.
 
+### 26/12/2026 — parties publiques du LAN par internet (Kiro, branche `feat/inet-public-games`, demandé par le mainteneur)
+
+- Statut : tests locaux passés (`run_public.cjs`, `run_ui.cjs`, `run.cjs`) ; à vérifier par le mainteneur sur ses deux PC.
+- Demande : « ce qui a du sens pour un jeu à 2 » des ajouts de MKW Together : parties publiques, mot de passe, pseudo.
+  Écartés : Exclure/Bloquer/Débloquer (un seul ami : l'hôte arrête la partie), nombre de PC (toujours 2), ping
+  (le lanceur se ferme au démarrage du jeu : rien pour l'afficher sans canal jeu-helper).
+- `internet/lan_lobby.cjs` vient de la bibliothèque commune (app `orbitals-lan` : MKW ne voit pas ces parties).
+  `game-peer.cjs` : `ORBITALS_INTERNET_PUBLIC=1` ; l'hôte annonce (nom, `locked`, `places: 2`), répond au premier
+  joueur au bon mot de passe (HMAC sur les deux clés de session, 10 refus par minute au plus), retire l'annonce, ferme
+  le lobby avant de lancer le jeu ; le code d'invitation reste utilisable en parallèle (le premier qui répond gagne).
+  Le joueur : lignes `OTUI lobby <id> <nom hex> <locked>`, `pick <id> [mot de passe hex]` sur stdin. Réglages par
+  l'environnement du helper seulement (`ORBITALS_INTERNET_PUBLIC`, `_GAME` = `rt_port_version`, `_NAME`, `_PASSWORD`),
+  retirés de celui du jeu.
+- Lanceur (page LAN) : Pseudo (`ORBITALS_INET_NAME`), case Partie publique et son mot de passe (jamais enregistré),
+  bouton Parties publiques ; la page Internet montre la liste et Rejoindre. Textes en anglais et en français
+  (comme les autres textes du LAN par internet d'Orbitals, non traduits ailleurs).
+- `dist.py` ajoute `lan_lobby.cjs`, `@noble/curves` 1.9.7 et `@noble/hashes` 1.8.0 (mêmes empreintes que MKW).
+
 ### 26/12/2026 — la CI tourne sur `main` (Kiro, branche `ci/run-on-main`, demandé par le mainteneur)
 
 - Les workflows ne se déclenchaient que pour `orbitals-port`, branche supprimée : depuis le passage à `main`, aucun test

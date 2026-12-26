@@ -94,6 +94,10 @@ static struct {
 #ifdef _WIN32
     char lan_local[16], lan_peer[64], lan_refused[256];
     UiTextId lan_error;
+    // the Internet LAN's public games (game-peer.cjs): this player's name (ORBITALS_INET_NAME), a host's Public game
+    // choice and its password for this session (never saved), a player's password for a public game that asks one
+    char inet_name[INET_NAME * 2], inet_pass[64 * 4 + 1], inet_join_pass[64 * 4 + 1];
+    bool inet_public, inet_name_read;
     float notes_y;                  // the update button's top, for update_notes; 0: no offer this frame
 #endif
     double intro_t0;                // when the main page was first shown (its intro, once a run); 0 not yet
@@ -615,11 +619,31 @@ static void page_lan(float w, float h) {
     ImGui::Spacing();
     ImGui::SeparatorText(menu_text(UI_LAUNCH_INTERNET));
     ImGui::TextWrapped("%s", menu_text(UI_LAUNCH_INTERNET_HELP));
+    // this player's name, shown to the other player and, for a public host, in the list (lan_lobby.cjs cleans it)
+    if (!L.inet_name_read) {
+        const char *n = cfg_get("ORBITALS_INET_NAME");
+        snprintf(L.inet_name, sizeof L.inet_name, "%s", n ? n : "");
+        L.inet_name_read = true;
+    }
+    ImGui::SetNextItemWidth(240 * L.scale);
+    ImGui::InputText(menu_text(UI_LAUNCH_INET_NAME), L.inet_name, 64);   // 16 characters are kept
+    if (ImGui::IsItemDeactivatedAfterEdit()) cfg_set("ORBITALS_INET_NAME", L.inet_name), cfg_save();
+    ImGui::Checkbox(menu_text(UI_LAUNCH_INET_PUBLIC), &L.inet_public);
+    ImGui::PushStyleColor(ImGuiCol_Text, col4(LOOK_DIM));
+    ImGui::TextWrapped("%s", menu_text(UI_LAUNCH_INET_PUBLIC_HELP));
+    ImGui::PopStyleColor();
+    if (L.inet_public) {   // the session's password, typed (never saved): only a player who types the same joins
+        ImGui::SetNextItemWidth(240 * L.scale);
+        ImGui::InputText(menu_text(UI_LAUNCH_INET_PASSWORD), L.inet_pass, sizeof L.inet_pass,
+                         ImGuiInputTextFlags_Password);
+    }
     bool host = ImGui::Button(menu_text(UI_LAUNCH_INTERNET_HOST), ImVec2(0, item_height()));
     ImGui::SameLine();
     bool join = ImGui::Button(menu_text(UI_LAUNCH_INTERNET_JOIN), ImVec2(0, item_height()));
-    if (host || join) {   // the pairing page; the helper starts the game itself once both players are paired
-        int r = inet_start(host ? 1 : 0);
+    ImGui::SameLine();
+    bool browse = ImGui::Button(menu_text(UI_LAUNCH_INET_BROWSE), ImVec2(0, item_height()));
+    if (host || join || browse) {   // the pairing page; the helper starts the game itself once both players are paired
+        int r = inet_start(host ? 1 : 0, host ? L.inet_public : browse, L.inet_name, host ? L.inet_pass : "");
         if (r > 0) L.page = PAGE_INTERNET;
         else L.lan_error = r == 0 ? UI_LAUNCH_INTERNET_MISSING : UI_LAUNCH_LAN_START_FAILED;
     }
@@ -670,8 +694,64 @@ static void page_internet(float w, float h) {
     const char *mine = menu_text(v->host ? UI_LAUNCH_INET_COPY_INVITE : UI_LAUNCH_INET_COPY_RESPONSE);
     const char *theirs = menu_text(v->host ? UI_LAUNCH_INET_PASTE_RESPONSE : UI_LAUNCH_INET_PASTE_INVITE);
     bool waiting = v->status <= INET_WAIT_CODE;
-    // step 1 (host: copy) and step 2 (host: paste); the guest pastes first
-    for (int step = 0; step < 2; step++) {
+    bool browsing = v->pub && !v->host;   // a player's list of public games, instead of the codes
+    if (v->pub && v->host && waiting) {   // a public host: the list's player, and the codes for a friend still
+        ImGui::Spacing();
+        if (v->asked[0] || v->status == INET_CONNECTING) {
+            char t[256];
+            snprintf(t, sizeof t, menu_text(UI_LAUNCH_INET_ASKED), v->asked[0] ? v->asked : menu_text(UI_LAUNCH_INET_A_PLAYER));
+            ImGui::TextColored(col4(LOOK_OK), "%s", t);
+        } else if (v->pub_on) ImGui::TextColored(col4(LOOK_OK), "%s", menu_text(UI_LAUNCH_INET_PUBLIC_ON));
+    }
+    if (browsing && waiting) {
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Text, col4(LOOK_DIM));
+        ImGui::TextWrapped("%s", menu_text(UI_LAUNCH_INET_BROWSE_HELP));
+        ImGui::PopStyleColor();
+        bool any_locked = false;
+        for (int i = 0; i < v->ngames; i++) any_locked |= v->games[i].locked != 0;
+        if (any_locked) {   // the password of a game that asks one, typed before its Join
+            ImGui::SetNextItemWidth(240 * L.scale);
+            ImGui::InputText(menu_text(UI_LAUNCH_INET_JOIN_PASSWORD), L.inet_join_pass, sizeof L.inet_join_pass,
+                             ImGuiInputTextFlags_Password);
+        }
+        if (!v->ngames) ImGui::TextDisabled("%s", menu_text(UI_LAUNCH_INET_SEARCHING));
+        for (int i = 0; i < v->ngames; i++) {
+            const InetGame &g = v->games[i];
+            char label[200], shown[260];
+            if (g.name[0]) snprintf(label, sizeof label, menu_text(UI_LAUNCH_INET_GAME_OF), g.name);
+            else {   // no name: the first four letters of its key tell the games apart
+                char id4[5];
+                snprintf(id4, sizeof id4, "%.4s", g.id);
+                snprintf(label, sizeof label, menu_text(UI_LAUNCH_INET_GAME_ID), id4);
+            }
+            if (g.locked) snprintf(shown, sizeof shown, menu_text(UI_LAUNCH_INET_GAME_LOCKED), label);
+            else snprintf(shown, sizeof shown, "%s", label);
+            ImGui::PushID(i);
+            ImGui::BeginDisabled(v->asking != 0);
+            if (ImGui::Button(menu_text(UI_LAUNCH_INET_PICK), ImVec2(0, item_height())))
+                inet_pick(i, g.locked ? L.inet_join_pass : "");
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(shown);
+            ImGui::PopID();
+        }
+        if (v->asking) ImGui::TextColored(col4(LOOK_DIM), "%s", menu_text(UI_LAUNCH_INET_ASKING));
+        else if (v->lobby_error[0]) {
+            const char *e = v->lobby_error;
+            UiTextId why = !strcmp(e, "wrong-password")             ? UI_LAUNCH_INET_WRONG_PASSWORD
+                         : !strcmp(e, "that-game-is-full")          ? UI_LAUNCH_INET_GAME_FULL
+                         : !strcmp(e, "no-answer-from-that-game")   ? UI_LAUNCH_INET_NO_ANSWER
+                         : !strcmp(e, "that-game-is-gone")          ? UI_LAUNCH_INET_GAME_GONE
+                                                                    : UI_LAUNCH_INET_LIST_ERROR;
+            char t[200];
+            snprintf(t, sizeof t, menu_text(why), e);
+            ImGui::TextColored(col4(LOOK_BAD), "%s", t);
+        }
+    }
+    // step 1 (host: copy) and step 2 (host: paste); the guest pastes first. Not for a player picking from the list.
+    for (int step = 0; step < 2 && !browsing; step++) {
         bool copy_step = (step == 0) == (v->host != 0);
         ImGui::Spacing();
         ImGui::TextWrapped("%s", menu_text(copy_step ? (v->host ? UI_LAUNCH_INET_STEP_COPY_INVITE : UI_LAUNCH_INET_STEP_COPY_RESPONSE)
@@ -720,6 +800,7 @@ static void page_internet(float w, float h) {
     } else if (back) {
         inet_stop();
         copied_at = 0, paste_failed = false;
+        memset(L.inet_join_pass, 0, sizeof L.inet_join_pass);
         L.page = PAGE_LAN;
     }
     ImGui::MemFree(v);
