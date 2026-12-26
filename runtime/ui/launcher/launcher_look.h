@@ -1,3 +1,5 @@
+// Shared by MKW Together and Orbitals Together (sinedgiveaways/bibliotheque-commune, launcher/). Edit it there, then
+// copy it with each project's tools/common/sync.py: a change made only in a project's copy fails its CI.
 // The start screen's own look (ui/launcher/launcher_look.cpp): its palette, its ImGui style and the colours it gives the
 // settings rows it shares with the in-game menu (ui/menu/option_rows.h). The in-game menu keeps its own (menu_look.h).
 // ImGui's thread only.

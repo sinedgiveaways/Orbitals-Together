@@ -7,6 +7,7 @@ default, or `ORBITALS_GAME=<dir>`, with `exefs/` and `romfs/` inside) and write 
 |---|---|
 | [analisis/](analisis/README.md) | Executable database (`bindb.py`) and short queries (`q.py`) |
 | [build/](build/README.md) | Building the generated C with Ninja and assembling the player's folder |
+| [common/](common/README.md) | The files shared with MKW Together (`sinedgiveaways/bibliotheque-commune`): copied here and checked |
 | [cpu/](cpu/README.md) | Lifter coverage over the NSOs |
 | [docs/](docs/README.md) | Docs checks at every commit and the README's generated progress bars |
 | [git/](git/README.md) | Pre-commit hook that keeps generated code and game files out of the repo |

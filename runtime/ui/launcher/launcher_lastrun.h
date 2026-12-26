@@ -1,3 +1,5 @@
+// Shared by MKW Together and Orbitals Together (sinedgiveaways/bibliotheque-commune, launcher/). Edit it there, then
+// copy it with each project's tools/common/sync.py: a change made only in a project's copy fails its CI.
 // How the last game run ended (ui/launcher/launcher_lastrun.cpp): tools/prepare/lastrun.py reads its log against the
 // known errors the issue bot answers with, so the start screen can say "a known problem, followed in #N" or "fixed in
 // vX" instead of the player opening another issue (14/11/2026: 40-68 issues a day, 15 % known already).

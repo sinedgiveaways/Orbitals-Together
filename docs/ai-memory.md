@@ -3131,6 +3131,19 @@ captures, dumps, logs bruts, secrets, liens de session ou identifiants personnel
 - Changement ou essai infructueux, commande ou test effectué, résultat et référence.
 - Incertitude restante et prochain test qui permettrait de trancher.
 
+### 26/12/2026 — bibliothèque commune avec MKW Together (Kiro, branche `feat/shared-library`)
+
+- Demande du mainteneur : une bibliothèque commune aux deux lanceurs, en **copie synchronisée** (pas de sous-module).
+  Dépôt privé `sinedgiveaways/bibliotheque-commune`, sous MIT (MKW Together n'accepte que du MIT) : rien du code GPL
+  d'Orbitals n'y va, sauf ce que le mainteneur a écrit lui-même.
+- Partagés : `runtime/ui/launcher/launcher_look`, `launcher_lastrun`, `launcher_players` et `tools/common/sync.py`.
+  Version de départ : celle de MKW Together ; elle apporte ici une correction (la sélection du profil ne change que si
+  sa suppression a réussi). Ce qui est propre à Orbitals : `runtime/ui/launcher/common_config.h` (`ORBITALS_`,
+  `launcher_process`, `SDL_ReadProcess`, les sauvegardes de chaque profil par `launcher_saves_section`).
+- Changer un fichier partagé : dans la bibliothèque, puis `uv run tools/common/sync.py --from ../bibliotheque-commune`
+  ici ; `tests.yml` lance `sync.py --check` (empreintes de `tools/common/common.lock.json`, sans accès au dépôt privé).
+- À noter : `tests.yml` et `build-windows.yml` ne se déclenchent que pour `orbitals-port`, pas pour `main`.
+
 ### 23/12/2026 — build expérimental LAN Internet intégré (ChatGPT → Kiro, puis mainteneur)
 
 - **Compilé** : véritable `orbitals-together.exe` Windows x64, `0.7.2-g07946c9`. Base exacte `ee7b309dcfa5edb6bf6d532f89d6bebf568f949a`, commit local non poussé `07946c9e8d116a1e7cdfbfd1cc37f1c234bce073`. 260 unités puis 44 après finition et localisation, liens réussis. RT_GAME_ID `6403bfc6dcab72c4` inchangé. EXE SHA256 `3d42b66cbbda7534dddd233e518f5189da20ff7bf6020c2f87f5c76884c08bc6`. ZIP `Orbitals-Together-LAN-Internet-0.7.2-g07946c9-Windows-x64.zip` SHA256 `6a7baed58e1ffb8443f3fc8849fb9ea38c089516b87b853b6b6161cdcb7fb19b`, fourni au mainteneur dans ses fichiers privés (pas une release). Il contient l'EXE, le dossier internet/ autonome, le patch exact et la notice. Patch SHA256 `fa2d1d218fc772d12aecccb7a495d904b0deecb4b18b2a51f231641983364819`.
