@@ -11,7 +11,7 @@ Orbitals Together est une recompilation statique d'Orbitals Deluxe Edition (Nint
 du jeu est recompilé pour PC à partir de **votre propre copie du jeu**, et le rendu passe par Vulkan. Il n'y a ni
 émulateur, ni fichier du jeu dans ce dépôt.
 
-- Version actuelle : **0.7.7**
+- Version actuelle : **1.0.0**
 - Jeu pris en charge : **Orbitals Deluxe Edition 1.0.5**
 - Système : Windows 10 ou 11, 64 bits
 
@@ -56,7 +56,7 @@ se font aussi ici.
 ## 2. Télécharger le build
 
 1. Ouvrez la page des versions : **[Releases](https://github.com/sinedgiveaways/Orbitals-Together/releases/latest)**.
-2. Téléchargez le fichier **`orbitals-together-0.7.7-windows-x64.zip`**.
+2. Téléchargez le fichier **`orbitals-together-1.0.0-windows-x64.zip`**.
 3. Décompressez-le, par exemple dans `C:\Users\<vous>\Downloads\`. Le zip crée un dossier
    **`orbitals-together`**, qui sera le dossier du jeu. Évitez `C:\Program Files` : le programme écrit ses fichiers
    dans son propre dossier.
@@ -299,7 +299,7 @@ version, dans le respect de la licence GPL-3.0.
   workflow compile `orbitals-together.exe` (compilation croisée depuis Linux avec llvm-mingw) et fournit le paquet
   complet en artefact. En local, sous Linux : `uv run tools/build/windeps.py`, puis
   `uv run tools/build/build.py --target windows --dist --runtime-only`, `uv run tools/build/dist.py --target windows`
-  et `uv run tools/build/release.py --target windows --version 0.7.7`.
+  et `uv run tools/build/release.py --target windows --version 1.0.0`.
 - **Avant de modifier**, lisez [AGENTS.md](AGENTS.md) et [CONTRIBUTING.md](CONTRIBUTING.md) : pas d'émulation (ni
   interpréteur CPU ni émulation GPU), **aucun fichier du jeu dans git**, licences compatibles GPL-3.0 uniquement,
   comportement de la console par défaut. [DEVELOPMENT.md](DEVELOPMENT.md) décrit l'organisation du code et
@@ -319,6 +319,8 @@ version, dans le respect de la licence GPL-3.0.
 Ce que chaque version a ajouté ou corrigé, de la plus récente à la plus ancienne. Les notes complètes, avec ce qui a
 été testé et les problèmes connus, sont dans [CHANGELOG.md](CHANGELOG.md) (en anglais).
 
+- **1.0.0** (28/12/2026) : les objets gardent leur vitesse **sous 30 images par seconde** (sous-pas de la physique), et
+  RecompLauncher ne prend plus un arrêt normal pour un plantage.
 - **0.7.7** (28/12/2026) : un onglet **Together** dans le menu F1, avec nos trois jeux et leurs pages GitHub.
 - **0.7.6** (26/12/2026) : les **parties publiques** de la coop par Internet (rejointes depuis une liste, sans code à
   copier), avec un mot de passe et un pseudo.

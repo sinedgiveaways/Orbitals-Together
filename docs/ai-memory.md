@@ -8655,3 +8655,6 @@ quand F1 est ouvert. Ajouter `controller-photos.txt` aux entrées de licences de
     `REQUIRE_FULL_SUBGROUPS` ; workers Wwise si un joueur signale du son haché.
 - Sans objet chez nous : #106/#107 (index des pools), #111/#112 (Windows sans shadow), #117/#118 (pas d'anneau
   head/tail), #85 (adresses hautes), #86 (pas de contrôle des title ID).
+- **1.0.0** (28/12/2026, le mainteneur : « on va passer de la version 0.7.7 à la version 1.0.0 ») : CHANGELOG
+  `## [1.0.0] - 2026-12-28` (sous-pas de la physique, `exit_codes`), README (version, zip, historique), tag `v1.0.0`,
+  `publish.yml`, notes par `tools/build/notes.py`.

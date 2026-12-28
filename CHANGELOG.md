@@ -5,6 +5,25 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [1.0.0] - 2026-12-28
+
+Orbitals Together 1.0. Objects keep their speed when the game runs **below 30 frames a second**, and RecompLauncher no
+longer takes a normal quit for a crash.
+
+### Changes
+
+- **Physics below 30 FPS**: the game takes one physics step per frame, capped at 33 ms, so in the heaviest scenes
+  objects moved slower than they should. Unreal's sub-steps now split a long frame into steps of at most 36.5 ms, up
+  to 3. At 30 frames a second and above a frame still takes one step, as on the console. `ORBITALS_PHYSICS_SUBSTEPS=0`
+  leaves the game's own.
+- **RecompLauncher**: quitting the game normally is no longer shown as a crash.
+
+### Tested
+
+- Windows (owner, 28/12/2026, a test build of these changes, with a pacing change since taken out): chapter 6 played, the sub-steps applied (the log's
+  `physics:` lines), the frame rate as before. Their effect on the speed below 30 FPS was not measured.
+- Checked by tests: the whole test suite, and the RecompLauncher file against its schema.
+
 ## [0.7.7] - 2026-12-28
 
 A **Together** tab in the F1 menu: our three games, MKW Together, Orbitals Together and Mario Tennis Fever Together,
