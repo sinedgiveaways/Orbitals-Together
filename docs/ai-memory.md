@@ -1557,6 +1557,17 @@ diff -ru a/runtime/gfx/vk/mem/vk_usnap.c b/runtime/gfx/vk/mem/vk_usnap.c
 - **Vérifications** : `uv run tools/docs/check.py` passe de nouveau (14/12). Le hook de commit
   (`tools/git/pre-commit`) n'a donc plus de raison d'être contourné.
 
+### 28/12/2026 — rapport 238842 : lignes sur tout l'écran sauf en pause et dans les menus (RTX 5070)
+
+- Statut : **ouvert, cause inconnue.** Rapport RecompLauncher (v0.7.6, Ryzen 9 9900X, RTX 5070, pilote 621.47,
+  Windows 11 26H2), joueur hispanophone : « des lignes sur tout l'écran (ça ressemblait plus à un bug du jeu), sauf en
+  pause et dans les menus ». Log `orbitals-together-report-238842-orbitals-together.7z` sur `orbitals-analysis`
+  (`analysis-data`) : ni erreur, ni perte du périphérique, ni avertissement ; HDR10 en `auto` (pic 980, blanc 240),
+  FSR 1 de 1280x720 vers 3840x2160 (netteté 80), écran 144 Hz, environ 29 fps.
+- Pistes non testées : HDR ou RCAS sur une image 720p agrandie trois fois. Demandé au joueur (par le mainteneur) :
+  F1 > Écran, HDR `off`, puis Upscaler `bilinear`, et une capture.
+- Le mainteneur : garder le log ; **sans réponse d'ici le 30-31/12/2026, le supprimer.**
+
 ### 22/12/2026 — patch complet du build LAN validé
 
 Reconstruction des modifications exactes du build `0.6.20-lan-platform-test` : patch applet original conservé et suppression de l'unique override de service en ligne. Base `5a4e9f702216113e92b3043424718b41a6d54954`. Copier le diff dans un fichier `.patch`, puis vérifier `git apply --check` avant application sur cette base (vérifié hors jeu le 22/12). Si la branche a avancé, comparer les trois fichiers avant intégration. Le libellé de version de test était un override de build, sans changement du code de version ni de l'ABI.
