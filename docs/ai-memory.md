@@ -8619,3 +8619,6 @@ quand F1 est ouvert. Ajouter `controller-photos.txt` aux entrées de licences de
 - Limite connue : comme le dossier des logs, l'ouverture part sur un thread (pas de blocage du rendu) ; « ne s'est pas ouvert » couvre un lien refusé ou un thread non créé, pas un refus du shell après coup.
 - **README.md / README.fr.md** : section `## Together games` juste avant la licence, ajoutée au sommaire, même texte que Tennis.
 - Non testé en jeu ni compilé en build complet ici ; à vérifier : F1 > Together, A sur chaque lien ouvre la bonne page.
+- `tools/build/check_names.py` faisait échouer le build Windows : l'exe contient « MKW Together » et l'adresse
+  `mkw-remote-together`. Choix du mainteneur (option 1, 28/12/2026) : ces deux textes exacts (`SISTER`) sont sautés,
+  en UTF-8 et UTF-16 ; toute autre trace des anciens noms bloque toujours (`tests/test_check_names.py`).
