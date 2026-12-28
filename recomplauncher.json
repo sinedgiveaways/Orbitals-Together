@@ -109,6 +109,7 @@
   "actions": [
     { "id": "logs", "label": "Open Logs Folder", "open": "logs" }
   ],
+  "exit_codes": { "0": "ok" },
   "system": {
     "windows": { "version": "10", "graphics": { "vulkan": "1.3" } }
   }
