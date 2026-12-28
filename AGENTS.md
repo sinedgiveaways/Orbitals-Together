@@ -37,8 +37,8 @@ folder has a README that names each file: read it before opening the code. The o
   One exception, decided by the owner on 27/11/2026: the start screen's two pictures in
   `runtime/ui/launcher/images/` (`background.png`, `drapeau.jpg`), royalty-free according to the owner, are built into
   the executable. Keep them; do not add other pictures of the game.
-  Game files the analysis needs (the `exefs`, dumps, shaders) may go on the **private** `orbitals-analysis` release
-  only, removed when no longer used (owner, 22/12/2026; list in [docs/workflow.md](docs/workflow.md#exchanging-data)).
+  Game files the analysis needs (the `exefs`, dumps, shaders) may go on the **private** `Together-analysis` release
+  `orbitals-data` only (before 28/12/2026: `orbitals-analysis`), removed when no longer used (owner, 22/12/2026; list in [docs/workflow.md](docs/workflow.md#exchanging-data)).
   Never the RomFS or keys, never a public repository.
 - **Licenses.** The project is GPL-3.0-or-later. Copy code only from GPL-3.0-compatible projects (MIT, BSD,
   Apache-2.0, LGPL, GPL-2.0-or-later, GPL-3.0, among them eden-nx2, Eglantine and Lichii), keeping their headers and

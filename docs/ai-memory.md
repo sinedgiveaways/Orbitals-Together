@@ -19,8 +19,10 @@ sur la branche voulue et lui donner cette consigne :
   la réception des entrées tactiles ou manette et leur attribution au joueur sur l’hôte.
 - **Build et régressions** — [développement](../DEVELOPMENT.md). Comparer le dernier succès et le premier
   échec avec le même scénario. Associer chaque résultat à un commit ou tag et à la plateforme testée.
-- **Diagnostics et captures du mainteneur** — release `analysis-data` du dépôt **privé**
-  `sinedgiveaways/orbitals-analysis` (depuis le 14/12/2026). Avant : `sinedgiveaways/tool`, fork public de Lichii,
+- **Diagnostics et captures du mainteneur** — release `orbitals-data` du dépôt **privé**
+  `sinedgiveaways/Together-analysis`, le dépôt d'analyse unique de nos trois jeux depuis le 28/12/2026 (décision du
+  mainteneur ; `mkw-data` et `tennis-data` pour les deux autres). Du 14/12 au 28/12/2026 : release `analysis-data` de
+  `sinedgiveaways/orbitals-analysis`, qui garde ses anciens fichiers et, pour l'instant, les builds de test. Avant : `sinedgiveaways/tool`, fork public de Lichii,
   supprimé le 14/12 : le port l'a dépassé, Lichii n'est plus une référence. Commandes dans
   [workflow](workflow.md#exchanging-data). L'IA doit avoir ce dépôt dans les dépôts autorisés de sa connexion GitHub.
   **Règle changée le 22/12/2026 (mainteneur)** : le dépôt étant privé, la release peut recevoir les fichiers du jeu
