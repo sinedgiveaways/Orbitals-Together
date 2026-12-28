@@ -403,9 +403,10 @@ int plat_os_version(char *out, size_t cap);
 // The file the process's stderr (the log) goes to, as a UTF-8 path; 0 when stderr is not a file (a console, a pipe).
 int plat_stderr_path(char *out, size_t cap);
 
-// ---- desktop: the in-game menu's "Copy system info" and "Open log folder"
+// ---- desktop: the in-game menu's "Copy system info", "Open log folder" and the Together tab's links
 int plat_clipboard_set(const char *utf8);                 // replaces the clipboard's text; 1 on success
 int plat_open_folder(const char *path);                   // shows the folder in the file manager; 1 on success
+int plat_open_url(const char *url);                       // an http(s) link in the default browser; 1 once handed to it
 // A desktop shortcut named name that starts exe with dir as its working directory, each system in its own way: a .lnk
 // made by the shell's IShellLink on Windows; a .desktop entry on the XDG desktop folder on Linux, executable and marked
 // trusted so KDE and GNOME start it without asking, with a copy in ~/.local/share/applications for the menu. Writes the

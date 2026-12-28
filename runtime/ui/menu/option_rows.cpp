@@ -285,9 +285,11 @@ bool opt_digits(const char *id, UiTextId label, UiTextId desc, char *buf, size_t
     return step == 2 && buf[0];
 }
 
-void opt_group(UiTextId title) {
+void opt_group(UiTextId title) { opt_group_text(menu_text(title)); }
+
+void opt_group_text(const char *title) {
     ImGui::Dummy(ImVec2(0, 6 * g_scale));
-    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(g_look->group), "%s", menu_text(title));
+    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(g_look->group), "%s", title);
 }
 
 void opt_text(UiTextId text, bool warn) {

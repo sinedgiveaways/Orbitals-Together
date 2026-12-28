@@ -46,6 +46,7 @@ void opt_disable_next(UiTextId note);
 
 // Page text that is not a row: a group heading in the accent colour, a wrapped paragraph (warn: the warning colour).
 void opt_group(UiTextId title);
+void opt_group_text(const char *title);   // a heading that is not a text of the catalogs (a game's name)
 void opt_text(UiTextId text, bool warn = false);
 
 // The return value of every row: true when it changed the setting this frame.
