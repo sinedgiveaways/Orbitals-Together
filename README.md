@@ -118,6 +118,7 @@ sound, controls, language).
 - **Automatic updates**: the launcher offers the new version and installs it.
 - **Patch notes in the launcher**: when an update is offered, what it changes shows beside the menu.
 - **Skip the startup logos** (F1 > Menu).
+- **Together** (F1 > Together): our three games, each with the link to its GitHub page.
 - **Saves** (start screen > **Profiles**): a section per profile, **Open the save folder** to copy them to another
   PC, and **Restore** one of the three previous saves.
 - **Easy setup in [RecompLauncher](https://recomplauncher.com)**.
