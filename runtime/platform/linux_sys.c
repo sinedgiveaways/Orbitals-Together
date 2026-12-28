@@ -304,11 +304,9 @@ static void reap_main(void *arg) {
     waitpid((pid_t)(intptr_t)arg, NULL, 0);
 }
 
-// xdg-open picks the desktop's file manager; it runs detached, so a slow answer does not hold up the caller, and a
-// thread of its own reaps it so it does not stay a zombie.
-int plat_open_folder(const char *path) {
-    struct stat st;
-    if (stat(path, &st) || !S_ISDIR(st.st_mode)) return 0;
+// xdg-open picks the desktop's file manager or browser; it runs detached, so a slow answer does not hold up the caller,
+// and a thread of its own reaps it so it does not stay a zombie.
+static int xdg_open(const char *path) {
     posix_spawnattr_t a;
     posix_spawnattr_init(&a);
     posix_spawnattr_setflags(&a, POSIX_SPAWN_SETSID);
@@ -319,6 +317,18 @@ int plat_open_folder(const char *path) {
     if (e) return 0;
     plat_thread_spawn(reap_main, (void *)(intptr_t)pid, "reap", 64 << 10);
     return 1;
+}
+
+int plat_open_folder(const char *path) {
+    struct stat st;
+    if (stat(path, &st) || !S_ISDIR(st.st_mode)) return 0;
+    return xdg_open(path);
+}
+
+// Only http(s) links, as on Windows.
+int plat_open_url(const char *url) {
+    if (strncmp(url, "https://", 8) && strncmp(url, "http://", 7)) return 0;
+    return xdg_open(url);
 }
 
 // ---- dynamic libraries

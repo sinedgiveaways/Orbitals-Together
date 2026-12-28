@@ -13,6 +13,10 @@ not text: they are listed apart and do not count. The same holds for the DWARF d
 names "/<n>", an offset into its COFF string table): their bytes are addresses and offsets, and a build that moved code
 put "MKw" in one (17/11/2026, /58+0x349951). The longer names count everywhere.
 
+The sister game MKW Together, named on purpose, is not a leftover: its exact title and its GitHub address (SISTER, the
+F1 menu's Together tab with our three games; the owner, 28/12/2026) are skipped wherever they appear, in UTF-8 and
+UTF-16. Any other spelling of the old names still counts.
+
 Paths listed in the allow file (default tools/build/check_names.allow, globs relative to the scanned root) may keep the
 names: the licence texts, the third-party notices, the removal report and the one-shot migration data.
 
@@ -33,6 +37,22 @@ SKIP_DIRS = {".git", "__pycache__", ".venv", "node_modules"}
 # What a file name may not contain.
 NAMES = ("mario kart", "mariokart", "mkworld", "mkw-recomp", "mkw_recomp", "adriadam10")
 TEXT_RE = re.compile("|".join(re.escape(n) for n in NAMES) + "|mkw", re.I)
+# The sister game, named on purpose (runtime/ui/menu/settings_tabs.cpp tab_together, the README's Together games):
+# exactly these spellings, case included
+SISTER = ("MKW Together", "github.com/sinedgiveaways/mkw-remote-together")
+
+
+def sister_spans(data: bytes) -> list[tuple[int, int]]:
+    """[start, end) of every SISTER spelling in data, in UTF-8 and UTF-16LE."""
+    out = []
+    for text in SISTER:
+        for enc in ("utf-8", "utf-16le"):
+            needle = text.encode(enc)
+            at = data.find(needle)
+            while at >= 0:
+                out.append((at, at + len(needle)))
+                at = data.find(needle, at + 1)
+    return out
 
 
 def variants(binary: bool) -> list[re.Pattern]:
@@ -128,10 +148,13 @@ def scan(path: Path) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     binary = b"\x00" in data[:8192] and not data[:2] in (b"\xff\xfe", b"\xfe\xff")
     sections = pe_sections(data) if binary else []
     images = png_image_data(data) if binary else []
+    sister = sister_spans(data)
     hits, in_images = [], []
     for rx in variants(binary):
         bare = rx.pattern in (rb"(?<![A-Za-z])mkw(?![A-Za-z])", rb"(?<![A-Za-z]\x00)m\x00k\x00w\x00(?![A-Za-z]\x00)")
         for m in rx.finditer(data):
+            if any(lo <= m.start() < hi for lo, hi in sister):
+                continue   # the sister game's own title or address
             a = max(0, m.start() - 20)
             snip = data[a : m.end() + 20]
             wide = b"\x00" in m.group(0)

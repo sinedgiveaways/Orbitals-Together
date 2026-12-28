@@ -1279,6 +1279,27 @@ msgctxt "UI_MENU_LEVEL_LOADING"
 msgid "Loading..."
 msgstr ""
 
+#. The tab's name, the same in every language.
+msgctxt "UI_MENU_TAB_TOGETHER"
+msgid "Together"
+msgstr "Together"
+
+msgctxt "UI_MENU_TOGETHER_INTRO"
+msgid "Our three games, to play with your friends."
+msgstr "我们的三款游戏，和朋友一起玩。"
+
+msgctxt "UI_MENU_TOGETHER_LINK_DESC"
+msgid "Opens the game's GitHub page in your browser."
+msgstr "在浏览器中打开该游戏的 GitHub 页面。"
+
+msgctxt "UI_MENU_TOGETHER_OPENED"
+msgid "Opened"
+msgstr "已打开"
+
+msgctxt "UI_MENU_TOGETHER_FAILED"
+msgid "The browser did not open"
+msgstr "浏览器未能打开"
+
 msgctxt "UI_NOTICE_LEVEL_CONTINUE"
 msgid ""
 "Chapter written into the save: choose Continue in the game's menu. Its tools and abilities are "

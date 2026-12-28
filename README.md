@@ -33,6 +33,7 @@ make it better ([see part 10](#10-fork-and-improve-the-project)). Development, t
 9. [If something goes wrong](#9-if-something-goes-wrong)
 10. [Fork and improve the project](#10-fork-and-improve-the-project)
 11. [Patch notes](#11-patch-notes)
+- [Together games](#together-games)
 
 ---
 
@@ -363,6 +364,21 @@ What each version added or fixed, newest first. The full notes, with what was te
   keyboard or touch controls.
 - **0.3.0** (27/11/2026): first public build. Orbitals Deluxe Edition 1.0.5 runs from boot to its levels in split screen
   at 30 fps, with two local controllers or a friend over Steam Remote Play Together. All 20 menu languages.
+
+---
+
+## Together games
+
+Our three games, to play with your friends:
+
+**MKW Together**\
+https://github.com/sinedgiveaways/mkw-remote-together
+
+**Orbitals Together**\
+https://github.com/sinedgiveaways/Orbitals-Together
+
+**Mario Tennis Fever Together**\
+https://github.com/sinedgiveaways/Mario-Tennis-Fever-Together
 
 ---
 

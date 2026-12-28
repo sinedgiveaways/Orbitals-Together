@@ -8611,3 +8611,16 @@ quand F1 est ouvert. Ajouter `controller-photos.txt` aux entrées de licences de
 - **H.264 sur AMD/Intel : toujours pas vérifié.** Les diagnostics de l'ami de Sined (Ryzen 9 5950X + RX 7900 XT, 23/12 : `hf5824h.zip` écran partagé, `vjmz3r5.zip` invité de la coop par Internet) ne pouvaient pas répondre : l'encodeur H.264 ne s'ouvre que chez le PC qui **partage dans le navigateur**, quand un navigateur qui décode le H.264 se connecte (`runtime/stream/stream_win.c`, ligne `stream: H.264 ... hardware encoder "..."`, ou VP8 si `h264_open` échoue). Pour répondre : l'ami (AMD) partage dans le navigateur, Sined rejoint avec Chrome ou Firefox quelques minutes, puis diagnostic de l'ami. Intel : personne pour tester.
 - **Ménage** : branches distantes déjà fusionnées supprimées (MKW 51, Orbitals 10) ; restent les branches non fusionnées.
 - **Badge RecompLauncher** des README : pointe vers la page du jeu (`recomplauncher.com/game/orbitals-together`). MKW : README anglais en `README.md`, français en `README.fr.md` (#56).
+
+## 28/12/2026 — Onglet « Together » et section README « Together games » (Kiro, décision du mainteneur, branche `feat/together-tab`)
+
+- Décision du mainteneur du 28/12/2026, appliquée dans Orbitals comme dans Mario Tennis Fever Together (`tab_together`, commits `b3e0085` / `f99ce3c`), après la première release publique de Tennis (v1.0.0).
+- **F1 > Together**, dernier onglet (`TAB_TOGETHER` après `TAB_LEVEL` dans `runtime/ui/menu/settings_tabs.h` : les numéros existants ne bougent pas, le hook `ORBITALS_MENU_TEST` le photographie en dernier). Menu en jeu seulement, comme Niveau : l'écran de démarrage s'arrête avant `TAB_LEVEL`. Une phrase d'intro, puis pour chaque jeu (MKW Together, Orbitals Together, Mario Tennis Fever Together) son titre en titre de groupe (`opt_group_text`, nouveau) et une ligne avec son lien GitHub ; A ou un clic l'ouvre (`plat_open_url`, nouveau : ShellExecuteW « open » sur un thread comme `plat_open_folder` sous Windows, `xdg-open` sous Linux, liens http(s) seulement) et la ligne affiche « Ouvert » ou « Le navigateur ne s'est pas ouvert » 3 s. Le nom de l'onglet est « Together » dans toutes les langues ; textes `UI_MENU_TAB_TOGETHER`, `UI_MENU_TOGETHER_*` traduits dans les 20 `.po`.
+- Limite connue : comme le dossier des logs, l'ouverture part sur un thread (pas de blocage du rendu) ; « ne s'est pas ouvert » couvre un lien refusé ou un thread non créé, pas un refus du shell après coup.
+- **README.md / README.fr.md** : section `## Together games` juste avant la licence, ajoutée au sommaire, même texte que Tennis.
+- Non testé en jeu ni compilé en build complet ici ; à vérifier : F1 > Together, A sur chaque lien ouvre la bonne page.
+- `tools/build/check_names.py` faisait échouer le build Windows : l'exe contient « MKW Together » et l'adresse
+  `mkw-remote-together`. Choix du mainteneur (option 1, 28/12/2026) : ces deux textes exacts (`SISTER`) sont sautés,
+  en UTF-8 et UTF-16 ; toute autre trace des anciens noms bloque toujours (`tests/test_check_names.py`).
+- **Vérifié** par le mainteneur (`test-95a4636`, 28/12/2026 : « c'est bon aucun problème ») : onglet Together et
+  liens.

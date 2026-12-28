@@ -667,14 +667,41 @@ static void tab_advanced(float scale) {
     }
 }
 
+// Together: the maintainer's three games, each title and under it the link to its GitHub page (the maintainer, 28/12/2026,
+// as tab_together in Mario Tennis Fever Together). A link is a row: A or a click opens it in the browser, and the row
+// says for 3 s whether it did.
+static void tab_together(float scale) {
+    static const struct { const char *title, *url; } kGames[] = {
+        {"MKW Together", "https://github.com/sinedgiveaways/mkw-remote-together"},
+        {"Orbitals Together", "https://github.com/sinedgiveaways/Orbitals-Together"},
+        {"Mario Tennis Fever Together", "https://github.com/sinedgiveaways/Mario-Tennis-Fever-Together"},
+    };
+    static ActionNote notes[3];
+    opt_begin("##together", scale);
+    opt_text(UI_MENU_TOGETHER_INTRO);
+    for (int i = 0; i < 3; i++) {
+        opt_group_text(kGames[i].title);
+        char id[24];
+        snprintf(id, sizeof id, "##together%d", i);
+        const char *value = !notes[i].result || plat_now_ns() > notes[i].until ? ""
+                          : menu_text(notes[i].result > 0 ? UI_MENU_TOGETHER_OPENED : UI_MENU_TOGETHER_FAILED);
+        if (opt_button_text(id, kGames[i].url, UI_MENU_TOGETHER_LINK_DESC, value)) {
+            bool ok = plat_open_url(kGames[i].url);
+            action_done(notes[i], ok);
+            rt_log("menu: Together: %s %s", kGames[i].url, ok ? "opened" : "did not open");
+        }
+    }
+    opt_end();
+}
+
 static const UiTextId kTabNames[TAB_COUNT] = {UI_MENU_TAB_SCREEN, UI_MENU_TAB_GRAPHICS, UI_MENU_TAB_GAME,
                                               UI_MENU_TAB_SOUND, UI_MENU_TAB_CONTROLS, UI_MENU_TAB_MENU,
-                                              UI_MENU_TAB_ADVANCED, UI_MENU_TAB_LEVEL};
+                                              UI_MENU_TAB_ADVANCED, UI_MENU_TAB_LEVEL, UI_MENU_TAB_TOGETHER};
 static int g_tab;               // the tab shown
 static int g_tab_request = -1;  // select this tab at the next layout; -1 none
 static int g_focus_page = -1;   // this tab's first row takes the cursor once it is shown; -1 none
 
-static bool g_game;             // drawn by the in-game menu: the Level tab exists only there (no game on the start screen)
+static bool g_game;             // drawn by the in-game menu: the Level and Together tabs exist only there, not on the start screen
 
 void settings_select(int tab) { g_tab_request = tab; }
 void settings_in_game(bool on) { g_game = on; }
@@ -719,6 +746,7 @@ void settings_tabs(float scale, float bottom) {
             case TAB_MENU: tab_menu(scale); break;
             case TAB_ADVANCED: tab_advanced(scale); break;
             case TAB_LEVEL: tab_level(scale); break;
+            case TAB_TOGETHER: tab_together(scale); break;
             }
             ImGui::EndTabItem();
         }

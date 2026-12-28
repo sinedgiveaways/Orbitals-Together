@@ -593,6 +593,18 @@ int plat_open_folder(const char *path) {
     return 1;
 }
 
+// The Together tab's links (ui/menu/settings_tabs.cpp): ShellExecuteW "open" starts the default browser, on a thread of
+// its own as for a folder. Only http(s) links: "open" on any other string could start a program.
+int plat_open_url(const char *url) {
+    if (strncmp(url, "https://", 8) && strncmp(url, "http://", 7)) return 0;
+    wchar_t *w = malloc(WPATH * sizeof *w);
+    if (!w || !widen(url, w, WPATH)) return free(w), 0;
+    HANDLE t = CreateThread(NULL, 0, open_folder_main, w, 0, NULL);
+    if (!t) return free(w), 0;
+    CloseHandle(t);
+    return 1;
+}
+
 // ---- dynamic libraries
 
 void *plat_lib_open(const char *name) {
