@@ -1,8 +1,9 @@
 # A test build: the Windows package of a branch, as publish.yml builds a release, published as the release
-# test-<commit> of the private repository sinedgiveaways/orbitals-analysis. The start screen's Test builds option offers
+# orbitals-test-<commit> of the private repository sinedgiveaways/Together-analysis, the analysis repository of our three
+# games since 28/12/2026 (before: test-<commit> of sinedgiveaways/orbitals-analysis). The start screen's Test builds option offers
 # it as an update with the maintainer's key (tools/prepare/update.py, test channel): each test no longer means fetching
-# a CI artifact by hand, which needs a GitHub login (22/12/2026). Only the 5 newest test builds are kept.
-# Needs the repository secret TEST_BUILDS_TOKEN: a fine-grained token with Contents read and write on orbitals-analysis
+# a CI artifact by hand, which needs a GitHub login (22/12/2026). Only the 5 newest of Orbitals Together are kept.
+# Needs the repository secret TEST_BUILDS_TOKEN: a fine-grained token with Contents read and write on Together-analysis
 # only (docs/workflow.md, Builds). Run it from the Actions tab (Run workflow, the branch) or with
 #   gh api -X POST repos/sinedgiveaways/Orbitals-Together/actions/workflows/publish-test.yml/dispatches -f ref=<branch>
 name: Publish test build
@@ -16,7 +17,8 @@ permissions:
 env:
   ICON_URL: https://cdn2.steamgriddb.com/thumb/1973ddb8a87e4da50befa772a5a1474d.png
   ICON_SHA256: daefe63212606dc82a4ad0412883d1a2c95e549de8cb9bd8009719908001e13a
-  TEST_REPO: sinedgiveaways/orbitals-analysis
+  TEST_REPO: sinedgiveaways/Together-analysis
+  TEST_PREFIX: orbitals-test-   # tools/prepare/update.py TEST_PREFIX: this game's test builds in the shared repository
   KEEP: 5
 
 jobs:
@@ -64,7 +66,7 @@ jobs:
           uv run tools/build/release.py --target windows --version "$v"
           sha256sum build/release/*.zip
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "tag=test-$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$TEST_PREFIX$sha" >> "$GITHUB_OUTPUT"
       - name: Publish to the test builds' repository
         shell: bash
         env:
@@ -76,9 +78,10 @@ jobs:
           notes="Test build $VERSION, branch $BRANCH, commit $GITHUB_SHA, run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           # A release's created_at is the date of its tag's commit: a tag on the repository's old head gave every test
           # build the same one (22/12/2026), and the launchers of test-9e98d65 compare that date. So each test build
-          # gets its own commit there first: test-builds/latest.txt, which names it.
+          # gets its own commit there first: test-builds/orbitals-latest.txt, which names it (a file of its own per game
+          # in the shared repository).
           if ! gh release view "$TAG" -R "$TEST_REPO" >/dev/null 2>&1; then
-            path=test-builds/latest.txt
+            path=test-builds/orbitals-latest.txt
             args=(-f message="test build $TAG" -f content="$(printf '%s\n' "$notes" | base64 -w0)")
             # the file's blob, when it is there: a 40-digit hex, nothing else (a 404 prints its JSON on stdout)
             old=$(gh api "repos/$TEST_REPO/contents/$path" --jq .sha 2>/dev/null || true)
@@ -94,7 +97,7 @@ jobs:
           GH_TOKEN: ${{ secrets.TEST_BUILDS_TOKEN }}
         run: |
           gh release list -R "$TEST_REPO" --limit 100 --json tagName,publishedAt \
-            --jq '[.[] | select(.tagName | startswith("test-"))] | sort_by(.publishedAt) | reverse | .[env.KEEP | tonumber:] | .[].tagName' |
+            --jq '[.[] | select(.tagName | startswith(env.TEST_PREFIX))] | sort_by(.publishedAt) | reverse | .[env.KEEP | tonumber:] | .[].tagName' |
           while read -r old; do
             echo "removing $old"
             gh release delete "$old" -R "$TEST_REPO" --cleanup-tag -y
