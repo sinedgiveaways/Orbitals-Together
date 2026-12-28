@@ -121,6 +121,7 @@ son, commandes, langue).
 - **Notes de version dans le launcher** : quand une mise à jour est proposée, ce qu'elle change s'affiche à côté du
   menu.
 - **Passer les logos de démarrage** (F1 > Menu).
+- **Together** (F1 > Together) : nos trois jeux, chacun avec le lien vers sa page GitHub.
 - **Sauvegardes** (écran de démarrage > **Profils**) : une section par profil, **Ouvrir le dossier des sauvegardes**
   pour les copier sur un autre PC, et **Restaurer** une des trois sauvegardes précédentes.
 - **Installation simple dans [RecompLauncher](https://recomplauncher.com)**.
