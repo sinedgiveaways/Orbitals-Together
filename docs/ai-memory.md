@@ -8624,3 +8624,6 @@ quand F1 est ouvert. Ajouter `controller-photos.txt` aux entrées de licences de
   en UTF-8 et UTF-16 ; toute autre trace des anciens noms bloque toujours (`tests/test_check_names.py`).
 - **Vérifié** par le mainteneur (`test-95a4636`, 28/12/2026 : « c'est bon aucun problème ») : onglet Together et
   liens.
+- **0.7.7** (28/12/2026, demandée par le mainteneur : « publier un nouveau build avec les changements du menu F1 ») :
+  CHANGELOG `## [0.7.7] - 2026-12-28`, README (version, zip, historique), tag `v0.7.7`, `publish.yml`, notes par
+  `tools/build/notes.py`.
