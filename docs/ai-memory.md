@@ -8627,3 +8627,31 @@ quand F1 est ouvert. Ajouter `controller-photos.txt` aux entrées de licences de
 - **0.7.7** (28/12/2026, demandée par le mainteneur : « publier un nouveau build avec les changements du menu F1 ») :
   CHANGELOG `## [0.7.7] - 2026-12-28`, README (version, zip, historique), tag `v0.7.7`, `publish.yml`, notes par
   `tools/build/notes.py`.
+
+## 28/12/2026 — Idées de Liftoff 0.2.2-beta.3 à .7 et de Revolvers (Kiro, branche `feat/pace-physics-manifest`)
+
+- Lecture (sous-agents, rien copié) : Liftoff (AGPL, idées seulement) et Revolvers. **Revolvers : `LICENSE-ADDITIONS`
+  réserve tous les droits sur ce qui suit l'import de base (bbee8a74) et refuse son usage par une IA** : idées
+  seulement, comme NX2navi ; on s'est arrêté aux messages et aux petits diffs de 5f0d098d.
+- Faits ici (« ok go » du mainteneur) :
+  - **Délai d'affichage après un à-coup : essayé puis retiré.** `pace()` avançait le créneau d'au plus période/32
+    quand 8 images de suite avaient attendu plus de 3 ms (idée de Liftoff edb42a3f6). Essai du mainteneur
+    (`test-d77b595`, chapitre 6, RTX 4080, génération d'images 2x, `TRACE=present`, diagnostic
+    `orbitals-diagnostic-20261228-203817.zip`) : pas d'attente qui reste. L'attente du créneau repasse sous 3 ms toutes
+    les ~17 images. La coupe faisait alterner 8 intervalles de 33,36 ms et 9 de 32,25 ms (rythme inégal) et montait la
+    cadence à **30,5 FPS au lieu de 30** : le jeu, freiné normalement par l'acquisition des images, suivait les créneaux
+    avancés, et l'horloge du jeu compte les présentations. Les ~20 ms de `waited` du fil de présentation viennent de la
+    génération d'images (l'image du jeu montrée après l'image générée), pas d'un retard. Retiré du code ; à ne pas
+    reprendre sans une mesure d'attente qui reste vraiment après un à-coup.
+  - **Physique sous 30 FPS** : `romfs.c engine_ini_init` (ex-`render_scale_init`) ajoute à `Saved/Config/Switch2/
+    Engine.ini` `[/Script/Engine.PhysicsSettings] bSubstepping=True, MaxSubstepDeltaTime=0.0365, MaxSubsteps=3`
+    (`ORBITALS_PHYSICS_SUBSTEPS`, 1 par défaut ; à 30 FPS et plus, un seul pas comme sur la console). Idée de Liftoff
+    49d02e2de. Non vérifié : que le jeu lise cette section.
+  - **RecompLauncher** : `exit_codes` `{"0": "ok"}` dans `recomplauncher.json` (pas `looks` ni `mods` : aucun cas du
+    guide ne s'applique, pas de dossier de mods par défaut).
+- Pistes gardées : #244 (RX 580) — le traducteur suppose des warps de 32 et Polaris ne fait que 64 (`vk_caps.c` 96-99,
+    `common.py` 28-39, `thread.py` 51-52/172/210) : attendre le log du joueur ; occlusion avec une image de retard
+    (Liftoff : rien gagné sous Windows) ; barrières de mémoire partagée (store après load, atomics, 32 forcé) et
+    `REQUIRE_FULL_SUBGROUPS` ; workers Wwise si un joueur signale du son haché.
+- Sans objet chez nous : #106/#107 (index des pools), #111/#112 (Windows sans shadow), #117/#118 (pas d'anneau
+  head/tail), #85 (adresses hautes), #86 (pas de contrôle des title ID).

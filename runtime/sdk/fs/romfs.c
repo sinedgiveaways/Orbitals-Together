@@ -432,41 +432,60 @@ static void lan_overlay(const char *name) {
 // (main+0x410e5a0) never ran (patch set tried, build 2f995e1). The secondary CVar is the one another port of this game
 // reports working (Liftoff GRAPHICS_SETTINGS.md, aeb9c5e: ~640x720 per view at 720p, HUD at 1920x1080), found by
 // ChatGPT; the idea only, no code from it. 67 is written 66.6667 (two thirds).
-static void render_scale_init(void) {
+static const char *render_scale_pct(void) {
     const char *v = cfg_value("ORBITALS_RENDER_SCALE");
-    const char *pct = !strcmp(v, "50") ? "50" : !strcmp(v, "67") ? "66.6667" : !strcmp(v, "75") ? "75"
-                    : !strcmp(v, "100") ? "100" : NULL;
-    if (!pct) return;   // stock, or a value the menu does not offer
-    const char *name = OV_LAN_ENGINE;   // Orbitals/Saved/Config/Switch2/Engine.ini, the player's config layer
+    return !strcmp(v, "50") ? "50" : !strcmp(v, "67") ? "66.6667" : !strcmp(v, "75") ? "75"
+         : !strcmp(v, "100") ? "100" : NULL;   // NULL: stock, or a value the menu does not offer
+}
+
+// ORBITALS_PHYSICS_SUBSTEPS (default 1; 0 leaves the game's own): the game takes one physics step per frame, capped at
+// 33.3 ms, so below 30 FPS objects move slower (two thirds of their speed at 20 FPS), and two PCs at different frame
+// rates in LAN co-op disagree. Unreal's sub-steps split a long frame into steps of at most 36.5 ms, up to 3: at 30 FPS
+// and above a frame still takes one step, as on the console. The idea and the values come from Liftoff
+// (Dimi-Sama/OrbitalsPCRecomp 49d02e2de, its SWR_PHYSICS_SUBSTEPS; AGPL: no code taken); not measured here yet.
+static const char PHYSICS_SUBSTEPS[] =
+    "[/Script/Engine.PhysicsSettings]\nbSubstepping=True\nMaxSubstepDeltaTime=0.0365\nMaxSubsteps=3\n";
+
+// The sections this runtime adds to Saved/Config/Switch2/Engine.ini, the player's config layer, at its end: Unreal
+// merges a repeated section and the last value wins, so the file's own lines (the LAN session's among them) stay.
+static void engine_ini_init(void) {
+    const char *pct = render_scale_pct();
+    int substeps = rt_knob("PHYSICS_SUBSTEPS", "1") != 0;
+    rt_log("physics: sub-steps below 30 FPS %s (ORBITALS_PHYSICS_SUBSTEPS)", substeps ? "on" : "off");
+    if (!pct && !substeps) return;
+    const char *name = OV_LAN_ENGINE;   // Orbitals/Saved/Config/Switch2/Engine.ini
     uint64_t size = 0, i = lower(name);
     if (i >= file_count || strcmp(entry_name(entry(i)), name)) i = ADDED;
     int prior = 0;   // an earlier overlay (the LAN session's) has this file
     for (size_t k = 0; k < noverlay; k++)
         if (!strcmp(overlays[k].name, name)) prior = 1;
     uint8_t *old = romfs_read_top(name, &size);
-    // The file exists but could not be read: an overlay of the CVar alone would hide its settings (the LAN session's
+    // The file exists but could not be read: an overlay of our lines alone would hide its settings (the LAN session's
     // among them), so nothing goes on it. Guard from ChatGPT's review of ea08336 (22/12/2026, simulated read failures).
     if (!old && (i != ADDED || prior)) {
-        rt_log("render scale: cannot read the existing %s; the game's own resolution", name);
+        rt_log("engine ini: cannot read the existing %s; nothing added (render scale, physics sub-steps)", name);
         return;
     }
     size_t n = old ? (size_t)size : 0;
     if (n > 64 * 1024 || (old && memchr(old, 0, n))) {
         free(old);
-        rt_log("render scale: %s is not a small text file; the game's own resolution", name);
+        rt_log("engine ini: %s is not a small text file; nothing added (render scale, physics sub-steps)", name);
         return;
     }
-    size_t cap = n + 128;
+    size_t cap = n + 256 + sizeof PHYSICS_SUBSTEPS;
     char *text = malloc(cap);
-    need(text != NULL, "render scale text");
+    need(text != NULL, "engine ini text");
     const char *was = old ? (const char *)old : "";
-    // a [SystemSettings] section of its own at the end: Unreal merges a repeated section, the last value wins
-    int len = snprintf(text, cap, "%.*s%s[SystemSettings]\nr.SecondaryScreenPercentage.GameViewport=%s\n", (int)n, was,
-                       n && was[n - 1] != '\n' ? "\n" : "", pct);
+    int len = snprintf(text, cap, "%.*s%s", (int)n, was, n && was[n - 1] != '\n' ? "\n" : "");
+    if (pct)
+        len += snprintf(text + len, cap - (size_t)len, "[SystemSettings]\nr.SecondaryScreenPercentage.GameViewport=%s\n",
+                        pct);
+    if (substeps) len += snprintf(text + len, cap - (size_t)len, "%s", PHYSICS_SUBSTEPS);
     free(old);
-    need(len > 0 && (size_t)len < cap, "render scale text");
-    text_overlay(name, i, text, "render scale");
-    rt_log("render scale: r.SecondaryScreenPercentage.GameViewport=%s in %s", pct, name);
+    need(len > 0 && (size_t)len < cap, "engine ini text");
+    text_overlay(name, i, text, "engine ini");
+    if (pct) rt_log("render scale: r.SecondaryScreenPercentage.GameViewport=%s in %s", pct, name);
+    if (substeps) rt_log("physics: sub-steps of at most 36.5 ms, 3 at most, in %s", name);
 }
 
 static void overlay_init(void) {
@@ -493,7 +512,7 @@ static void overlay_init(void) {
         lan_overlay(OV_LAN_COMMAND);
         lan_overlay(OV_LAN_ENGINE);
     }
-    render_scale_init();
+    engine_ini_init();
     added_init();
     if (noverlay) qsort(overlays, noverlay, sizeof *overlays, overlay_order);
     // two dirs replacing one file: the later dir wins (MODS order); the loser's strings are freed
