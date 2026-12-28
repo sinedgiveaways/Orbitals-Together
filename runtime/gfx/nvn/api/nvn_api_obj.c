@@ -659,49 +659,12 @@ static uint64_t present_period(const win_t *o) {
 // MacNativeGames nvn_pace.h: the present slot is the previous slot plus one period. Early: wait for the slot. Late by
 // less than a period: present at once and keep the phase. Behind by a period or more: restart from now, no catch-up
 // burst. Returns the ns to wait.
-// The trim (ORBITALS_PACE_TRIM, default 1; "ab" for an A/B in one run; the idea from Liftoff's NXRT_VK_PACE_TRIM, Dimi-Sama/OrbitalsPCRecomp
-// edb42a3f6, AGPL: no code taken): the slots restart from a late frame, and the game then runs at their rate, so a
-// fixed wait between a finished frame and its slot can stay until the next hitch, up to a whole period of input
-// delay (about 29 ms at 30 FPS on an RTX 5070 laptop, in their measure). When PACE_TRIM_FRAMES frames in a row waited
-// more than PACE_TRIM_MIN_NS, each next slot comes at most period / 32 earlier, never under that minimum: the wait
-// goes in about a second, and a frame that has work enough to fill its period never waits, so is never trimmed.
-// early: frames in a row that waited more than the minimum (the window's, pace_early).
-#define PACE_TRIM_FRAMES 8
-#define PACE_TRIM_MIN_NS 3000000ull
-static int pace_trim = -1;
-
-static uint64_t pace(uint64_t *target, uint32_t *early, uint64_t now, uint64_t period) {
-    if (!period || !*target) { *target = now, *early = 0; return 0; }
+static uint64_t pace(uint64_t *target, uint64_t now, uint64_t period) {
+    if (!period || !*target) { *target = now; return 0; }
     uint64_t next = *target + period;
-    if (now <= next) {
-        uint64_t wait = next - now;
-        if (wait <= PACE_TRIM_MIN_NS) *early = 0;
-        else if (++*early >= PACE_TRIM_FRAMES && RT_KNOB_ON(pace_trim)) {
-            uint64_t cut = period / 32;
-            if (cut > wait - PACE_TRIM_MIN_NS) cut = wait - PACE_TRIM_MIN_NS;
-            next -= cut, wait -= cut;
-        }
-        *target = next;
-        return wait;
-    }
-    *early = 0;
+    if (now <= next) { *target = next; return next - now; }
     *target = now - next < period ? next : now;
     return 0;
-}
-
-// The trim's count per window: win_t is the game's object (its size is fixed), so the count lives in a table of its
-// own, as the acquire's fences (relt below). Present thread of the game only.
-static struct { const win_t *w; uint32_t early; } pace_early[4];
-static uint32_t *pace_early_of(const win_t *w) {
-    static uint32_t spare;
-    for (int i = 0; i < 4; i++)
-        if (pace_early[i].w == w) return &pace_early[i].early;
-    for (int i = 0; i < 4; i++)
-        if (!pace_early[i].w) {
-            pace_early[i].w = w;
-            return &pace_early[i].early;
-        }
-    return &spare;
 }
 
 static void sleep_until(uint64_t deadline) {
@@ -813,12 +776,7 @@ NVN_API(nvnQueuePresentTexture) {
     if (rt_trace & RT_TRACE_PERF) nvn_sync_wait_window();
     const tex_t *t = (const tex_t *)o->tex[idx];
     uint64_t period = present_period(o), now = kern_now_ns();
-    if (pace_trim < 0) {
-        pace_trim = rt_knob("PACE_TRIM", "1");
-        rt_log("nvn: present slots trimmed when every frame waits for its slot %s (ORBITALS_PACE_TRIM)",
-               pace_trim == 2 ? "in the B blocks" : pace_trim ? "on" : "off");
-    }
-    uint64_t slot = now + pace(&o->pace, pace_early_of(o), now, period);
+    uint64_t slot = now + pace(&o->pace, now, period);
     gfx_backend()->present(t, o->crop, slot);
     o->ticket[idx] = o->presents;
     o->avail[idx] = slot + period;

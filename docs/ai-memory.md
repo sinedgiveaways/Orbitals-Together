@@ -8634,10 +8634,15 @@ quand F1 est ouvert. Ajouter `controller-photos.txt` aux entrées de licences de
   réserve tous les droits sur ce qui suit l'import de base (bbee8a74) et refuse son usage par une IA** : idées
   seulement, comme NX2navi ; on s'est arrêté aux messages et aux petits diffs de 5f0d098d.
 - Faits ici (« ok go » du mainteneur) :
-  - **Délai d'affichage après un à-coup** : `nvn_api_obj.c pace()` avance le créneau d'au plus période/32 quand 8
-    images de suite ont attendu plus de 3 ms ; jamais sous 3 ms (`ORBITALS_PACE_TRIM`, 1 par défaut, `ab`). Idée de
-    Liftoff edb42a3f6 (29 ms → 0,1 ms sur RTX 5070 portable). Test : `tests/test_pace_trim.py`. Pas mesuré en jeu :
-    `ORBITALS_TRACE=present` (colonne `waited`) le montrera.
+  - **Délai d'affichage après un à-coup : essayé puis retiré.** `pace()` avançait le créneau d'au plus période/32
+    quand 8 images de suite avaient attendu plus de 3 ms (idée de Liftoff edb42a3f6). Essai du mainteneur
+    (`test-d77b595`, chapitre 6, RTX 4080, génération d'images 2x, `TRACE=present`, diagnostic
+    `orbitals-diagnostic-20261228-203817.zip`) : pas d'attente qui reste. L'attente du créneau repasse sous 3 ms toutes
+    les ~17 images. La coupe faisait alterner 8 intervalles de 33,36 ms et 9 de 32,25 ms (rythme inégal) et montait la
+    cadence à **30,5 FPS au lieu de 30** : le jeu, freiné normalement par l'acquisition des images, suivait les créneaux
+    avancés, et l'horloge du jeu compte les présentations. Les ~20 ms de `waited` du fil de présentation viennent de la
+    génération d'images (l'image du jeu montrée après l'image générée), pas d'un retard. Retiré du code ; à ne pas
+    reprendre sans une mesure d'attente qui reste vraiment après un à-coup.
   - **Physique sous 30 FPS** : `romfs.c engine_ini_init` (ex-`render_scale_init`) ajoute à `Saved/Config/Switch2/
     Engine.ini` `[/Script/Engine.PhysicsSettings] bSubstepping=True, MaxSubstepDeltaTime=0.0365, MaxSubsteps=3`
     (`ORBITALS_PHYSICS_SUBSTEPS`, 1 par défaut ; à 30 FPS et plus, un seul pas comme sur la console). Idée de Liftoff
