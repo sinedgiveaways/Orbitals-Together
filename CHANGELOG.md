@@ -5,6 +5,24 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [0.7.7] - 2026-12-28
+
+A **Together** tab in the F1 menu: our three games, MKW Together, Orbitals Together and Mario Tennis Fever Together,
+each with the link to its GitHub page.
+
+### Changes
+
+- **Together** (F1 > Together, the menu's last tab, named the same in every language): the title of each of our three
+  games and, under it, the link to its GitHub page. A or a click opens it in the browser; the row then says whether the
+  browser opened.
+- The README has the same list, under **Together games**.
+
+### Tested
+
+- Windows (owner, 28/12/2026, test build of this code): the Together tab, each link opened in the browser.
+- Checked by tests: the menu's text catalogs in every language, and the build's name check, which lets the sister
+  game's title and address through.
+
 ## [0.7.6] - 2026-12-26
 
 **Public games for the co-op over the internet**: a host ticks **Public game** and its game is listed for the players
