@@ -8,7 +8,8 @@ Windows PC; the code, the builds and the analysis are elsewhere. What is open is
 | Repository | Branch | What it is |
 |---|---|---|
 | `sinedgiveaways/Orbitals-Together` | `main` (default), one branch per change | The static recompilation: `recomp/` lifts AArch64 to C, `runtime/` replaces the SDK and NVN2 (over Vulkan), `sm86/` translates shaders to SPIR-V |
-| `sinedgiveaways/orbitals-analysis` (private) | release `analysis-data` | The player's diagnostics, captures and game-derived files (see Exchanging data) |
+| `sinedgiveaways/Together-analysis` (private) | release `orbitals-data` | The player's diagnostics, captures and game-derived files (see Exchanging data); the analysis repository of our three games since 28/12/2026 (MKW Together `mkw-data`, Mario Tennis Fever Together `tennis-data`) |
+| `sinedgiveaways/orbitals-analysis` (private) | release `analysis-data`, releases `test-<commit>` | Before 28/12/2026 the analysis repository; it keeps its older files, and the test builds are still published there (`publish-test.yml`, `tools/prepare/update.py TEST_REPO`) |
 The recompilation never emulates the CPU or the GPU. Until 14/12/2026 `sinedgiveaways/tool` held Lichii, an Eden fork
 used only as a reference to measure against (`lichii-probe`, GPU traces); the owner deleted it, the port having gone
 well past it. The measurements taken with it stay cited where they are used (`runtime/sdk/ov/`, docs/research.md).
@@ -68,22 +69,25 @@ A run that meets new programs dumps them; translating them and running again is 
 
 ## Exchanging data
 
-The player uploads `.7z` archives and diagnostic ZIPs to the `analysis-data` release of the **private** repository
-`sinedgiveaways/orbitals-analysis`; the assets are listed with
-`gh api repos/sinedgiveaways/orbitals-analysis/releases/tags/analysis-data --jq '.assets[]|"\(.id) \(.name)"'`, each one
-downloaded with `gh api -H "Accept: application/octet-stream" repos/sinedgiveaways/orbitals-analysis/releases/assets/<id>`
+The player uploads `.7z` archives and diagnostic ZIPs to the `orbitals-data` release of the **private** repository
+`sinedgiveaways/Together-analysis`, the analysis repository of our three games (the owner, 28/12/2026); the assets are
+listed with
+`gh api repos/sinedgiveaways/Together-analysis/releases/tags/orbitals-data --jq '.assets[]|"\(.id) \(.name)"'`, each one
+downloaded with `gh api -H "Accept: application/octet-stream" repos/sinedgiveaways/Together-analysis/releases/assets/<id>`
 (`gh release download` fails in some environments) and deleted once no open investigation needs it
-(`gh api -X DELETE repos/sinedgiveaways/orbitals-analysis/releases/assets/<id>`). An assistant needs that repository in
-its GitHub connection's allowed list. Until 14/12/2026 the release was on `sinedgiveaways/tool`, a fork of a public
-repository that GitHub does not let be made private; its assets were moved and deleted there. Never upload game data to
+(`gh api -X DELETE repos/sinedgiveaways/Together-analysis/releases/assets/<id>`). An assistant needs that repository in
+its GitHub connection's allowed list. From 14/12 to 28/12/2026 the release was `analysis-data` of the private
+`sinedgiveaways/orbitals-analysis`, which keeps its older files (the same commands with that repository and release);
+until 14/12/2026 it was on `sinedgiveaways/tool`, a fork of a public repository that GitHub does not let be made
+private; its assets were moved and deleted there. Never upload game data to
 a public repository.
 
 What may go on that release (the owner's decision of 22/12/2026: the rule below was written while the analysis release
-was on the public `sinedgiveaways/tool`; `orbitals-analysis` is private, so game-derived files the analysis needs may
+was on the public `sinedgiveaways/tool`; `Together-analysis` is private, so game-derived files the analysis needs may
 go there, and nowhere else). Nothing of the game ever goes into a git repository or onto a public one, and a game file
 on the release is removed once no open investigation needs it:
 
-| May be uploaded to `analysis-data` (private) | Never uploaded |
+| May be uploaded to `orbitals-data` (private) | Never uploaded |
 |---|---|
 | `orbitals.log`, diagnostic ZIPs, `spirv/failed.tsv`, the census outputs above, frame dumps whole (`images.txt`, `passes.txt`, `stats.txt`, their `.png`), screen recordings, `spirv.7z` and `spirv-dump/` (the shaders), the game's `exefs/` (its code: `main`, `sdk`, `subsdk0`, `main.npdm`), `build/bindb.sqlite` | the RomFS (the game's assets, 23 GB, not needed to analyse), keys, saves, anything to a public repository or into git |
 
