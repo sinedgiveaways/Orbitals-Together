@@ -8622,3 +8622,5 @@ quand F1 est ouvert. Ajouter `controller-photos.txt` aux entrées de licences de
 - `tools/build/check_names.py` faisait échouer le build Windows : l'exe contient « MKW Together » et l'adresse
   `mkw-remote-together`. Choix du mainteneur (option 1, 28/12/2026) : ces deux textes exacts (`SISTER`) sont sautés,
   en UTF-8 et UTF-16 ; toute autre trace des anciens noms bloque toujours (`tests/test_check_names.py`).
+- **Vérifié** par le mainteneur (`test-95a4636`, 28/12/2026 : « c'est bon aucun problème ») : onglet Together et
+  liens.
