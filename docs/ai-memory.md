@@ -26,7 +26,11 @@ sur la branche voulue et lui donner cette consigne :
   (étape 2, 28/12/2026, jeton `TEST_BUILDS_TOKEN` du mainteneur sur `Together-analysis`) : `orbitals-test-<commit>` de
   `Together-analysis` (repère `test-builds/orbitals-latest.txt`, les 5 derniers d'Orbitals gardés) ; `update.py`
   `TEST_PREFIX` ne propose que ceux-là. Un lanceur d'avant cherche encore dans `orbitals-analysis` : le premier build du
-  nouveau système s'installe à la main. Avant : `sinedgiveaways/tool`, fork public de Lichii,
+  nouveau système s'installe à la main.
+  **Ménage du 28/12/2026** (le mainteneur : « supprime tout ce qui est inutile ») : dans `orbitals-analysis`, les 5
+  builds `test-…` et leurs tags, et le diagnostic `20261228-203817` (essai de la coupe du rythme) supprimés. Gardés
+  (13) : `exefs.7z`, `spirv.7z` (#25), les 8 fichiers du chapitre 6 du 16/12 et `-185038`/`-204144` (choix du
+  mainteneur), le rapport 238842 (jusqu'au 30-31/12). L'ancien dépôt reste pour l'instant. Avant : `sinedgiveaways/tool`, fork public de Lichii,
   supprimé le 14/12 : le port l'a dépassé, Lichii n'est plus une référence. Commandes dans
   [workflow](workflow.md#exchanging-data). L'IA doit avoir ce dépôt dans les dépôts autorisés de sa connexion GitHub.
   **Règle changée le 22/12/2026 (mainteneur)** : le dépôt étant privé, la release peut recevoir les fichiers du jeu
