@@ -22,7 +22,11 @@ sur la branche voulue et lui donner cette consigne :
 - **Diagnostics et captures du mainteneur** — release `orbitals-data` du dépôt **privé**
   `sinedgiveaways/Together-analysis`, le dépôt d'analyse unique de nos trois jeux depuis le 28/12/2026 (décision du
   mainteneur ; `mkw-data` et `tennis-data` pour les deux autres). Du 14/12 au 28/12/2026 : release `analysis-data` de
-  `sinedgiveaways/orbitals-analysis`, qui garde ses anciens fichiers et, pour l'instant, les builds de test. Avant : `sinedgiveaways/tool`, fork public de Lichii,
+  `sinedgiveaways/orbitals-analysis`, qui garde ses anciens fichiers et ses anciens builds de test. **Builds de test**
+  (étape 2, 28/12/2026, jeton `TEST_BUILDS_TOKEN` du mainteneur sur `Together-analysis`) : `orbitals-test-<commit>` de
+  `Together-analysis` (repère `test-builds/orbitals-latest.txt`, les 5 derniers d'Orbitals gardés) ; `update.py`
+  `TEST_PREFIX` ne propose que ceux-là. Un lanceur d'avant cherche encore dans `orbitals-analysis` : le premier build du
+  nouveau système s'installe à la main. Avant : `sinedgiveaways/tool`, fork public de Lichii,
   supprimé le 14/12 : le port l'a dépassé, Lichii n'est plus une référence. Commandes dans
   [workflow](workflow.md#exchanging-data). L'IA doit avoir ce dépôt dans les dépôts autorisés de sa connexion GitHub.
   **Règle changée le 22/12/2026 (mainteneur)** : le dépôt étant privé, la release peut recevoir les fichiers du jeu

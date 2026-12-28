@@ -8,8 +8,8 @@ Windows PC; the code, the builds and the analysis are elsewhere. What is open is
 | Repository | Branch | What it is |
 |---|---|---|
 | `sinedgiveaways/Orbitals-Together` | `main` (default), one branch per change | The static recompilation: `recomp/` lifts AArch64 to C, `runtime/` replaces the SDK and NVN2 (over Vulkan), `sm86/` translates shaders to SPIR-V |
-| `sinedgiveaways/Together-analysis` (private) | release `orbitals-data` | The player's diagnostics, captures and game-derived files (see Exchanging data); the analysis repository of our three games since 28/12/2026 (MKW Together `mkw-data`, Mario Tennis Fever Together `tennis-data`) |
-| `sinedgiveaways/orbitals-analysis` (private) | release `analysis-data`, releases `test-<commit>` | Before 28/12/2026 the analysis repository; it keeps its older files, and the test builds are still published there (`publish-test.yml`, `tools/prepare/update.py TEST_REPO`) |
+| `sinedgiveaways/Together-analysis` (private) | release `orbitals-data`, releases `orbitals-test-<commit>` | The player's diagnostics, captures and game-derived files (see Exchanging data); the analysis repository of our three games since 28/12/2026 (MKW Together `mkw-data`, Mario Tennis Fever Together `tennis-data`) |
+| `sinedgiveaways/orbitals-analysis` (private) | release `analysis-data`, releases `test-<commit>` | Before 28/12/2026 the analysis repository and the test builds' one; it keeps its older files and test builds |
 The recompilation never emulates the CPU or the GPU. Until 14/12/2026 `sinedgiveaways/tool` held Lichii, an Eden fork
 used only as a reference to measure against (`lichii-probe`, GPU traces); the owner deleted it, the port having gone
 well past it. The measurements taken with it stay cited where they are used (`runtime/sdk/ov/`, docs/research.md).
@@ -30,11 +30,11 @@ work branches were deleted, its `orbitals-port` branch and `v0.3.0`-`v0.5.0` tag
 - The player copies it over their `orbitals-together` folder, keeping `spirv/`, `spirv-dump/` and `aoc/`.
 - **Test builds for the owner** (from 22/12/2026): `gh api -X POST
   repos/sinedgiveaways/Orbitals-Together/actions/workflows/publish-test.yml/dispatches -f ref=<branch>` builds the same
-  package and publishes it as the release `test-<commit>` of the private `sinedgiveaways/orbitals-analysis` (the 5
+  package and publishes it as the release `orbitals-test-<commit>` of the private `sinedgiveaways/Together-analysis` (the 5
   newest kept). With F1 or the start screen's Settings > Menu > **Test builds** on and the **Test builds key** saved, the
   start screen offers it as an update (`tools/prepare/update.py`, test channel). Not under RecompLauncher. Two
   fine-grained tokens, made once by the owner on GitHub (Settings > Developer settings > Fine-grained tokens), each with
-  access to `orbitals-analysis` only: **Contents: Read and write** as the secret `TEST_BUILDS_TOKEN` of Orbitals-Together
+  access to `Together-analysis` only: **Contents: Read and write** as the secret `TEST_BUILDS_TOKEN` of Orbitals-Together
   (Settings > Secrets and variables > Actions), and **Contents: Read-only** as the key pasted in the launcher. An
   assistant never sees or keeps either. The first build with the option is installed by hand once.
 - The game code (`orbitalgame.dll`) is generated and compiled on the player's machine by the setup. Its key is
