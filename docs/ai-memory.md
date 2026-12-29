@@ -8659,8 +8659,7 @@ quand F1 est ouvert. Ajouter `controller-photos.txt` aux entrées de licences de
     49d02e2de. Non vérifié : que le jeu lise cette section.
   - **RecompLauncher** : `exit_codes` `{"0": "ok"}` dans `recomplauncher.json` (pas `looks` ni `mods` : aucun cas du
     guide ne s'applique, pas de dossier de mods par défaut).
-- Pistes gardées : #244 (RX 580) — le traducteur suppose des warps de 32 et Polaris ne fait que 64 (`vk_caps.c` 96-99,
-    `common.py` 28-39, `thread.py` 51-52/172/210) : attendre le log du joueur ; occlusion avec une image de retard
+- Pistes gardées : #244 (RX 580) : voir « Warps de 32 sur des vagues de 64 » ; occlusion avec une image de retard
     (Liftoff : rien gagné sous Windows) ; barrières de mémoire partagée (store après load, atomics, 32 forcé) et
     `REQUIRE_FULL_SUBGROUPS` ; workers Wwise si un joueur signale du son haché.
 - Sans objet chez nous : #106/#107 (index des pools), #111/#112 (Windows sans shadow), #117/#118 (pas d'anneau
@@ -8668,3 +8667,22 @@ quand F1 est ouvert. Ajouter `controller-photos.txt` aux entrées de licences de
 - **1.0.0** (28/12/2026, le mainteneur : « on va passer de la version 0.7.7 à la version 1.0.0 ») : CHANGELOG
   `## [1.0.0] - 2026-12-28` (sous-pas de la physique, `exit_codes`), README (version, zip, historique), tag `v1.0.0`,
   `publish.yml`, notes par `tools/build/notes.py`.
+
+## Warps de 32 sur des vagues de 64 (#244, 29/12/2026, Kiro, branche `fix/subgroup-64`)
+
+- Log du joueur (diagnostic du 29/12, Orbitals Together **0.7.6** lancé alors que le dossier a la 1.0.0) : RX 580,
+  pilote AMD 26.12.1, `subgroup size 64 ... size control 1 (64-64, required stages 0x20)`, `subgroup pin 32 on stages 0` :
+  le pilote ne fixe 32 sur aucun étage, tout tourne à 64. Symptôme : personnages et HUD dessinés, pas le monde. Rien
+  d'autre dans le log (ni perte du GPU, ni shader refusé, ni mémoire). Statut : **hypothèse**, corrigé à vérifier.
+- Cause supposée : les shaders traduits supposent 32 lanes (`subgroupBallot(p).x`, `gl_SubgroupLtMask.x`,
+  `subgroupShuffle(v, s & 31u)`) ; à 64 les lanes 32-63 lisent les bits et les valeurs de l'autre moitié, d'où des
+  comptes et compactages faux (culling d'Unreal). L'essai RADV à 64 (sg-0, 1 846 pixels) ne contredit pas : RADV y
+  laissait sans doute le calcul à 32.
+- Correction : `SG32_FN` (`sm86/translate/glsl/common.py`) fait de chaque vague deux warps de 32 : lane `& 31`, mot de
+  la warp des ballots et masques, shuffle dans la warp (`SG_SRC`), votes par ballot de la warp, `REDUX` par une
+  réduction par warp (identité pour les autres, pas d'opérations « clustered »). À 32 lanes, `gl_SubgroupSize` vaut 32
+  et chaque aide est l'opération d'avant. Tout le traducteur change : l'installation retraduit tous les shaders à la
+  mise à jour (clé `translator_key`).
+- Vérifié : `tests/test_subgroup_warps.py` (code émis ; shaders compute et fragment compilés par glslc et validés par
+  spirv-val de conda-forge). Non vérifié : le rendu sur une carte à 64 (ni le mainteneur ni Kiro n'en ont) ; que les
+  cartes à 32 (NVIDIA, RDNA) gardent la même image et les mêmes performances.

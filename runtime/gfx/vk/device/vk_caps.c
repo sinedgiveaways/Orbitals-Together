@@ -9,8 +9,9 @@
 //   - no graphics pipeline library with fast linking (ORBITALS_GPL=0 forces it): vk_caps.gpl = 0, the extension stays
 //     disabled, and pipelines are built whole.
 //   - no 32-lane pin (no subgroupSizeControl, 32 outside min..max, or ORBITALS_VK_SUBGROUP_PIN=0): stages run at the
-//     device's subgroupSize (SPIR-V 1.3 without a required size) while the shaders still assume 32 lanes (the setup
-//     translates them once). At 64 on RADV the race differs in 1 846 pixels of 3.7 M (sg-0, 10/11/2026).
+//     device's subgroupSize (SPIR-V 1.3 without a required size); the shaders run each wave as warps of 32 (sm86
+//     common.py SG32_FN, #244: the RX 580 pins 32 on no stage). At 64 on RADV, before those warps, the race differed
+//     in 1 846 pixels of 3.7 M (sg-0, 10/11/2026).
 //     ORBITALS_VK_SUBGROUP=<n> pins n instead of 32 where the driver allows it. ORBITALS_VK_SUBGROUP_PIN_STAGES=<mask> pins only
 //     on those of the driver's stages: 0xe0 leaves vertex and fragment unpinned as Intel ANV does (issue #26), so a
 //     GPU that can pin them shows what those drivers draw.

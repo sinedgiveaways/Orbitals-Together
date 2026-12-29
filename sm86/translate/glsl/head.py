@@ -1,8 +1,8 @@
 """SM86 -> GLSL: the declarations before main() (version, extensions, helper functions, inputs and outputs,
 resource bindings and their reflection) and the task/mesh wrappers around the translated body."""
 
-from glsl.common import (HMMA_FN, LDSM_FN, LOP3_FN, MOVM_FN, NMINMAX_FN, PRMT_FN, SHFL_FN, SHFL_FS_FN, SMEM_PORTABLE_WORDS,
-                         SMEM_WRAP_SENTINEL)  # fmt: skip
+from glsl.common import (HMMA_FN, LDSM_FN, LOP3_FN, MOVM_FN, NMINMAX_FN, PRMT_FN, SG32_FN, SHFL_FN, SHFL_FS_FN,
+                         SMEM_PORTABLE_WORDS, SMEM_WRAP_SENTINEL)  # fmt: skip
 from glsl.thread import ThreadOps
 
 
@@ -49,6 +49,8 @@ def declarations(b, stage: str, shape: tuple[int, int, int, int] | None) -> list
             head.append("#extension GL_KHR_shader_subgroup_quad : require")
         if b.uses_arith:
             head.append("#extension GL_KHR_shader_subgroup_arithmetic : require")  # fmt: skip
+        head.append(SG32_FN)   # warps of 32 in any subgroup size (#244)
+        head += sorted(b.sg_redux)
     if stage == "cs":
         # Workgroup and shared memory size from the program's control section (compute_shape). They were
         # specialization constants that no back end set: every dispatch ran 1x1x1 groups until 31/10/2026.

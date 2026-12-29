@@ -145,6 +145,7 @@ class Builder(AluOps, MemOps, TexOps, HandleFlow, ThreadOps, GeomOps):
         )  # registers the current instruction gave a fold state  # register -> the c[0] offset of the storage buffer its address is in
         self.textures: dict[tuple[int, int], str] = {}  # (handle bank, handle index) -> GLSL sampler type
         self.uses_ldsm = self.uses_hmma = self.uses_movm = False  # LDSM_FN, HMMA_FN, MOVM_FN in the head
+        self.sg_redux: set[str] = set()  # REDUX's warp reductions (common.py sg_redux_fn), in the head
         self.gsearch_load = self.gsearch_store = False  # global_search used: gld/gst go into the head
         self.gsearch_atom: set[str] = set()  # ATOMG/RED ops through the search (gatm_<op>, mem.py global_search_fns)
         self.const_reads: set[tuple[int, int]] = set()  # (bank, byte) of every fixed constant word read (const)
