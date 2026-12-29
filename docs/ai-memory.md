@@ -8686,3 +8686,11 @@ quand F1 est ouvert. Ajouter `controller-photos.txt` aux entrées de licences de
 - Vérifié : `tests/test_subgroup_warps.py` (code émis ; shaders compute et fragment compilés par glslc et validés par
   spirv-val de conda-forge). Non vérifié : le rendu sur une carte à 64 (ni le mainteneur ni Kiro n'en ont) ; que les
   cartes à 32 (NVIDIA, RDNA) gardent la même image et les mêmes performances.
+- Le mainteneur (29/12, `orbitals-test-78c8d7f`, i7-13700KF, RTX 4080, diagnostic `20261229-144807`) : « aucun
+  problème ». Retraduction complète à la mise à jour : 23 432 programmes, installation de 986 s (les « Timeout
+  (0:02:00)! » du `setup.log` sont les rapports de pile du chien de garde, pas des échecs). 23-29 i/s, comme avant.
+- Les cartes RDNA dont le pilote ne force 32 que pour le calcul (RX 6650 XT de #25 : stages `0x20`) passent aussi
+  leurs shaders graphiques par ce chemin : à surveiller sur AMD.
+- Build de test donnée au joueur de #244 (commentaire 8187674565) : l'artefact `kiro-orbitals-together-windows-x64`
+  du run Build Windows 52497841913 (Together-analysis est privé), dans un dossier neuf ; son dernier log venait de la
+  0.7.6. On attend son diagnostic.
