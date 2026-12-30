@@ -24,17 +24,46 @@ class Unsupported(Exception):
     pass
 
 
+# The console's warps are 32 lanes and the translated shaders keep that in any subgroup size (#244, 29/12/2026): a GPU
+# that runs a stage in waves of 64 (the RX 580 and other GCN cards run every stage so, and their driver pins 32 on none)
+# runs each wave as two warps. Lane l of the subgroup is lane l & 31 of warp l >> 5: ballots and lane masks are that
+# warp's word of the 128-bit ones, a shuffle reads inside the warp, votes and reductions count the warp's lanes only.
+# At 32 lanes (every GPU that pins 32, NVIDIA always) gl_SubgroupSize is 32 and each helper is the plain operation.
+# Before: subgroupBallot(p).x gave lanes 32-63 the other warp's bits and subgroupShuffle(v, s & 31u) read it, so the
+# Unreal culling's counts and compactions came out wrong and the RX 580 drew no world (issue #244, its log of 29/12/2026:
+# "subgroup size 64 ... size control 1 (64-64, required stages 0x20)", "subgroup pin 32 on stages 0").
+SG32_FN = """#define SG_LANE (gl_SubgroupInvocationID & 31u)
+#define SG_WARP (gl_SubgroupInvocationID >> 5u)
+#define SG_SRC(s) ((gl_SubgroupInvocationID & ~31u) | ((s) & 31u))
+uint sg_word(uvec4 b) { uint w = SG_WARP; return w == 0u ? b.x : w == 1u ? b.y : w == 2u ? b.z : b.w; }
+uint sg_ballot(bool p) { return sg_word(subgroupBallot(p)); }
+bool sg_all(bool p) { return gl_SubgroupSize <= 32u ? subgroupAll(p) : sg_ballot(!p) == 0u; }
+bool sg_any(bool p) { return gl_SubgroupSize <= 32u ? subgroupAny(p) : sg_ballot(p) != 0u; }
+uint sg_first() { return SG_SRC(uint(findLSB(sg_ballot(true)))); }
+bool sg_alleq(bool v) { return gl_SubgroupSize <= 32u ? subgroupAllEqual(v) : sg_all(subgroupShuffle(v, sg_first()) == v); }
+bool sg_alleq(uint v) { return gl_SubgroupSize <= 32u ? subgroupAllEqual(v) : sg_all(subgroupShuffle(v, sg_first()) == v); }
+bool sg_alleq(uvec2 v) { return gl_SubgroupSize <= 32u ? subgroupAllEqual(v) : sg_all(subgroupShuffle(v, sg_first()) == v); }"""
+
+# A reduction over one warp's active lanes (REDUX): at 32 lanes the plain one; wider, one reduction per warp of the
+# wave, each lane of the other warps giving the operation's identity, and each lane keeps its own warp's (no clustered
+# operations: a GPU without them could not build the shader at all).
+def sg_redux_fn(name: str, op: str, t: str, ident: str) -> str:
+    return (f"{t} {name}({t} v) {{ if (gl_SubgroupSize <= 32u) return {op}(v); {t} r = v;\n"
+            f"    for (uint w = 0u; w < gl_SubgroupSize / 32u; w++) {{ {t} x = {op}(SG_WARP == w ? v : {ident}); "
+            f"if (SG_WARP == w) r = x; }}\n    return r; }}")
+
+
 # SHFL as Ryujinx HelperFunctionManager.cs GenerateShuffle* (MIT): c = clamp (bits 0-4) | segment mask (bits 8-12);
-# an out-of-range source lane keeps the thread's own value and clears the validity predicate. Subgroup of 32 (the back
-# end pins RADV to 32-wide waves for these stages).
+# an out-of-range source lane keeps the thread's own value and clears the validity predicate. Lanes of a warp of 32
+# (SG32_FN: the back end pins 32 where the driver allows it, else a wider wave holds several warps).
 SHFL_FN = """uint shfl(uint v, uint src, uint c, uint mode, out bool ok) {
-    uint lane = gl_SubgroupInvocationID, seg = (c >> 8) & 31u, lo = lane & seg, hi = (c & 31u & ~seg) | lo;
+    uint lane = SG_LANE, seg = (c >> 8) & 31u, lo = lane & seg, hi = (c & 31u & ~seg) | lo;
     uint s;
     if (mode == 0u) { s = (src & ~seg) | lo; ok = s <= hi; }
     else if (mode == 1u) { s = lane - src; ok = int(s) >= int(lo); }
     else if (mode == 2u) { s = lane + src; ok = s <= hi; }
     else { s = lane ^ src; ok = s <= hi; }
-    uint r = subgroupShuffle(v, s & 31u);
+    uint r = subgroupShuffle(v, SG_SRC(s));
     return ok ? r : v;
 }"""
 
@@ -44,7 +73,7 @@ SHFL_FN = """uint shfl(uint v, uint src, uint c, uint mode, out bool ok) {
 # OrbitalsPCRecomp #49, #57, fixed there the same way), and on Samro2364's RX 6650 XT in 0.6.18 (issue #25,
 # 12/12/2026). The three swaps run before any branch, in the quad's uniform control flow.
 SHFL_FS_FN = """uint shfl(uint v, uint src, uint c, uint mode, out bool ok) {
-    uint lane = gl_SubgroupInvocationID, seg = (c >> 8) & 31u, lo = lane & seg, hi = (c & 31u & ~seg) | lo;
+    uint lane = SG_LANE, seg = (c >> 8) & 31u, lo = lane & seg, hi = (c & 31u & ~seg) | lo;
     uint s;
     if (mode == 0u) { s = (src & ~seg) | lo; ok = s <= hi; }
     else if (mode == 1u) { s = lane - src; ok = int(s) >= int(lo); }
@@ -54,7 +83,7 @@ SHFL_FS_FN = """uint shfl(uint v, uint src, uint c, uint mode, out bool ok) {
     s &= 31u;
     uint r, d = (s ^ lane) & 3u;
     if ((s >> 2) == (lane >> 2)) r = d == 0u ? v : d == 1u ? qh : d == 2u ? qv : qd;
-    else r = subgroupShuffle(v, s);
+    else r = subgroupShuffle(v, SG_SRC(s));
     return ok ? r : v;
 }"""
 
@@ -63,17 +92,17 @@ SHFL_FS_FN = """uint shfl(uint v, uint src, uint c, uint mode, out bool ok) {
 # 2(t%4) and 2(t%4)+1 as one register, or with .trans (MT88) those of the transposed matrix.
 LDSM_FN = """uint smem16(uint b) { return (SMEM(b >> 2) >> ((b & 2u) * 8u)) & 0xffffu; }
 uint ldsm(uint a, uint i, bool trans) {
-    uint lane = gl_SubgroupInvocationID, r = lane >> 2, q = lane & 3u;
-    uint p = subgroupShuffle(a, i * 8u + r), c0 = subgroupShuffle(a, i * 8u + 2u * q),
-         c1 = subgroupShuffle(a, i * 8u + 2u * q + 1u);
+    uint lane = SG_LANE, r = lane >> 2, q = lane & 3u;
+    uint p = subgroupShuffle(a, SG_SRC(i * 8u + r)), c0 = subgroupShuffle(a, SG_SRC(i * 8u + 2u * q)),
+         c1 = subgroupShuffle(a, SG_SRC(i * 8u + 2u * q + 1u));
     return trans ? smem16(c0 + 2u * r) | (smem16(c1 + 2u * r) << 16) : SMEM((p >> 2) + q);
 }"""
 
 # MOVM.16.MT88 as PTX movmatrix.sync.aligned.m8n8.trans.b16: lane t holds row t/4, columns 2(t%4) and 2(t%4)+1 of an
 # 8x8 matrix of 16-bit elements, and receives the same of its transpose: element (row, col) sits in lane row*4 + col/2.
 MOVM_FN = """uint movm(uint v) {
-    uint lane = gl_SubgroupInvocationID, r = lane >> 2, q = lane & 3u, sh = (r & 1u) * 16u;
-    uint lo = subgroupShuffle(v, 2u * q * 4u + (r >> 1)), hi = subgroupShuffle(v, (2u * q + 1u) * 4u + (r >> 1));
+    uint lane = SG_LANE, r = lane >> 2, q = lane & 3u, sh = (r & 1u) * 16u;
+    uint lo = subgroupShuffle(v, SG_SRC(2u * q * 4u + (r >> 1))), hi = subgroupShuffle(v, SG_SRC((2u * q + 1u) * 4u + (r >> 1)));
     return ((lo >> sh) & 0xffffu) | (((hi >> sh) & 0xffffu) << 16);
 }"""
 
@@ -82,14 +111,14 @@ MOVM_FN = """uint movm(uint v) {
 # (row g+8), a2 (row g, k 2t+8..), a3 (row g+8, k 2t+8..); B b0 (k 2t..2t+1, column g), b1 (k 2t+8..); C and D c0 (row
 # g, columns 2t..2t+1), c1 (row g+8). Products summed in fp32 and rounded to fp16 once, at the end.
 HMMA_FN = """void hmma(uint a0, uint a1, uint a2, uint a3, uint b0, uint b1, uint c0, uint c1, out uint d0, out uint d1) {
-    uint lane = gl_SubgroupInvocationID, g = lane >> 2, t = lane & 3u;
+    uint lane = SG_LANE, g = lane >> 2, t = lane & 3u;
     vec2 lo = unpackHalf2x16(c0), hi = unpackHalf2x16(c1);
     for (uint s = 0u; s < 4u; s++) {
-        uint from = g * 4u + s;
+        uint from = SG_SRC(g * 4u + s);
         vec2 ar0 = unpackHalf2x16(subgroupShuffle(a0, from)), ar1 = unpackHalf2x16(subgroupShuffle(a1, from));
         vec2 ar2 = unpackHalf2x16(subgroupShuffle(a2, from)), ar3 = unpackHalf2x16(subgroupShuffle(a3, from));
         for (uint j = 0u; j < 2u; j++) {
-            uint col = (2u * t + j) * 4u + s;
+            uint col = SG_SRC((2u * t + j) * 4u + s);
             vec2 bk0 = unpackHalf2x16(subgroupShuffle(b0, col)), bk1 = unpackHalf2x16(subgroupShuffle(b1, col));
             lo[j] += dot(ar0, bk0) + dot(ar2, bk1);
             hi[j] += dot(ar1, bk0) + dot(ar3, bk1);

@@ -5,7 +5,7 @@ from typing import ClassVar
 
 from program import Insn
 
-from glsl.common import PT, RZ, URZ, Unsupported, multi_load, pred, reg
+from glsl.common import PT, RZ, URZ, Unsupported, multi_load, pred, reg, sg_redux_fn
 
 
 class ThreadOps:
@@ -42,14 +42,22 @@ class ThreadOps:
             # 17 or 21 instances (the gunner's yellow view).
             s32 = i.sym("sz") == "S32"
             a = f"(exited ? {self.REDUX_ID.get((op, s32), self.REDUX_ID[(op, False)])} : {a})"
-        e = f"uint({self.REDUX[op]}(int({a})))" if i.sym("sz") == "S32" else f"{self.REDUX[op]}({a})"
+        # over the warp's lanes in any subgroup size (common.py SG32_FN, #244): sg_<op>_u / sg_<op>_i in the head
+        s32 = i.sym("sz") == "S32"
+        t, ident = ("int", self.REDUX_ID.get((op, True), self.REDUX_ID[(op, False)])) if s32 else ("uint", self.REDUX_ID[(op, False)])
+        if s32:
+            ident = f"int({ident})"
+        name = f"sg_{op.lower()}_{'i' if s32 else 'u'}"
+        self.sg_redux.add(sg_redux_fn(name, self.REDUX[op], t, ident))
+        e = f"uint({name}(int({a})))" if s32 else f"{name}({a})"
         return self.dst(i, e)
 
     SR: ClassVar[dict[str, str]] = {
         "SR_TID.X": "gl_LocalInvocationID.x", "SR_TID.Y": "gl_LocalInvocationID.y", "SR_TID.Z": "gl_LocalInvocationID.z",
         "SR_CTAID.X": "gl_WorkGroupID.x", "SR_CTAID.Y": "gl_WorkGroupID.y", "SR_CTAID.Z": "gl_WorkGroupID.z",
-        "SR_LANEID": "gl_SubgroupInvocationID", "SR_LTMASK": "gl_SubgroupLtMask.x", "SR_LEMASK": "gl_SubgroupLeMask.x",
-        "SR_GTMASK": "gl_SubgroupGtMask.x", "SR_GEMASK": "gl_SubgroupGeMask.x", "SR_EQMASK": "gl_SubgroupEqMask.x",
+        "SR_LANEID": "SG_LANE", "SR_LTMASK": "sg_word(gl_SubgroupLtMask)", "SR_LEMASK": "sg_word(gl_SubgroupLeMask)",
+        "SR_GTMASK": "sg_word(gl_SubgroupGtMask)", "SR_GEMASK": "sg_word(gl_SubgroupGeMask)",
+        "SR_EQMASK": "sg_word(gl_SubgroupEqMask)",
         "SRZ": "0u", "SR255": "0u",
     }  # fmt: skip
 
@@ -65,7 +73,7 @@ class ThreadOps:
         sr = next((n for n in names if n in self.SR), None)
         if sr is None:
             raise Unsupported(f"{i.op} {'/'.join(names)}")
-        self.uses_subgroup |= "Subgroup" in self.SR[sr]
+        self.uses_subgroup |= "Subgroup" in self.SR[sr] or "SG_" in self.SR[sr]
         if i.op == "S2UR":
             n = i.v("URd")
             if n == URZ:
@@ -156,7 +164,7 @@ class ThreadOps:
 
     def match(self, i: Insn) -> str:
         """MATCH.ANY: the mask of the active lanes whose Ra equals this lane's; MATCH.ALL: the active mask and Pu set
-        when every active lane holds the same Ra, else 0 and Pu clear. Subgroups of 32, as the other warp ops."""
+        when every active lane holds the same Ra, else 0 and Pu clear. Warps of 32 in any subgroup size (SG32_FN)."""
         if i.sym("sz") not in ("U32", "U64"):
             raise Unsupported(f"MATCH.{i.sym('sz')}")
         self.uses_subgroup = True
@@ -169,19 +177,19 @@ class ThreadOps:
             if self.zombie:
                 t = "uvec2" if "uvec2" in a else "uint"
                 out = [
-                    f"{t} mv = {a}; uint ml = subgroupBallot(!exited).x;",
-                    "bool meq = subgroupAll(exited || subgroupShuffle(mv, uint(findLSB(ml))) == mv);",
+                    f"{t} mv = {a}; uint ml = sg_ballot(!exited);",
+                    "bool meq = sg_all(exited || subgroupShuffle(mv, SG_SRC(uint(findLSB(ml)))) == mv);",
                     "uint mm = meq ? ml : 0u;",
                 ]
             else:
-                out = [f"bool meq = subgroupAllEqual({a}); uint mm = meq ? subgroupBallot(true).x : 0u;"]
+                out = [f"bool meq = sg_alleq({a}); uint mm = meq ? sg_ballot(true) : 0u;"]
             if i.v("Pu", PT) != PT:
                 out.append(f"p{i.v('Pu')} = meq;")
         else:
             out = [
                 f"{'uvec2' if 'uvec2' in a else 'uint'} mv = {a}; uint mm = 0u;",
-                "for (uint k = 0u; k < 32u; k++) if (subgroupShuffle(mv, k) == mv) mm |= 1u << k;",
-                f"mm &= subgroupBallot({live}).x;",
+                "for (uint k = 0u; k < 32u; k++) if (subgroupShuffle(mv, SG_SRC(k)) == mv) mm |= 1u << k;",
+                f"mm &= sg_ballot({live});",
             ]
         if n != RZ:
             self.regs.add(n)
@@ -197,7 +205,7 @@ class ThreadOps:
         eq_p, all_p = p, f"({p}) || exited" if self.zombie else p
         if self.zombie:
             p = f"({p}) && !exited"
-        v = {"ALL": f"subgroupAll({all_p})", "ANY": f"subgroupAny({p})", "EQ": f"subgroupAllEqual({eq_p})"}.get(
+        v = {"ALL": f"sg_all({all_p})", "ANY": f"sg_any({p})", "EQ": f"sg_alleq({eq_p})"}.get(
             i.sym("voteop")
         )
         if v is None:
@@ -207,7 +215,7 @@ class ThreadOps:
         d = i.v(f"{u}Rd")
         if d != (URZ if u else RZ):
             (self.uregs if u else self.regs).add(d)
-            out.append(f"{'ur' if u else 'r'}{d} = subgroupBallot({p}).x;")
+            out.append(f"{'ur' if u else 'r'}{d} = sg_ballot({p});")
         pu = i.v(f"{u}Pu")
         if pu != PT:
             out.append(f"{'up' if u else 'p'}{pu} = {v};")
