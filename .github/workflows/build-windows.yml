@@ -27,7 +27,7 @@ jobs:
     container: public.ecr.aws/docker/library/archlinux:latest
     steps:
       - name: Tools
-        run: pacman -Syu --noconfirm --needed git ccache ninja cmake binutils uv python curl
+        run: pacman -Syu --noconfirm --needed git ccache ninja cmake binutils uv python curl 7zip
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0

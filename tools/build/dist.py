@@ -10,6 +10,8 @@ mismatch stops.
 Layout of build/dist/<target>/ (after build.py --dist):
     mkw, orbitalgame.id                 the runtime (orbitals-together.exe and its DLLs on Windows; orbitalgame.* comes from the setup)
     setup/python, setup/zig, setup/glslc
+    setup/clang/                    (Windows) LLVM's own clang of zig's version (llvm_clang.py): the setup compiles with it
+                                    on zig's -cc1 lines (tools/prepare/fastcc.py), the only way under Wine (#255)
     setup/src/                      recomp/, sm86/, tools/{build,prepare,romfs,save,shaders}, runtime/{cpu,core/boot/gamelib.h}
     setup/lib/liborbitals-together.dll.a          (Windows) the runtime's import library the game code library links against
     setup/lib/crt/                  (Windows) zig's C runtime for the target, prebuilt, and link.json: windows_crt()
@@ -35,6 +37,8 @@ import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path
+
+import llvm_clang
 
 ROOT = Path(__file__).resolve().parents[2]
 DL = ROOT / "build/dist/dl"
@@ -320,6 +324,10 @@ def main() -> None:
     for wheel in ("numpy", "lz4", "capstone"):
         unpack_wheel(got[wheel], site)
     unpack_top(got["zig"], setup / "zig")
+    if args.target == "windows":   # the only package we ship; ~0.1 GB (Linux zig compiles: no clang of its own)
+        (setup / "clang").mkdir(exist_ok=True)
+        cl = llvm_clang.clang(args.target)
+        shutil.copy2(cl, setup / "clang" / cl.name)
     glslc = setup / "glslc"
     shutil.rmtree(glslc, ignore_errors=True)
     for name in ("shaderc", "glslang", "spirv-tools", "libstdcxx", "libgcc", "vc14_runtime"):

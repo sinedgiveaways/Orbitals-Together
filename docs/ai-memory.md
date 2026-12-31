@@ -3111,6 +3111,20 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   Aucun de ces réglages n’est activé par défaut. Ne pas additionner les gains de lancements différents.
   Vérifier stabilité, visibilité et autres scènes avant toute promotion. Aucun test sur RTX 4080 ici.
 
+## #255 : installation sous Wine (CachyOS), « manifest_create Unexpected » (31/12/2026, Kiro, branche `fix/wine-compile`)
+
+- SilverSplinter (le même que MKW #73), 1.0.0 par RecompLauncher 0.95.0-beta.3, CachyOS, Ryzen 9 7900X3D, Radeon RX
+  9070 XT, le zip Windows sous Wine (le diagnostic dit « Windows 10 »). L'étape compile s'arrête au premier fichier :
+  `main_table.c: error: checking cache failed: manifest_create Unexpected`.
+- Cause connue dans MKW Together (son #738, 21/11/2026) : sous Wine, zig.exe ne peut pas verrouiller le manifeste de
+  son cache, quel que soit le dossier. MKW compile avec le clang de LLVM de la même version (22.1.8), sur la ligne
+  `-cc1` que `zig cc -###` imprime avant l'erreur ; zig lld-link fait encore le lien.
+- Repris de MKW (MIT, cité) : `tools/prepare/fastcc.py`, `tools/build/llvm_clang.py` (clang.exe dans `setup/clang` du
+  zip Windows, ~0,1 Go de plus ; 7-Zip ajouté aux workflows, cache du téléchargement), `gamecode.py` et `spec.py`
+  (DLL d'interception de nvdisasm) passent par lui ; `tests/test_fastcc.py`. Sous Windows, la compilation y gagne
+  ~30 % (mesuré dans MKW). Statut : **corrigé à vérifier** par le joueur. Le jeu lui-même n'a jamais tourné sous Wine
+  ici : d'autres problèmes peuvent suivre (MKW en a eu plusieurs, dont #73).
+
 ## Transmettre une découverte
 
 ### Build Windows de test, coop en LAN par IP

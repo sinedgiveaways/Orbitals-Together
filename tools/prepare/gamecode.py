@@ -16,7 +16,14 @@ sys.path.insert(0, str(ROOT / "tools/build"))
 import build  # (GEN_FLAGS, gen_modules, module_glue, game_id: the same game code as build.py --dist)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fastcc
 from machine import Failed, crt_link, emit, package_dir
+
+def cache_failure() -> str:
+    """What a zig cache failure means for the player (MKW Together's #406 text)."""
+    return ("the compiler could not use its cache folder, as under Wine or on a drive a compatibility layer maps; this "
+            "package has no clang to compile without it (setup/clang): extract the release again")
+
 
 LINK_TIMEOUT = 30 * 60  # far past a slow link: only a hung linker (issue #2: "stuck" after the last object)
 
@@ -59,6 +66,8 @@ def compile_game(game: Path, exefs: Path, work: Path, cc: list[str], target: str
     inc = [f"-I{d}" for d in sorted({p.parent for p in (ROOT / "runtime").rglob("*.h")})] + [f"-I{gen}"]
     jobs_c = [(src, obj / f"{src.parent.name}_{src.stem}.o", [*flags, f"-I{ROOT / 'runtime/cpu'}"]) for src in srcs]
     jobs_c.append((obj / "modules.c", obj / "modules.o", [*flags, gid, *inc]))
+    # the package's LLVM clang on zig's -cc1 lines when it has one (fastcc.py): the only compiler under Wine (#255)
+    cc1 = fastcc.setup(cc, package_dir(game), obj, [jobs_c[0][2], jobs_c[-1][2]])
     jobs_c.sort(key=lambda j: -j[0].stat().st_size)  # the largest first: no 10 MB main_table.c alone at the end
     total, done = len(jobs_c) + 1, 0  # the link is the last unit: a progress bar full before it hid it (issue #2)
     # Windows: the import library names the program the DLL's imports come from, orbitals-together.exe on this branch
@@ -73,10 +82,12 @@ def compile_game(game: Path, exefs: Path, work: Path, cc: list[str], target: str
         if out.is_file() and stamp.is_file() and stamp.read_text() == key:
             return ""
         stamp.unlink(missing_ok=True)
-        r = subprocess.run(
-            [*cc, "-std=gnu11", *f, "-c", str(src), "-o", str(out)], capture_output=True, text=True, check=False
-        )
+        cmd = cc1.cmd(f, src, out) if cc1 else [*cc, "-std=gnu11", *f, "-c", str(src), "-o", str(out)]
+        r = subprocess.run(cmd, capture_output=True, text=True, check=False)
         if r.returncode:
+            print(f"compile: {src.name} failed:\n{r.stderr.strip()[:3000]}", file=sys.stderr)
+            if fastcc.CACHE_FAILED in r.stderr:   # zig cannot use its cache folder and the package has no clang
+                return f"{src.name}: {cache_failure()}"
             return f"{src.name}: {r.stderr.strip()[-300:]}"
         stamp.write_text(key)
         return ""

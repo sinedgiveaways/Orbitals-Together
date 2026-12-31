@@ -30,7 +30,7 @@ jobs:
     container: public.ecr.aws/docker/library/archlinux:latest
     steps:
       - name: Tools
-        run: pacman -Syu --noconfirm --needed git ccache ninja cmake binutils uv python curl github-cli
+        run: pacman -Syu --noconfirm --needed git ccache ninja cmake binutils uv python curl 7zip github-cli
       - uses: actions/checkout@v5
         with:
           ref: ${{ env.TAG }}
@@ -47,6 +47,10 @@ jobs:
         run: uv run tools/build/windeps.py
       - name: The executable
         run: uv run tools/build/build.py --target windows --dist --runtime-only
+      - uses: actions/cache@v4   # LLVM's clang.exe for setup/clang (tools/build/llvm_clang.py): a 0.46 GB installer
+        with:
+          path: build/dist/dl/llvm-*
+          key: llvm-clang-${{ github.job }}-${{ hashFiles('tools/build/llvm_clang.py') }}
       - name: Setup tools
         run: uv run tools/build/dist.py --target windows
       - name: Steam's steam_api64.dll for Remote Play Together (pinned sha256, docs/remote-play.md)
