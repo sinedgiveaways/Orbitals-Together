@@ -3131,6 +3131,8 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   `plat_file_write` passait `(DWORD)n` à WriteFile, donc un fichier de 4 Gio ou plus échouait (le `.ucas` fait ~6,6
   Go) ; et `gamesource.unpack` levait le code `source` (« pas d'installation précédente »). Corrigé : `write_all` par
   morceaux de 1 Gio (aussi `plat_file_write_atomic`), code `failed`. Le mode copie lit le `.nup` en Python : pas touché.
+- **Vérifié** par le mainteneur (`orbitals-test-8d22827`, Windows 11, 31/12/2026, `.nup` en place) : « test ok ».
+  Sous Wine : la compilation vérifiée par le joueur ; la suite non (il n'attend plus d'aide).
 
 ## Transmettre une découverte
 
