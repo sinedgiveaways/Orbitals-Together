@@ -88,13 +88,26 @@ uint8_t *plat_file_read(const char *path, uint64_t *size) {
     return buf;
 }
 
+// All n bytes to h, in pieces: WriteFile takes a DWORD count, so a file of 4 GiB or more cast to it wrote n mod 2^32 and
+// failed (the setup could not unpack Orbitals-Switch2.ucas, 6.6 GB, from a .nup used in place: #255, then the
+// maintainer's Windows 11, 31/12/2026). 1 GiB a call.
+#define WRITE_PIECE (1u << 30)
+static int write_all(HANDLE h, const void *data, size_t n) {
+    const uint8_t *p = data;
+    while (n) {
+        DWORD want = n > WRITE_PIECE ? WRITE_PIECE : (DWORD)n, put = 0;
+        if (!WriteFile(h, p, want, &put, NULL) || put != want) return 0;
+        p += put, n -= put;
+    }
+    return 1;
+}
+
 int plat_file_write(const char *path, const void *data, size_t n) {
     wchar_t w[WPATH];
     if (!widen(path, w, WPATH)) return 0;
     HANDLE h = CreateFileW(w, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE) return 0;
-    DWORD put = 0;
-    int ok = WriteFile(h, data, (DWORD)n, &put, NULL) && put == n;
+    int ok = write_all(h, data, n);
     CloseHandle(h);
     return ok;
 }
@@ -108,7 +121,9 @@ PlatAppend *plat_append_open(const char *path) {
 }
 
 int plat_append_write(PlatAppend *f, const void *data, size_t n) {
-    // Offset and OffsetHigh all ones: WriteFile appends at the end of the file, atomically against other writers.
+    // Offset and OffsetHigh all ones: WriteFile appends at the end of the file, atomically against other writers. One
+    // call: a piece is never split, so one past WriteFile's reach is refused instead of cut (the callers write log lines)
+    if (n > WRITE_PIECE) return 0;
     OVERLAPPED o = {.Offset = 0xffffffff, .OffsetHigh = 0xffffffff};
     DWORD put = 0;
     return WriteFile((HANDLE)f, data, (DWORD)n, &put, &o) && put == n;
@@ -127,8 +142,7 @@ int plat_file_write_atomic(const char *path, const void *data, size_t n) {
     if (len < 0 || len >= (int)sizeof tmp || !widen(tmp, a, WPATH) || !widen(path, b, WPATH)) return 0;
     HANDLE h = CreateFileW(a, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE) return 0;
-    DWORD put = 0;
-    int ok = WriteFile(h, data, (DWORD)n, &put, NULL) && put == n && FlushFileBuffers(h);
+    int ok = write_all(h, data, n) && FlushFileBuffers(h);
     CloseHandle(h);
     if (ok && MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return 1;
     DeleteFileW(a);

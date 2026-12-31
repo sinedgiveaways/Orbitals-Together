@@ -3111,6 +3111,29 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   Aucun de ces réglages n’est activé par défaut. Ne pas additionner les gains de lancements différents.
   Vérifier stabilité, visibilité et autres scènes avant toute promotion. Aucun test sur RTX 4080 ici.
 
+## #255 : installation sous Wine (CachyOS), « manifest_create Unexpected » (31/12/2026, Kiro, branche `fix/wine-compile`)
+
+- SilverSplinter (le même que MKW #73), 1.0.0 par RecompLauncher 0.95.0-beta.3, CachyOS, Ryzen 9 7900X3D, Radeon RX
+  9070 XT, le zip Windows sous Wine (le diagnostic dit « Windows 10 »). L'étape compile s'arrête au premier fichier :
+  `main_table.c: error: checking cache failed: manifest_create Unexpected`.
+- Cause connue dans MKW Together (son #738, 21/11/2026) : sous Wine, zig.exe ne peut pas verrouiller le manifeste de
+  son cache, quel que soit le dossier. MKW compile avec le clang de LLVM de la même version (22.1.8), sur la ligne
+  `-cc1` que `zig cc -###` imprime avant l'erreur ; zig lld-link fait encore le lien.
+- Repris de MKW (MIT, cité) : `tools/prepare/fastcc.py`, `tools/build/llvm_clang.py` (clang.exe dans `setup/clang` du
+  zip Windows, ~0,1 Go de plus ; 7-Zip ajouté aux workflows, cache du téléchargement), `gamecode.py` et `spec.py`
+  (DLL d'interception de nvdisasm) passent par lui ; `tests/test_fastcc.py`. Sous Windows, la compilation y gagne
+  ~30 % (mesuré dans MKW). Statut : **corrigé à vérifier** par le joueur. Le jeu lui-même n'a jamais tourné sous Wine
+  ici : d'autres problèmes peuvent suivre (MKW en a eu plusieurs, dont #73).
+- 2e essai du joueur (31/12, artefact de la PR #256) : **la compilation passe** (`clang.exe on zig's -cc1 lines`, 833
+  fichiers en 230 s, lien OK). Échec suivant à l'étape shaders : `unpack: Orbitals/Content/Paks/Orbitals-Switch2.ucas:
+  cannot write`, affiché « There is no earlier setup in this folder ». **Reproduit par le mainteneur sous Windows 11
+  avec la 1.0.0** (`.nup` en mode « l'utiliser là où il est ») : un bug Windows, pas Wine. Causes : `win32_fs.c`
+  `plat_file_write` passait `(DWORD)n` à WriteFile, donc un fichier de 4 Gio ou plus échouait (le `.ucas` fait ~6,6
+  Go) ; et `gamesource.unpack` levait le code `source` (« pas d'installation précédente »). Corrigé : `write_all` par
+  morceaux de 1 Gio (aussi `plat_file_write_atomic`), code `failed`. Le mode copie lit le `.nup` en Python : pas touché.
+- **Vérifié** par le mainteneur (`orbitals-test-8d22827`, Windows 11, 31/12/2026, `.nup` en place) : « test ok ».
+  Sous Wine : la compilation vérifiée par le joueur ; la suite non (il n'attend plus d'aide).
+
 ## Transmettre une découverte
 
 ### Build Windows de test, coop en LAN par IP

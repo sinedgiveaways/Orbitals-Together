@@ -49,7 +49,8 @@ def unpack(runtime: Path, pkg: Path, dest: Path | str, *prefixes: str) -> str:
             tail = (tail + [line.strip()])[-5:]
             sys.stderr.write(line)
     if p.wait():
-        raise Failed(f"{pkg} could not be unpacked: {' / '.join(tail)}", "source", str(pkg))
+        # "failed": the start screen shows this message; "source" is its "no earlier setup in this folder" (#255)
+        raise Failed(f"{pkg} could not be unpacked: {' / '.join(tail)}", "failed")
     return head
 
 
