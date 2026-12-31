@@ -11,7 +11,7 @@ Orbitals Together is a static recompilation of Orbitals Deluxe Edition (Nintendo
 code is recompiled for the PC from **your own copy of the game**, and it renders through Vulkan. There is no emulator
 and no game file in this repository.
 
-- Current version: **1.0.0**
+- Current version: **1.0.1**
 - Supported game: **Orbitals Deluxe Edition 1.0.5**
 - System: Windows 10 or 11, 64-bit
 
@@ -55,7 +55,7 @@ make it better ([see part 10](#10-fork-and-improve-the-project)). Development, t
 ## 2. Download the build
 
 1. Open the releases page: **[Releases](https://github.com/sinedgiveaways/Orbitals-Together/releases/latest)**.
-2. Download **`orbitals-together-1.0.0-windows-x64.zip`**.
+2. Download **`orbitals-together-1.0.1-windows-x64.zip`**.
 3. Unzip it, for example into `C:\Users\<you>\Downloads\`. The zip creates an **`orbitals-together`** folder, which
    becomes the game folder. Avoid `C:\Program Files`: the program writes its files into its own folder.
 
@@ -287,7 +287,7 @@ own version, under the terms of the GPL-3.0.
   compiles `orbitals-together.exe` (cross-compiled from Linux with llvm-mingw) and gives the full package as an
   artifact. Locally, on Linux: `uv run tools/build/windeps.py`, then
   `uv run tools/build/build.py --target windows --dist --runtime-only`, `uv run tools/build/dist.py --target windows`
-  and `uv run tools/build/release.py --target windows --version 1.0.0`.
+  and `uv run tools/build/release.py --target windows --version 1.0.1`.
 - **Before changing anything**, read [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md): no emulation (no
   CPU interpreter, no GPU emulation), **no game file in git**, GPL-3.0-compatible licenses only, the console's
   behaviour by default. [DEVELOPMENT.md](DEVELOPMENT.md) describes how the code is organized and
@@ -307,6 +307,8 @@ own version, under the terms of the GPL-3.0.
 What each version added or fixed, newest first. The full notes, with what was tested and the known issues, are in
 [CHANGELOG.md](CHANGELOG.md).
 
+- **1.0.1** (31/12/2026): the setup works with a **`.nup` used where it is** (it stopped at the shaders), and it
+  compiles the game code about 30 % faster.
 - **1.0.0** (28/12/2026): objects keep their speed **below 30 frames a second** (physics sub-steps), and RecompLauncher no
   longer takes a normal quit for a crash.
 - **0.7.7** (28/12/2026): a **Together** tab in the F1 menu, with our three games and their GitHub pages.
