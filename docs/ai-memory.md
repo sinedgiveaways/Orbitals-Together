@@ -8691,3 +8691,9 @@ quand F1 est ouvert. Ajouter `controller-photos.txt` aux entrées de licences de
 - **1.0.0** (28/12/2026, le mainteneur : « on va passer de la version 0.7.7 à la version 1.0.0 ») : CHANGELOG
   `## [1.0.0] - 2026-12-28` (sous-pas de la physique, `exit_codes`), README (version, zip, historique), tag `v1.0.0`,
   `publish.yml`, notes par `tools/build/notes.py`.
+
+## Version 1.0.1 (31/12/2026, Kiro, branche `release/1.0.1`)
+
+- Demande du mainteneur. Contenu : la PR #256 (écriture des fichiers de 4 Gio ou plus, message de l'échec
+  d'extraction, compilation par le clang de LLVM, aussi sous Wine). La PR #254 (vagues de 64, #244) n'en fait pas
+  partie : on attend le joueur de la RX 580. Le zip grossit d'environ 40 Mo (217 → 258 Mo).
