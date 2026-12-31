@@ -5,6 +5,25 @@ updating, known issues, reporting) for the GitHub release. A section is headed `
 summary paragraph, `### Changes`, `### Tested` (what was run before publishing) and optionally `### Known issues`.
 The releases of the project this one was forked from (0.1.0 to 0.1.12) are in git history, not here.
 
+## [1.0.1] - 2026-12-31
+
+Orbitals Together 1.0.1: the setup works with a **`.nup` used where it is**, which stopped at the shaders, and it
+**compiles the game code faster**. Thanks to the player who sent us their diagnostics: they led us to the bug.
+
+### Changes
+
+- **A `.nup` used where it is**: with "Use it where it is", the setup stopped at the shaders with "There is no earlier
+  setup in this folder". The game's largest file, over 4 GB, could not be written out of the `.nup`. It now is, and a
+  setup that fails there says why. Copying the `.nup` (the default) was not affected.
+- **Faster setup**: the game code is compiled by LLVM's own clang, of the same version as before, about 30 % faster on
+  Windows. The package is about 40 MB larger.
+
+### Tested
+
+- Windows 11 (owner, 31/12/2026, a test build of these changes): the whole setup from a `.nup` used where it is, which
+  failed with 1.0.0 the same day, then the game.
+- Checked by tests: the writes of a file over 4 GB, and the compile on clang with the old compiler's command lines.
+
 ## [1.0.0] - 2026-12-28
 
 Orbitals Together 1.0. Objects keep their speed when the game runs **below 30 frames a second**, and RecompLauncher no
