@@ -207,10 +207,29 @@ static PlatMutex csw_lock = PLAT_MUTEX_INIT;
 static _Thread_local struct { uint64_t addr, size; } csw_note[CSW_BUFS];
 static _Thread_local int csw_n;
 static uint64_t csw_cnt_lo, csw_cnt_hi;      // the count buffer (vk_cswatch_counts)
-static _Thread_local int csw_cnt_bound;      // the dispatch being recorded writes the count buffer
 static _Thread_local uint8_t csw_cur_key[8];
+// Every storage texel buffer the watched program writes, not only the first: #25 (19/12/2026) found the draw's
+// arguments in d0af38b7's 5-word records, which other programs (e520a44d, 41339f48) add to by atomics, through storage
+// buffers as well as texel buffers. A compute dispatch with a writable binding over one of them gets a copy of it after.
+#define CSW_OUT 4
+static uint64_t csw_out[CSW_OUT][2];
+static int csw_nout, csw_out_next;
+static _Thread_local unsigned csw_out_mask;  // those the dispatch being recorded writes
 
-void vk_cswatch_reset(void) { csw_n = 0, csw_cnt_bound = 0; }
+void vk_cswatch_reset(void) { csw_n = 0, csw_out_mask = 0; }
+
+void vk_cswatch_written(uint64_t lo, uint64_t hi) {
+    if (hi <= lo || hi - lo > (1u << 20)) return;   // as vk_cswatch_note: a copy per dispatch must stay small
+    plat_mutex_lock(&csw_lock);
+    int i = 0;
+    while (i < csw_nout && !(csw_out[i][0] == lo && csw_out[i][1] == hi)) i++;
+    if (i == csw_nout) {   // a new one replaces the oldest: Niagara's buffers move as emitters come and go
+        i = csw_nout < CSW_OUT ? csw_nout++ : csw_out_next;
+        csw_out_next = (i + 1) % CSW_OUT;
+        csw_out[i][0] = lo, csw_out[i][1] = hi;
+    }
+    plat_mutex_unlock(&csw_lock);
+}
 
 void vk_cswatch_note(uint64_t addr, uint64_t size) {
     for (int i = 0; i < csw_n; i++)
@@ -232,8 +251,11 @@ void vk_cswatch_counts(uint64_t lo, uint64_t hi) { csw_cnt_lo = lo, csw_cnt_hi =
 
 void vk_cswatch_bindnote(uint64_t addr, uint64_t size, const uint8_t *key, int kind) {
     vk_ind_writer_note(addr, size, key, kind);   // ORBITALS_IND_READ's indw: lines (vk_ind_read.c)
+    if (kind <= 1 && key)   // a compute dispatch: cs texel or cs ssbo
+        for (int i = 0; i < csw_nout; i++)
+            if (addr < csw_out[i][1] && addr + size > csw_out[i][0])
+                csw_out_mask |= 1u << i, memcpy(csw_cur_key, key, 8);
     if (!csw_cnt_hi || addr >= csw_cnt_hi || addr + size <= csw_cnt_lo) return;
-    if (kind == 0 && key) csw_cnt_bound = 1, memcpy(csw_cur_key, key, 8);
     plat_mutex_lock(&csw_lock);
     uint64_t i = csw_wr_n++ % CSW_WR;
     csw_wr[i].frame = vk_exec_presented, csw_wr[i].disp = csw_disp, csw_wr[i].addr = addr, csw_wr[i].size = size;
@@ -289,10 +311,13 @@ static void csw_done(void *arg) {   // completion thread
     plat_mutex_unlock(&csw_lock);
 }
 
-void vk_cswatch_copy(VkExec *ex, int after) {
-    if (!csw_n && csw_cnt_bound && after && csw_cnt_hi) {   // another program writing the counts: them, after it
-        csw_note[0].addr = csw_cnt_lo, csw_note[0].size = csw_cnt_hi - csw_cnt_lo, csw_n = 1;
-        csw_cnt_bound = 2;   // a count-only copy: csw_n goes back to 0 below
+void vk_cswatch_copy(VkExec *ex, int after, const uint8_t *key) {
+    int only = 0;   // another program writing the watched one's buffers: those, after it
+    if (!csw_n && csw_out_mask && after) {
+        for (int i = 0; i < csw_nout && csw_n < CSW_BUFS; i++)
+            if (csw_out_mask >> i & 1)
+                csw_note[csw_n].addr = csw_out[i][0], csw_note[csw_n++].size = csw_out[i][1] - csw_out[i][0];
+        only = 1;   // csw_n goes back to 0 below
     }
     if (!csw_n) return;
     plat_mutex_lock(&csw_lock);
@@ -339,11 +364,36 @@ void vk_cswatch_copy(VkExec *ex, int after) {
         plat_mutex_lock(&csw_lock);
         *c = (CswCopy){buf, alloc, info.pMappedData, csw_note[i].addr, csw_note[i].size, vk_exec_presented, disp, after, 0, 1,
                        {0}};
-        memcpy(c->key, csw_cur_key, 8);
+        memcpy(c->key, key ? key : csw_cur_key, 8);
         plat_mutex_unlock(&csw_lock);
         vk_completion_add(ex->fence, csw_done, c);
     }
-    if (csw_cnt_bound == 2) csw_n = 0, csw_cnt_bound = 0;
+    if (only) csw_n = 0, csw_out_mask = 0;
+}
+
+// An indbad draw's arguments (vk_ind_read.c) as every copy of the last two frames had them, oldest first: one "indcs:"
+// line per copy that covers them, with the dispatch's program and whether it is before or after it. For #25 the record
+// is d0af38b7's (indexCount, instanceCount, firstIndex, baseVertex, firstInstance): the first copy with absurd words
+// names the dispatch that made them, and a copy before it what that dispatch started from.
+void vk_cswatch_words(uint64_t ga, uint64_t frame) {
+    int n = 0;
+    plat_mutex_lock(&csw_lock);
+    for (int k = 0; k < CSW_RING && n < 96; k++) {
+        const CswCopy *c = &csw[(csw_next + k) % CSW_RING];   // csw_next is the oldest
+        if (!c->used || !c->done || c->frame + 1 < frame || c->frame > frame) continue;
+        if (ga < c->addr || ga + 20 > c->addr + c->size) continue;
+        uint32_t w[5];
+        memcpy(w, c->map + (ga - c->addr), sizeof w);
+        rt_log("indcs: f%llu watched dispatch %llu %s %02x%02x%02x%02x%02x%02x%02x%02x [%#llx+%#llx]: "
+               "%08x %08x %08x %08x %08x",
+               (unsigned long long)c->frame, (unsigned long long)c->disp, c->after ? "after" : "before", c->key[0],
+               c->key[1], c->key[2], c->key[3], c->key[4], c->key[5], c->key[6], c->key[7], (unsigned long long)c->addr,
+               (unsigned long long)(ga - c->addr), w[0], w[1], w[2], w[3], w[4]);
+        n++;
+    }
+    plat_mutex_unlock(&csw_lock);
+    if (!n) rt_log("indcs: no copy of frames %llu-%llu covers %#llx (ORBITALS_SHADOW_WATCH_CS unset or another buffer)",
+                   (unsigned long long)(frame ? frame - 1 : 0), (unsigned long long)frame, (unsigned long long)ga);
 }
 
 void vk_cswatch_flush(uint64_t frame) {

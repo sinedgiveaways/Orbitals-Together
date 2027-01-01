@@ -784,6 +784,7 @@ static VkBufferView texel_view(VkExec *ex, uint64_t h, int storage, int uint_img
     if (storage) texel_first = 0;
     if (storage && watch_cs_match(texel_stage)) {
         vk_mem_watch_add(addr, addr + bi.range);
+        vk_cswatch_written(addr, addr + bi.range);   // other dispatches writing it get a copy after
         if (first) nvn2_write_watch_set(addr, addr + bi.range), vk_cswatch_counts(addr, addr + bi.range);   // the counts
     }
     VkDeviceSize range = bi.range - bi.range % (VkDeviceSize)bpb;
