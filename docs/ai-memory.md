@@ -30,7 +30,9 @@ sur la branche voulue et lui donner cette consigne :
   **Ménage du 28/12/2026** (le mainteneur : « supprime tout ce qui est inutile ») : dans `orbitals-analysis`, les 5
   builds `test-…` et leurs tags, et le diagnostic `20261228-203817` (essai de la coupe du rythme) supprimés. Gardés
   (13) : `exefs.7z`, `spirv.7z` (#25), les 8 fichiers du chapitre 6 du 16/12 et `-185038`/`-204144` (choix du
-  mainteneur), le rapport 238842 (jusqu'au 30-31/12). L'ancien dépôt reste pour l'instant. Avant : `sinedgiveaways/tool`, fork public de Lichii,
+  mainteneur), le rapport 238842 (jusqu'au 30-31/12). **Dépôt supprimé par le mainteneur le 02/01/2027** (« rien
+  d'important dedans ») avec tout ce qu'il gardait ; 238842 abandonné (pas de réponse du joueur) ; `exefs.7z`, le
+  mainteneur le redépose dans `orbitals-data` au besoin. Avant : `sinedgiveaways/tool`, fork public de Lichii,
   supprimé le 14/12 : le port l'a dépassé, Lichii n'est plus une référence. Commandes dans
   [workflow](workflow.md#exchanging-data). L'IA doit avoir ce dépôt dans les dépôts autorisés de sa connexion GitHub.
   **Règle changée le 22/12/2026 (mainteneur)** : le dépôt étant privé, la release peut recevoir les fichiers du jeu
@@ -183,7 +185,8 @@ sur la branche voulue et lui donner cette consigne :
   Garde de lecture de ChatGPT (c889932) appliquée : si `Engine.ini` existe (RomFS ou overlay LAN) mais ne se lit
   pas, rien n'est posé, pour ne pas masquer ses réglages.
   **Fusionné (22/12, PR #172, demandé par le mainteneur).** `exefs.7z` (asset 921912870 de `analysis-data`) est
-  **gardé** sur la release privée pour les prochaines analyses (décision du mainteneur) : ne pas le supprimer.
+  **gardé** sur la release privée pour les prochaines analyses (décision du mainteneur) ; supprimé avec `orbitals-analysis` le
+  02/01/2027, le mainteneur le redépose dans `orbitals-data` au besoin.
   **Vieux PC à la demande du mainteneur (22/12, i7-4790K + RTX 2060 SUPER, `test-2be0ba0`, diagnostic
   `20261222-173010` + `capturesvieux.7z`)** : à 50 % le dump donne bien `vp 480x540` par vue. Jeu normal, déjà à
   30 fps (pacing ~75 %) : GPU 7,6–8,4 ms en stock, 6,0–6,7 ms à 50 % (~20 % de moins). Passage lourd dans les deux

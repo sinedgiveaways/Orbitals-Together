@@ -9,7 +9,7 @@ Windows PC; the code, the builds and the analysis are elsewhere. What is open is
 |---|---|---|
 | `sinedgiveaways/Orbitals-Together` | `main` (default), one branch per change | The static recompilation: `recomp/` lifts AArch64 to C, `runtime/` replaces the SDK and NVN2 (over Vulkan), `sm86/` translates shaders to SPIR-V |
 | `sinedgiveaways/Together-analysis` (private) | release `orbitals-data`, releases `orbitals-test-<commit>` | The player's diagnostics, captures and game-derived files (see Exchanging data); the analysis repository of our three games since 28/12/2026 (MKW Together `mkw-data`, Mario Tennis Fever Together `tennis-data`) |
-| `sinedgiveaways/orbitals-analysis` (private) | release `analysis-data`, releases `test-<commit>` | Before 28/12/2026 the analysis repository and the test builds' one; it keeps its older files and test builds |
+| `sinedgiveaways/orbitals-analysis` (private) | release `analysis-data`, releases `test-<commit>` | Before 28/12/2026 the analysis repository and the test builds' one; deleted by the owner on 02/01/2027 |
 The recompilation never emulates the CPU or the GPU. Until 14/12/2026 `sinedgiveaways/tool` held Lichii, an Eden fork
 used only as a reference to measure against (`lichii-probe`, GPU traces); the owner deleted it, the port having gone
 well past it. The measurements taken with it stay cited where they are used (`runtime/sdk/ov/`, docs/research.md).
@@ -77,7 +77,7 @@ downloaded with `gh api -H "Accept: application/octet-stream" repos/sinedgiveawa
 (`gh release download` fails in some environments) and deleted once no open investigation needs it
 (`gh api -X DELETE repos/sinedgiveaways/Together-analysis/releases/assets/<id>`). An assistant needs that repository in
 its GitHub connection's allowed list. From 14/12 to 28/12/2026 the release was `analysis-data` of the private
-`sinedgiveaways/orbitals-analysis`, which keeps its older files (the same commands with that repository and release);
+`sinedgiveaways/orbitals-analysis` (deleted by the owner on 02/01/2027);
 until 14/12/2026 it was on `sinedgiveaways/tool`, a fork of a public repository that GitHub does not let be made
 private; its assets were moved and deleted there. Never upload game data to
 a public repository.
