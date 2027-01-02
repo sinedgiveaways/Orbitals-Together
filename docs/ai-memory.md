@@ -3136,6 +3136,12 @@ et comparer le cadrage de la même scène en 16:9 et au format cible.
   morceaux de 1 Gio (aussi `plat_file_write_atomic`), code `failed`. Le mode copie lit le `.nup` en Python : pas touché.
 - **Vérifié** par le mainteneur (`orbitals-test-8d22827`, Windows 11, 31/12/2026, `.nup` en place) : « test ok ».
   Sous Wine : la compilation vérifiée par le joueur ; la suite non (il n'attend plus d'aide).
+- 3e retour du joueur (02/01/2027, Orbitals 1.0.1 et MKW 1.0.3) : **les deux jeux se lancent**, mais sont injouables
+  (très peu d'images par seconde) sur sa RX 9070 XT (RDNA 4) ; un ami sous CachyOS avec une RTX 5070 joue aux deux sans
+  problème. Hypothèse : Vulkan sur `llvmpipe` (rendu par le processeur) ou un Mesa trop ancien pour RDNA 4. Demandé
+  (#255) : un diagnostic de chacun des deux, la version de Mesa et `vulkaninfo --summary`.
+- **Décision du mainteneur (02/01/2027)** : ne pas fermer les issues de SilverSplinter (#255 ici, #73 de MKW) : « il va
+  souvent nous répondre ». Remplace l'échéance du 02/01/2027 annoncée sur les deux issues.
 
 ## Transmettre une découverte
 
